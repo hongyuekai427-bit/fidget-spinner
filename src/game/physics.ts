@@ -1,0 +1,878 @@
+import { BEARING_UPGRADES, BEARING_UPGRADE_MAP } from './data/bearings';
+import { BODY_UPGRADES, BODY_UPGRADE_MAP } from './data/bodyWeights';
+import { EQUIPMENT_ITEMS, EQUIPMENT_MAP } from './data/equipment';
+import { EVOLUTIONS, EVOLUTION_MAP } from './data/evolutions';
+import { getMaterialById } from './data/materials';
+import {
+  CHALLENGES,
+  MILESTONES,
+  PRESTIGE_TIERS,
+  PRESTIGE_UPGRADES,
+  RESEARCH_NODES,
+  SPIN_TECHNIQUES,
+} from './data/researchAndPrestige';
+import {
+  CurrencyKey,
+  EffectiveStats,
+  EvolutionPathDef,
+  PhysicsState,
+  SaveDataV1,
+  SpinTechniqueId,
+  StatEffect,
+  UpgradeNodeDef,
+} from './types';
+
+export const AMBIENT_TEMP_C = 24.0;
+export const STOP_OMEGA_THRESHOLD = 0.22; // ~2.1 RPM
+
+export function createDefaultSave(): SaveDataV1 {
+  return {
+    version: 1,
+    savedAt: Date.now(),
+    currencies: {
+      spinPoints: 0,
+      researchData: 0,
+      materials: 0,
+      revolutions: 0,
+      prestigeTokens: 0,
+    },
+    bearingUpgrades: {},
+    bodyUpgrades: {},
+    unlockedMaterials: ['plastic_abs'],
+    selectedMaterialId: 'plastic_abs',
+    unlockedEquipment: [
+      'eq_br_rusted',
+      'eq_body_tri_cheap',
+      'eq_aw_none',
+      'eq_hub_plastic',
+      'eq_ow_none',
+      'eq_lube_grease',
+      'eq_coat_raw',
+      'eq_bal_none',
+      'eq_stab_none',
+      'eq_acc_none',
+    ],
+    equipmentLevels: {},
+    equipped: {
+      bearing: 'eq_br_rusted',
+      body: 'eq_body_tri_cheap',
+      armWeights: 'eq_aw_none',
+      centerHub: 'eq_hub_plastic',
+      outerWeights: 'eq_ow_none',
+      lubricant: 'eq_lube_grease',
+      coating: 'eq_coat_raw',
+      balanceSystem: 'eq_bal_none',
+      stabilizer: 'eq_stab_none',
+      accessory: 'eq_acc_none',
+    },
+    evolutions: {},
+    evolutionHistory: [],
+    research: [],
+    prestigeCount: 0,
+    prestigeTier: 0,
+    prestigeUpgrades: {},
+    completedChallenges: [],
+    claimedMilestones: [],
+    bearingCondition: 82, // starts slightly corroded/rough!
+    mechanicalCondition: 88,
+    stats: {
+      totalSpins: 0,
+      totalRevolutions: 0,
+      totalSpinTimeSec: 0,
+      longestSpinSec: 0,
+      peakRpmEver: 0,
+      lifetimeSpinPoints: 0,
+      lifetimeResearchData: 0,
+      lifetimeMaterials: 0,
+      bestStabilityAtHighRpm: 0,
+      totalMaintenanceCount: 0,
+      spinHistory: [],
+    },
+    audio: {
+      muted: false,
+      masterVolume: 0.72,
+      bearingVolume: 0.78,
+      ambienceVolume: 0.35,
+      quality: 'high',
+    },
+    graphics: {
+      preset: 'HIGH',
+      powerSavingMode: false,
+      resolutionScale: 1.0,
+      shadowsEnabled: true,
+      postProcessingEnabled: true,
+      motionBlurEnabled: false,
+      adaptiveQuality: false,
+      cameraPreset: 'studio',
+    },
+    activeTechnique: 'precision',
+  };
+}
+
+export function createInitialPhysics(save: SaveDataV1): PhysicsState {
+  return {
+    angularVelocity: 0,
+    angularAcceleration: 0,
+    angle: 0,
+    rpm: 0,
+    direction: 0,
+    angularMomentum: 0,
+    temperatureC: AMBIENT_TEMP_C,
+    vibration: 0,
+    stability: 45,
+    spinQuality: 'D',
+    isSpinning: false,
+    currentSpinTime: 0,
+    lastSpinTime: 0,
+    currentSpinPeakRpm: 0,
+    lastSpinPeakRpm: 0,
+    bearingCondition: save.bearingCondition,
+    mechanicalCondition: save.mechanicalCondition,
+    lastTorqueFriction: 0,
+    lastTorqueAero: 0,
+    estimatedRemainingSec: 0,
+  };
+}
+
+function applyEffect(acc: Required<StatEffect> & { inertiaMul: number }, eff: StatEffect | undefined, scale = 1): void {
+  if (!eff || scale === 0) return;
+  if (eff.frictionMul !== undefined) acc.frictionMul *= Math.pow(eff.frictionMul, scale);
+  if (eff.viscousDragMul !== undefined) acc.viscousDragMul *= Math.pow(eff.viscousDragMul, scale);
+  if (eff.aeroDragMul !== undefined) acc.aeroDragMul *= Math.pow(eff.aeroDragMul, scale);
+  if (eff.inertiaAdd !== undefined) acc.inertiaAdd += eff.inertiaAdd * scale;
+  if (eff.inertiaMul !== undefined) acc.inertiaMul *= Math.pow(eff.inertiaMul, scale);
+  if (eff.massAdd !== undefined) acc.massAdd += eff.massAdd * scale;
+  if (eff.stabilityAdd !== undefined) acc.stabilityAdd += eff.stabilityAdd * scale;
+  if (eff.imbalanceMul !== undefined) acc.imbalanceMul *= Math.pow(eff.imbalanceMul, scale);
+  if (eff.vibrationMul !== undefined) acc.vibrationMul *= Math.pow(eff.vibrationMul, scale);
+  if (eff.thermalDissipationMul !== undefined) acc.thermalDissipationMul *= Math.pow(eff.thermalDissipationMul, scale);
+  if (eff.heatGenMul !== undefined) acc.heatGenMul *= Math.pow(eff.heatGenMul, scale);
+  if (eff.durabilityMul !== undefined) acc.durabilityMul *= Math.pow(eff.durabilityMul, scale);
+  if (eff.spinTorqueMul !== undefined) acc.spinTorqueMul *= Math.pow(eff.spinTorqueMul, scale);
+  if (eff.spinPointMul !== undefined) acc.spinPointMul *= Math.pow(eff.spinPointMul, scale);
+  if (eff.researchMul !== undefined) acc.researchMul *= Math.pow(eff.researchMul, scale);
+  if (eff.materialMul !== undefined) acc.materialMul *= Math.pow(eff.materialMul, scale);
+  if (eff.autoRepairPerSec !== undefined) acc.autoRepairPerSec += eff.autoRepairPerSec * scale;
+  if (eff.maxRpmBonus !== undefined) acc.maxRpmBonus += eff.maxRpmBonus * scale;
+  if (eff.acousticClarity !== undefined) acc.acousticClarity += eff.acousticClarity * scale;
+  if (eff.efficiencyBonus !== undefined) acc.efficiencyBonus += eff.efficiencyBonus * scale;
+  if (eff.clearanceStability !== undefined) acc.clearanceStability += eff.clearanceStability * scale;
+  if (eff.bearingGradeBonus !== undefined) acc.bearingGradeBonus += eff.bearingGradeBonus * scale;
+}
+
+export function computeEffectiveStats(save: SaveDataV1): EffectiveStats {
+  const acc: Required<StatEffect> = {
+    frictionMul: 1,
+    viscousDragMul: 1,
+    aeroDragMul: 1,
+    inertiaAdd: 0,
+    inertiaMul: 1,
+    massAdd: 0,
+    stabilityAdd: 0,
+    imbalanceMul: 1,
+    vibrationMul: 1,
+    thermalDissipationMul: 1,
+    heatGenMul: 1,
+    durabilityMul: 1,
+    spinTorqueMul: 1,
+    spinPointMul: 1,
+    researchMul: 1,
+    materialMul: 1,
+    autoRepairPerSec: 0,
+    maxRpmBonus: 0,
+    acousticClarity: 0,
+    efficiencyBonus: 0,
+    clearanceStability: 0,
+    bearingGradeBonus: 0,
+  };
+
+  // Selected material
+  const mat = getMaterialById(save.selectedMaterialId);
+  applyEffect(acc, mat.stats, 1);
+
+  // Bearing upgrades
+  for (const [id, level] of Object.entries(save.bearingUpgrades)) {
+    if (level > 0 && BEARING_UPGRADE_MAP[id]) {
+      applyEffect(acc, BEARING_UPGRADE_MAP[id].effectPerLevel, level);
+    }
+  }
+
+  // Body & weight upgrades
+  for (const [id, level] of Object.entries(save.bodyUpgrades)) {
+    if (level > 0 && BODY_UPGRADE_MAP[id]) {
+      applyEffect(acc, BODY_UPGRADE_MAP[id].effectPerLevel, level);
+    }
+  }
+
+  // Equipped items
+  let bearingClass: EffectiveStats['bearingClass'] = 'crude';
+  let arms: EffectiveStats['arms'] = 3;
+  let weightShape: EffectiveStats['weightShape'] = 'none';
+  let accentHex = mat.accentHex;
+  let bearingColorHex = 0x6b5848;
+  let visualGlowHex = mat.emissiveHex ?? 0x000000;
+
+  for (const eqId of Object.values(save.equipped)) {
+    if (!eqId) continue;
+    const item = EQUIPMENT_MAP[eqId];
+    if (!item) continue;
+    applyEffect(acc, item.baseEffect, 1);
+    const lvl = save.equipmentLevels[eqId] ?? 0;
+    if (lvl > 0) applyEffect(acc, item.effectPerLevel, lvl);
+
+    if (item.visualStyle.bearingClass) bearingClass = item.visualStyle.bearingClass;
+    if (item.visualStyle.arms) arms = item.visualStyle.arms;
+    if (item.visualStyle.weightShape !== undefined) weightShape = item.visualStyle.weightShape;
+    if (item.visualStyle.accentHex) accentHex = item.visualStyle.accentHex;
+    if (item.slot === 'bearing' && item.visualStyle.colorHex) bearingColorHex = item.visualStyle.colorHex;
+    if (item.visualStyle.glowHex) visualGlowHex = item.visualStyle.glowHex;
+  }
+
+  // Evolutions
+  const visualTraits = new Set<EvolutionPathDef['visualTrait']>();
+  for (const [id, stage] of Object.entries(save.evolutions)) {
+    if (stage > 0 && EVOLUTION_MAP[id]) {
+      const evo = EVOLUTION_MAP[id];
+      applyEffect(acc, evo.effectPerStage, stage);
+      if (evo.visualTrait !== 'none') visualTraits.add(evo.visualTrait);
+      if (evo.visualColor && evo.visualTrait !== 'none') visualGlowHex = evo.visualColor;
+    }
+  }
+
+  // Research
+  for (const resId of save.research) {
+    const node = RESEARCH_NODES.find((r) => r.id === resId);
+    if (node) applyEffect(acc, node.effect, 1);
+  }
+
+  // Prestige tiers & upgrades
+  for (const tier of PRESTIGE_TIERS) {
+    if (save.prestigeTier >= tier.tier) {
+      applyEffect(acc, tier.permanentBonus, 1);
+    }
+  }
+  for (const [id, level] of Object.entries(save.prestigeUpgrades)) {
+    const pu = PRESTIGE_UPGRADES.find((p) => p.id === id);
+    if (pu && level > 0) applyEffect(acc, pu.effectPerLevel, level);
+  }
+
+  // Derive realistic base physical values (starts intentionally poor!)
+  const massGrams = Math.max(18, 22 + acc.massAdd);
+  const inertia = Math.max(0.8, (1.1 + acc.inertiaAdd) * acc.inertiaMul);
+  // Base Coulomb friction gives starter spinner ~5-7s spin time; upgraded reaches 10+ minutes
+  const coulombFriction = Math.max(0.004, 18.5 * Math.max(0.00025, acc.frictionMul));
+  const viscousFriction = Math.max(0.0002, 0.24 * Math.max(0.0004, acc.viscousDragMul));
+  const aeroDrag = Math.max(0.00001, 0.00048 * Math.max(0.015, acc.aeroDragMul));
+
+  const rawEfficiency = 1 - Math.min(0.95, coulombFriction / 21.0) + acc.efficiencyBonus;
+  const bearingEfficiency = clamp(rawEfficiency, 0.08, 0.9999);
+  const imbalance = clamp(0.72 * acc.imbalanceMul, 0.005, 1.0);
+  const stabilityBase = clamp(32 + acc.stabilityAdd, 10, 99.8);
+  const vibrationFactor = clamp(1.25 * acc.vibrationMul, 0.04, 2.0);
+  const maxRpm = Math.round(760 + acc.maxRpmBonus + Math.max(0, (bearingEfficiency - 0.1) * 3200));
+
+  return {
+    massGrams,
+    inertia,
+    coulombFriction,
+    viscousFriction,
+    aeroDrag,
+    bearingEfficiency,
+    imbalance,
+    stabilityBase,
+    vibrationFactor,
+    thermalDissipation: Math.max(0.4, 1.0 * acc.thermalDissipationMul),
+    heatGeneration: Math.max(0.05, 1.0 * acc.heatGenMul),
+    durability: Math.max(0.4, 1.0 * acc.durabilityMul),
+    spinTorque: Math.max(0.5, 1.0 * acc.spinTorqueMul),
+    maxRpm,
+    spinPointMult: Math.max(1, acc.spinPointMul),
+    researchMult: Math.max(1, acc.researchMul),
+    materialMult: Math.max(1, acc.materialMul),
+    autoRepairPerSec: acc.autoRepairPerSec,
+    acousticClarity: clamp(acc.acousticClarity, 0.05, 4.0),
+    clearanceStability: clamp(acc.clearanceStability, 0, 0.92),
+    bearingClass,
+    arms,
+    weightShape,
+    bodyMaterial: mat,
+    accentHex,
+    bearingColorHex,
+    visualTraits,
+    visualGlowHex,
+    equippedBearingId: save.equipped.bearing ?? 'eq_br_rusted',
+    equippedBodyId: save.equipped.body ?? 'eq_body_tri_cheap',
+    equippedArmWeightId: save.equipped.armWeights ?? 'eq_aw_none',
+    equippedHubId: save.equipped.centerHub ?? 'eq_hub_plastic',
+    equippedOuterWeightId: save.equipped.outerWeights ?? 'eq_ow_none',
+    equippedLubricantId: save.equipped.lubricant ?? 'eq_lube_grease',
+    equippedCoatingId: save.equipped.coating ?? 'eq_coat_raw',
+    equippedBalanceId: save.equipped.balanceSystem ?? 'eq_bal_none',
+    equippedStabilizerId: save.equipped.stabilizer ?? 'eq_stab_none',
+    equippedAccessoryId: save.equipped.accessory ?? 'eq_acc_none',
+  };
+}
+
+export function getSpinTechnique(id: SpinTechniqueId) {
+  return SPIN_TECHNIQUES.find((t) => t.id === id) ?? SPIN_TECHNIQUES[1];
+}
+
+export function getSpinQualityGrade(stability: number, rpm: number): PhysicsState['spinQuality'] {
+  if (rpm < 30) return 'D';
+  const score = stability * 0.72 + Math.min(28, rpm / 180);
+  if (score >= 95) return 'S++';
+  if (score >= 88) return 'S+';
+  if (score >= 79) return 'S';
+  if (score >= 68) return 'A';
+  if (score >= 54) return 'B';
+  if (score >= 38) return 'C';
+  return 'D';
+}
+
+export interface StepResult {
+  earnedSpinPoints: number;
+  earnedResearch: number;
+  earnedMaterials: number;
+  revolutionsDelta: number;
+  justStopped: boolean;
+  completedSpinDuration: number;
+  completedSpinPeakRpm: number;
+  completedSpinQuality: PhysicsState['spinQuality'];
+}
+
+/**
+ * Pure time-based rotational physics simulation step.
+ * Completely independent of rendering FPS or Power Saving Mode.
+ */
+export function stepPhysics(
+  state: PhysicsState,
+  stats: EffectiveStats,
+  dt: number,
+  activeTechniqueId: SpinTechniqueId,
+): StepResult {
+  const safeDt = Math.max(0, Math.min(dt, 0.1));
+  const result: StepResult = {
+    earnedSpinPoints: 0,
+    earnedResearch: 0,
+    earnedMaterials: 0,
+    revolutionsDelta: 0,
+    justStopped: false,
+    completedSpinDuration: 0,
+    completedSpinPeakRpm: 0,
+    completedSpinQuality: state.spinQuality,
+  };
+
+  // Passive auto-repair
+  if (stats.autoRepairPerSec > 0) {
+    state.bearingCondition = Math.min(100, state.bearingCondition + stats.autoRepairPerSec * safeDt);
+    state.mechanicalCondition = Math.min(100, state.mechanicalCondition + stats.autoRepairPerSec * 0.7 * safeDt);
+  }
+
+  // Ambient cooling
+  const tempDiff = state.temperatureC - AMBIENT_TEMP_C;
+  const coolingRate = 0.22 * stats.thermalDissipation;
+  state.temperatureC = Math.max(AMBIENT_TEMP_C, state.temperatureC - tempDiff * coolingRate * safeDt);
+
+  const absOmega = Math.abs(state.angularVelocity);
+
+  if (absOmega <= STOP_OMEGA_THRESHOLD) {
+    if (state.isSpinning) {
+      result.justStopped = true;
+      result.completedSpinDuration = state.currentSpinTime;
+      result.completedSpinPeakRpm = state.currentSpinPeakRpm;
+      result.completedSpinQuality = getSpinQualityGrade(state.stability, Math.max(state.currentSpinPeakRpm, 100));
+      state.lastSpinTime = state.currentSpinTime;
+      state.lastSpinPeakRpm = state.currentSpinPeakRpm;
+    }
+    state.angularVelocity = 0;
+    state.angularAcceleration = 0;
+    state.rpm = 0;
+    state.direction = 0;
+    state.angularMomentum = 0;
+    state.vibration = 0;
+    state.isSpinning = false;
+    state.lastTorqueFriction = 0;
+    state.lastTorqueAero = 0;
+    state.estimatedRemainingSec = 0;
+    state.stability = stats.stabilityBase;
+    return result;
+  }
+
+  state.isSpinning = true;
+  const sign = state.angularVelocity >= 0 ? 1 : -1;
+  state.direction = sign as 1 | -1;
+
+  // Condition and temperature influence friction realistically
+  const bearingCondFactor = 1 + (100 - state.bearingCondition) * 0.011;
+  const mechCondFactor = 1 + (100 - state.mechanicalCondition) * 0.005;
+  const tempRise = Math.max(0, state.temperatureC - AMBIENT_TEMP_C);
+  const thermalExpansionPenalty = 1 + tempRise * 0.008 * (1 - stats.clearanceStability);
+
+  // Stribeck low-speed static-to-kinetic rise
+  const stribeck = 1 + 0.32 * Math.exp(-absOmega / 9.0);
+
+  const coulombTorque = stats.coulombFriction * bearingCondFactor * thermalExpansionPenalty * stribeck;
+  const viscousTorque = stats.viscousFriction * absOmega * bearingCondFactor;
+  const aeroTorque = stats.aeroDrag * absOmega * absOmega * mechCondFactor;
+
+  const totalDragTorque = coulombTorque + viscousTorque + aeroTorque;
+  const angularDecel = totalDragTorque / stats.inertia;
+
+  // Integrate velocity cleanly (never overshoot past 0)
+  const newAbsOmega = Math.max(0, absOmega - angularDecel * safeDt);
+  state.angularVelocity = sign * newAbsOmega;
+  state.angularAcceleration = -sign * angularDecel;
+  state.angle = (state.angle + state.angularVelocity * safeDt) % (Math.PI * 2000);
+  state.rpm = (newAbsOmega * 60) / (Math.PI * 2);
+  state.angularMomentum = stats.inertia * newAbsOmega;
+  state.lastTorqueFriction = coulombTorque + viscousTorque;
+  state.lastTorqueAero = aeroTorque;
+
+  state.currentSpinTime += safeDt;
+  if (state.rpm > state.currentSpinPeakRpm) {
+    state.currentSpinPeakRpm = state.rpm;
+  }
+
+  // Remaining spin estimate based on current deceleration (exponential blend with Coulomb)
+  if (angularDecel > 1e-5) {
+    state.estimatedRemainingSec = Math.min(36000, newAbsOmega / (angularDecel * 0.62));
+  }
+
+  // Thermal generation from bearing friction
+  const frictionPower = (coulombTorque + viscousTorque) * newAbsOmega * 0.00018;
+  state.temperatureC = Math.min(
+    95,
+    state.temperatureC + frictionPower * stats.heatGeneration * safeDt,
+  );
+
+  // Bearing and mechanical wear (scaled down strongly by durability)
+  const tech = getSpinTechnique(activeTechniqueId);
+  const speedWearScale = 0.2 + (newAbsOmega / 140) * 0.9;
+  const bearingWear = (0.042 * speedWearScale * tech.wearMult) / stats.durability;
+  const mechWear = (0.016 * speedWearScale * tech.wearMult) / stats.durability;
+  state.bearingCondition = Math.max(12, state.bearingCondition - bearingWear * safeDt);
+  state.mechanicalCondition = Math.max(20, state.mechanicalCondition - mechWear * safeDt);
+
+  // Vibration & dynamic stability
+  const wobbleFactor = stats.imbalance * (0.28 + Math.min(1.4, state.rpm / 2200));
+  const conditionJitter = (100 - state.bearingCondition) * 0.24;
+  const rawVib = (wobbleFactor * 42 + conditionJitter) * stats.vibrationFactor;
+  state.vibration = clamp(rawVib, 0, 100);
+
+  const gyroBonus = Math.min(14, Math.log10(Math.max(1, state.rpm)) * 3.1);
+  const stabilityVal = stats.stabilityBase + gyroBonus - state.vibration * 0.42 - tempRise * 0.14;
+  state.stability = clamp(stabilityVal, 5, 99.9);
+  state.spinQuality = getSpinQualityGrade(state.stability, state.rpm);
+
+  // Economy earnings coupled directly to physical rotation, inertia, stability & quality
+  const revsDelta = (newAbsOmega * safeDt) / (Math.PI * 2);
+  result.revolutionsDelta = revsDelta;
+
+  const qualityMult =
+    state.spinQuality === 'S++' ? 3.0
+    : state.spinQuality === 'S+' ? 2.2
+    : state.spinQuality === 'S' ? 1.75
+    : state.spinQuality === 'A' ? 1.35
+    : state.spinQuality === 'B' ? 1.15
+    : state.spinQuality === 'C' ? 1.0
+    : 0.85;
+
+  const stabilityFactor = 0.55 + state.stability / 110;
+  const momentumFactor = 0.7 + Math.min(6, Math.log1p(state.angularMomentum) * 0.55);
+
+  result.earnedSpinPoints = revsDelta * 0.18 * momentumFactor * stabilityFactor * qualityMult * stats.spinPointMult;
+
+  // Research Data accrues smoothly from high-speed sustained analytical spinning
+  const researchRate = (state.rpm / 650) * (0.12 + stats.acousticClarity * 0.12) * qualityMult;
+  result.earnedResearch = researchRate * stats.researchMult * safeDt;
+
+  // Engineering Materials accrue from mechanical endurance & torque energy
+  const materialRate = (revsDelta * 0.012) * (0.6 + state.stability / 140) * momentumFactor;
+  result.earnedMaterials = materialRate * stats.materialMult;
+
+  return result;
+}
+
+/**
+ * Awards strictly 1 REV currency per completed revolution (fixed, unmodifiable).
+ */
+export function applyFixedRevolutionReward(save: SaveDataV1, revolutionsDelta: number): number {
+  if (revolutionsDelta <= 0) return 0;
+  const prevWhole = Math.floor(save.stats.totalRevolutions);
+  save.stats.totalRevolutions += revolutionsDelta;
+  const newWhole = Math.floor(save.stats.totalRevolutions);
+  const earned = Math.max(0, newWhole - prevWhole);
+  if (earned > 0) {
+    save.currencies.revolutions += earned;
+  }
+  return earned;
+}
+
+export const SWIPE_SOFT_CAP_STRENGTH = 1.05;
+export const SWIPE_MIN_STRENGTH = 0.03;
+const SWIPE_SENSITIVITY = 0.038;
+
+/**
+ * Converts measured tangential swipe angular velocity (rad/s) into spin
+ * impulse strength using a smooth tanh soft-knee approaching a hard cap.
+ */
+export function computeSwipeStrength(absAngVelRadSec: number): number {
+  const safeSpeed = Math.max(0, absAngVelRadSec);
+  if (safeSpeed <= 0.05) return 0;
+  const linear = safeSpeed * SWIPE_SENSITIVITY;
+  const softCapped = SWIPE_SOFT_CAP_STRENGTH * Math.tanh(linear / SWIPE_SOFT_CAP_STRENGTH);
+  return clamp(softCapped, SWIPE_MIN_STRENGTH, SWIPE_SOFT_CAP_STRENGTH);
+}
+
+/**
+ * Applies a manual flick/impulse using the selected technique and strength.
+ */
+export function applyManualSpin(
+  state: PhysicsState,
+  stats: EffectiveStats,
+  techniqueId: SpinTechniqueId,
+  strength = 1.0,
+  overrideDir?: 1 | -1,
+): void {
+  const tech = getSpinTechnique(techniqueId);
+  const clampedStrength = clamp(strength, 0.02, SWIPE_SOFT_CAP_STRENGTH);
+  const dir = overrideDir ?? (tech.reverse ? -1 : 1);
+
+  // Impulse scales physically with torque / sqrt(inertia) so heavy weights feel heftier
+  // but still launch convincingly and carry far greater angular momentum
+  const baseImpulse = 56 * tech.torqueMult * clampedStrength * stats.spinTorque;
+  const inertiaDamp = Math.pow(stats.inertia / 1.5, 0.34);
+  const deltaOmega = baseImpulse / Math.max(0.85, inertiaDamp);
+
+  const maxOmega = (stats.maxRpm * Math.PI * 2) / 60;
+
+  if (!state.isSpinning) {
+    state.currentSpinTime = 0;
+    state.currentSpinPeakRpm = 0;
+  }
+
+  let nextOmega = state.angularVelocity + dir * deltaOmega;
+  // If user reversed direction sharply while spinning, blend nicely
+  if (Math.sign(nextOmega) !== dir && Math.abs(state.angularVelocity) < deltaOmega * 1.4) {
+    nextOmega = dir * deltaOmega * 0.72;
+  }
+  state.angularVelocity = clamp(nextOmega, -maxOmega, maxOmega);
+  state.rpm = (Math.abs(state.angularVelocity) * 60) / (Math.PI * 2);
+  state.direction = state.angularVelocity >= 0 ? 1 : -1;
+  state.isSpinning = Math.abs(state.angularVelocity) > STOP_OMEGA_THRESHOLD;
+  state.currentSpinPeakRpm = Math.max(state.currentSpinPeakRpm, state.rpm);
+
+  const intensityScale = Math.min(1.8, 0.25 + clampedStrength * 0.75);
+  // Brief launch heat spike scaled to swipe intensity
+  state.temperatureC = Math.min(92, state.temperatureC + 1.15 * intensityScale * tech.heatMult * stats.heatGeneration);
+  // Small launch wear scaled to swipe intensity
+  const launchWear = (0.35 * intensityScale * tech.wearMult) / stats.durability;
+  state.bearingCondition = Math.max(12, state.bearingCondition - launchWear);
+  state.mechanicalCondition = Math.max(20, state.mechanicalCondition - launchWear * 0.45);
+}
+
+export function applyBrakeStop(state: PhysicsState): number {
+  const prevRpm = state.rpm;
+  state.angularVelocity *= 0.08;
+  if (Math.abs(state.angularVelocity) < STOP_OMEGA_THRESHOLD * 2) {
+    state.angularVelocity = 0;
+  }
+  state.rpm = (Math.abs(state.angularVelocity) * 60) / (Math.PI * 2);
+  state.temperatureC = Math.min(92, state.temperatureC + prevRpm * 0.0005);
+  return prevRpm;
+}
+
+export function getUpgradeCost(node: UpgradeNodeDef, currentLevel: number): number {
+  return Math.round(node.baseCost * Math.pow(node.costGrowth, currentLevel));
+}
+
+export function canUnlockUpgrade(
+  node: UpgradeNodeDef,
+  levelsMap: Record<string, number>,
+  save: SaveDataV1,
+): { unlocked: boolean; reason?: string } {
+  if (node.minPrestige && save.prestigeTier < node.minPrestige) {
+    return { unlocked: false, reason: `Requires Prestige Tier ${node.minPrestige}` };
+  }
+  for (const preId of node.prerequisites) {
+    const preLvl = levelsMap[preId] ?? 0;
+    if (preLvl <= 0) {
+      const preNode = BEARING_UPGRADE_MAP[preId] ?? BODY_UPGRADE_MAP[preId];
+      return { unlocked: false, reason: `Requires ${preNode?.name ?? preId}` };
+    }
+  }
+  return { unlocked: true };
+}
+
+export function getBearingUpgradeTotalLevels(save: SaveDataV1): number {
+  let sum = 0;
+  for (const v of Object.values(save.bearingUpgrades)) sum += v;
+  return sum;
+}
+
+export function getBodyUpgradeTotalLevels(save: SaveDataV1): number {
+  let sum = 0;
+  for (const v of Object.values(save.bodyUpgrades)) sum += v;
+  return sum;
+}
+
+export function getEvolutionTotalStages(save: SaveDataV1): number {
+  let sum = 0;
+  for (const v of Object.values(save.evolutions)) sum += v;
+  return sum;
+}
+
+export function getEvolutionCost(evo: EvolutionPathDef, stage: number) {
+  const mul = Math.pow(1.9, stage);
+  return {
+    spinPoints: Math.round(evo.costSpinPoints * mul),
+    researchData: Math.round(evo.costResearch * mul),
+    materials: Math.round(evo.costMaterials * mul),
+    prestigeTokens: evo.costPrestige ? evo.costPrestige * (stage + 1) : 0,
+  };
+}
+
+export function canUnlockEvolution(evo: EvolutionPathDef, save: SaveDataV1): { unlocked: boolean; reason?: string } {
+  if (evo.minPrestige && save.prestigeTier < evo.minPrestige) {
+    return { unlocked: false, reason: `Requires Prestige Tier ${evo.minPrestige}` };
+  }
+  if (evo.minBearingNodes && getBearingUpgradeTotalLevels(save) < evo.minBearingNodes) {
+    return { unlocked: false, reason: `Requires ${evo.minBearingNodes} bearing levels` };
+  }
+  if (evo.minBodyNodes && getBodyUpgradeTotalLevels(save) < evo.minBodyNodes) {
+    return { unlocked: false, reason: `Requires ${evo.minBodyNodes} body/weight levels` };
+  }
+  for (const pre of evo.prerequisites) {
+    if ((save.evolutions[pre] ?? 0) <= 0) {
+      return { unlocked: false, reason: `Requires ${EVOLUTION_MAP[pre]?.name ?? pre}` };
+    }
+  }
+  return { unlocked: true };
+}
+
+export function getEquipmentUpgradeCost(baseCost: number, currentLevel: number): number {
+  return Math.round(baseCost * Math.pow(1.85, currentLevel));
+}
+
+export function getNextPrestigeTier(save: SaveDataV1) {
+  return PRESTIGE_TIERS.find((t) => t.tier === save.prestigeTier + 1) ?? null;
+}
+
+export function computePrestigeReward(save: SaveDataV1): number {
+  const next = getNextPrestigeTier(save);
+  const base = next ? next.tokenRewardBase : Math.max(5, Math.floor(save.prestigeTier * 12));
+  const lifetimeBonus = Math.floor(Math.log10(Math.max(1000, save.stats.lifetimeSpinPoints)) - 3);
+  return Math.max(1, base + Math.max(0, lifetimeBonus));
+}
+
+export function performPrestigeReset(save: SaveDataV1): SaveDataV1 {
+  const nextTier = getNextPrestigeTier(save);
+  const reward = computePrestigeReward(save);
+  const next: SaveDataV1 = {
+    ...save,
+    currencies: {
+      spinPoints: 0,
+      researchData: Math.floor(save.currencies.researchData * 0.25),
+      materials: Math.floor(save.currencies.materials * 0.3),
+      revolutions: save.currencies.revolutions,
+      prestigeTokens: save.currencies.prestigeTokens + reward,
+    },
+    bearingUpgrades: {},
+    bodyUpgrades: {},
+    unlockedMaterials: ['plastic_abs'],
+    selectedMaterialId: 'plastic_abs',
+    unlockedEquipment: [
+      'eq_br_rusted',
+      'eq_body_tri_cheap',
+      'eq_aw_none',
+      'eq_hub_plastic',
+      'eq_ow_none',
+      'eq_lube_grease',
+      'eq_coat_raw',
+      'eq_bal_none',
+      'eq_stab_none',
+      'eq_acc_none',
+    ],
+    equipmentLevels: {},
+    equipped: {
+      bearing: 'eq_br_rusted',
+      body: 'eq_body_tri_cheap',
+      armWeights: 'eq_aw_none',
+      centerHub: 'eq_hub_plastic',
+      outerWeights: 'eq_ow_none',
+      lubricant: 'eq_lube_grease',
+      coating: 'eq_coat_raw',
+      balanceSystem: 'eq_bal_none',
+      stabilizer: 'eq_stab_none',
+      accessory: 'eq_acc_none',
+    },
+    // Evolutions & Research persist partially — endgame prestige keeps momentum meaningful!
+    prestigeCount: save.prestigeCount + 1,
+    prestigeTier: nextTier ? nextTier.tier : save.prestigeTier,
+    bearingCondition: 95,
+    mechanicalCondition: 98,
+    savedAt: Date.now(),
+  };
+  return next;
+}
+
+export function getMaintenanceCost(save: SaveDataV1): number {
+  const wearTotal = (100 - save.bearingCondition) + (100 - save.mechanicalCondition) * 0.6;
+  return Math.max(0, Math.round(wearTotal * 0.8 * Math.pow(1.25, save.prestigeTier)));
+}
+
+export function evaluateMilestonesAndChallenges(save: SaveDataV1, physics: PhysicsState): {
+  newlyClaimedMilestones: string[];
+  newlyCompletedChallenges: string[];
+} {
+  const newlyClaimedMilestones: string[] = [];
+  const newlyCompletedChallenges: string[] = [];
+  const bearingTotal = getBearingUpgradeTotalLevels(save);
+  const bodyTotal = getBodyUpgradeTotalLevels(save);
+  const evoTotal = getEvolutionTotalStages(save);
+
+  for (const ms of MILESTONES) {
+    if (save.claimedMilestones.includes(ms.id)) continue;
+    let value = 0;
+    if (ms.checkKey === 'totalSpins') value = save.stats.totalSpins;
+    if (ms.checkKey === 'peakRpm') value = Math.max(save.stats.peakRpmEver, physics.rpm);
+    if (ms.checkKey === 'longestSpin') value = Math.max(save.stats.longestSpinSec, physics.currentSpinTime);
+    if (ms.checkKey === 'bearingLevels') value = bearingTotal;
+    if (ms.checkKey === 'bodyLevels') value = bodyTotal;
+    if (ms.checkKey === 'evolutions') value = evoTotal;
+    if (ms.checkKey === 'prestigeCount') value = save.prestigeCount;
+    if (value >= ms.threshold) {
+      save.claimedMilestones.push(ms.id);
+      save.currencies[ms.rewardCurrency] += ms.rewardAmount;
+      newlyClaimedMilestones.push(ms.name);
+    }
+  }
+
+  for (const ch of CHALLENGES) {
+    if (save.completedChallenges.includes(ch.id)) continue;
+    let met = false;
+    if (ch.targetType === 'duration') met = Math.max(save.stats.longestSpinSec, physics.currentSpinTime) >= ch.targetValue;
+    if (ch.targetType === 'rpm') met = Math.max(save.stats.peakRpmEver, physics.rpm) >= ch.targetValue;
+    if (ch.targetType === 'stability') met = physics.rpm >= 1000 && physics.stability >= ch.targetValue;
+    if (ch.targetType === 'spins') met = save.stats.totalSpins >= ch.targetValue;
+    if (met) {
+      save.completedChallenges.push(ch.id);
+      save.currencies.prestigeTokens += ch.rewardTokens;
+      save.currencies.materials += ch.rewardMaterials;
+      newlyCompletedChallenges.push(ch.name);
+    }
+  }
+
+  return { newlyClaimedMilestones, newlyCompletedChallenges };
+}
+
+export function getContentCounts() {
+  return {
+    bearingUpgrades: BEARING_UPGRADES.length,
+    bodyUpgrades: BODY_UPGRADES.length,
+    equipmentItems: EQUIPMENT_ITEMS.length,
+    evolutions: EVOLUTIONS.length,
+    researchNodes: RESEARCH_NODES.length,
+    prestigeTiers: PRESTIGE_TIERS.length,
+    prestigeUpgrades: PRESTIGE_UPGRADES.length,
+  };
+}
+
+export function formatNum(n: number): string {
+  if (!Number.isFinite(n)) return '0';
+  const abs = Math.abs(n);
+  if (abs >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+  if (abs >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+  if (abs >= 1e4) return (n / 1e3).toFixed(1) + 'K';
+  if (abs >= 100) return Math.round(n).toLocaleString();
+  if (abs >= 10) return n.toFixed(1);
+  return n.toFixed(abs === 0 ? 0 : 1);
+}
+
+export function formatDuration(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '0.0s';
+  if (sec < 60) return `${sec.toFixed(1)}s`;
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  if (m < 60) return `${m}m ${String(s).padStart(2, '0')}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${String(m % 60).padStart(2, '0')}m`;
+}
+
+export function getCurrencyLabel(key: CurrencyKey): string {
+  switch (key) {
+    case 'spinPoints': return 'SP';
+    case 'researchData': return 'RD';
+    case 'materials': return 'MAT';
+    case 'revolutions': return 'REV';
+    case 'prestigeTokens': return 'PT';
+  }
+}
+
+export function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+export function formatEffectSummary(eff: StatEffect): string[] {
+  const parts: string[] = [];
+  if (eff.frictionMul !== undefined && eff.frictionMul !== 1) {
+    const pct = Math.round((eff.frictionMul - 1) * 100);
+    parts.push(`${pct > 0 ? '+' : ''}${pct}% friction`);
+  }
+  if (eff.viscousDragMul !== undefined && eff.viscousDragMul !== 1) {
+    const pct = Math.round((eff.viscousDragMul - 1) * 100);
+    parts.push(`${pct > 0 ? '+' : ''}${pct}% viscous drag`);
+  }
+  if (eff.aeroDragMul !== undefined && eff.aeroDragMul !== 1) {
+    const pct = Math.round((eff.aeroDragMul - 1) * 100);
+    parts.push(`${pct > 0 ? '+' : ''}${pct}% air drag`);
+  }
+  if (eff.inertiaAdd) parts.push(`${eff.inertiaAdd > 0 ? '+' : ''}${eff.inertiaAdd.toFixed(2)} inertia`);
+  if (eff.inertiaMul !== undefined && eff.inertiaMul !== 1) {
+    const pct = Math.round((eff.inertiaMul - 1) * 100);
+    parts.push(`${pct > 0 ? '+' : ''}${pct}% inertia`);
+  }
+  if (eff.massAdd) parts.push(`${eff.massAdd > 0 ? '+' : ''}${eff.massAdd}g mass`);
+  if (eff.stabilityAdd) parts.push(`${eff.stabilityAdd > 0 ? '+' : ''}${eff.stabilityAdd.toFixed(1)} stability`);
+  if (eff.imbalanceMul !== undefined && eff.imbalanceMul !== 1) {
+    const pct = Math.round((eff.imbalanceMul - 1) * 100);
+    parts.push(`${pct > 0 ? '+' : ''}${pct}% imbalance`);
+  }
+  if (eff.vibrationMul !== undefined && eff.vibrationMul !== 1) {
+    const pct = Math.round((eff.vibrationMul - 1) * 100);
+    parts.push(`${pct > 0 ? '+' : ''}${pct}% vibration`);
+  }
+  if (eff.thermalDissipationMul !== undefined && eff.thermalDissipationMul !== 1) {
+    const pct = Math.round((eff.thermalDissipationMul - 1) * 100);
+    parts.push(`${pct > 0 ? '+' : ''}${pct}% cooling`);
+  }
+  if (eff.heatGenMul !== undefined && eff.heatGenMul !== 1) {
+    const pct = Math.round((eff.heatGenMul - 1) * 100);
+    parts.push(`${pct > 0 ? '+' : ''}${pct}% heat`);
+  }
+  if (eff.durabilityMul !== undefined && eff.durabilityMul !== 1) {
+    const pct = Math.round((eff.durabilityMul - 1) * 100);
+    parts.push(`${pct > 0 ? '+' : ''}${pct}% durability`);
+  }
+  if (eff.spinTorqueMul !== undefined && eff.spinTorqueMul !== 1) {
+    const pct = Math.round((eff.spinTorqueMul - 1) * 100);
+    parts.push(`${pct > 0 ? '+' : ''}${pct}% flick torque`);
+  }
+  if (eff.maxRpmBonus) parts.push(`+${eff.maxRpmBonus} max RPM`);
+  if (eff.spinPointMul !== undefined && eff.spinPointMul !== 1) {
+    const pct = Math.round((eff.spinPointMul - 1) * 100);
+    parts.push(`+${pct}% SP`);
+  }
+  if (eff.researchMul !== undefined && eff.researchMul !== 1) {
+    const pct = Math.round((eff.researchMul - 1) * 100);
+    parts.push(`+${pct}% RD`);
+  }
+  if (eff.materialMul !== undefined && eff.materialMul !== 1) {
+    const pct = Math.round((eff.materialMul - 1) * 100);
+    parts.push(`+${pct}% MAT`);
+  }
+  if (eff.autoRepairPerSec) parts.push(`+${eff.autoRepairPerSec.toFixed(2)}%/s repair`);
+  if (eff.acousticClarity) parts.push(`${eff.acousticClarity > 0 ? '+' : ''}${Math.round(eff.acousticClarity * 100)}% tone`);
+  if (eff.clearanceStability) parts.push(`+${Math.round(eff.clearanceStability * 100)}% thermal lock`);
+  return parts;
+}
