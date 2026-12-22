@@ -68,14 +68,70 @@ pub fn spin_quality_grade(stability: f64, rpm: f64) -> SpinQuality {
     }
 }
 
-fn technique_wear_multiplier(id: SpinTechniqueId) -> f64 {
+#[derive(Debug, Clone, Copy)]
+struct TechniqueParameters {
+    torque_mult: f64,
+    heat_mult: f64,
+    wear_mult: f64,
+    reverse: bool,
+}
+
+fn technique_parameters(id: SpinTechniqueId) -> TechniqueParameters {
     match id {
-        SpinTechniqueId::Gentle => 0.5,
-        SpinTechniqueId::Precision => 0.78,
-        SpinTechniqueId::Power => 1.38,
-        SpinTechniqueId::Reverse => 0.85,
-        SpinTechniqueId::Burst => 1.75,
+        SpinTechniqueId::Gentle => TechniqueParameters { torque_mult: 0.72, heat_mult: 0.55, wear_mult: 0.5, reverse: false },
+        SpinTechniqueId::Precision => TechniqueParameters { torque_mult: 1.0, heat_mult: 0.85, wear_mult: 0.78, reverse: false },
+        SpinTechniqueId::Power => TechniqueParameters { torque_mult: 1.48, heat_mult: 1.45, wear_mult: 1.38, reverse: false },
+        SpinTechniqueId::Reverse => TechniqueParameters { torque_mult: 1.05, heat_mult: 0.9, wear_mult: 0.85, reverse: true },
+        SpinTechniqueId::Burst => TechniqueParameters { torque_mult: 1.82, heat_mult: 1.9, wear_mult: 1.75, reverse: false },
     }
+}
+
+fn technique_wear_multiplier(id: SpinTechniqueId) -> f64 {
+    technique_parameters(id).wear_mult
+}
+
+/// Applies the same manual flick impulse as the TypeScript reference.
+/// override_direction is -1 or 1 when supplied; otherwise the technique default is used.
+pub fn apply_manual_spin(
+    state: &mut PhysicsState,
+    stats: &EffectiveStats,
+    technique_id: SpinTechniqueId,
+    strength: f64,
+    override_direction: Option<i8>,
+) {
+    let technique = technique_parameters(technique_id);
+    let clamped_strength = clamp(strength, 0.02, 1.05);
+    let direction = override_direction
+        .map(|value| if value < 0 { -1.0 } else { 1.0 })
+        .unwrap_or(if technique.reverse { -1.0 } else { 1.0 });
+
+    let base_impulse = 56.0 * technique.torque_mult * clamped_strength * stats.spin_torque;
+    let inertia_damp = (stats.inertia / 1.5).powf(0.34);
+    let delta_omega = base_impulse / inertia_damp.max(0.85);
+    let max_omega = (stats.max_rpm as f64 * std::f64::consts::PI * 2.0) / 60.0;
+
+    if !state.is_spinning {
+        state.current_spin_time = 0.0;
+        state.current_spin_peak_rpm = 0.0;
+    }
+
+    let mut next_omega = state.angular_velocity + direction * delta_omega;
+    if next_omega.signum() != direction && state.angular_velocity.abs() < delta_omega * 1.4 {
+        next_omega = direction * delta_omega * 0.72;
+    }
+    state.angular_velocity = clamp(next_omega, -max_omega, max_omega);
+    state.rpm = (state.angular_velocity.abs() * 60.0) / (std::f64::consts::PI * 2.0);
+    state.direction = if state.angular_velocity >= 0.0 { 1 } else { -1 };
+    state.is_spinning = state.angular_velocity.abs() > STOP_OMEGA_THRESHOLD;
+    state.current_spin_peak_rpm = state.current_spin_peak_rpm.max(state.rpm);
+
+    let intensity_scale = (0.25 + clamped_strength * 0.75).min(1.8);
+    state.temperature_c = (state.temperature_c
+        + 1.15 * intensity_scale * technique.heat_mult * stats.heat_generation)
+        .min(92.0);
+    let launch_wear = (0.35 * intensity_scale * technique.wear_mult) / stats.durability;
+    state.bearing_condition = (state.bearing_condition - launch_wear).max(12.0);
+    state.mechanical_condition = (state.mechanical_condition - launch_wear * 0.45).max(20.0);
 }
 
 /// Advances the physical simulation by one bounded time step.
@@ -281,6 +337,50 @@ mod tests {
             equipped_accessory_id: "accessory".into(),
             sub_components: SubComponentTiers::default(),
         }
+    }
+
+    #[test]
+    fn manual_spin_launch_matches_technique_direction_impulse_heat_and_wear() {
+        let cases = [
+            (SpinTechniqueId::Gentle, 0.72, 0.55, 0.5, 1_i8),
+            (SpinTechniqueId::Precision, 1.0, 0.85, 0.78, 1_i8),
+            (SpinTechniqueId::Power, 1.48, 1.45, 1.38, 1_i8),
+            (SpinTechniqueId::Reverse, 1.05, 0.9, 0.85, -1_i8),
+            (SpinTechniqueId::Burst, 1.82, 1.9, 1.75, 1_i8),
+        ];
+        for (technique, torque, heat, wear, expected_direction) in cases {
+            let mut state = PhysicsState::default();
+            let effective = stats();
+            apply_manual_spin(&mut state, &effective, technique, 1.0, None);
+            let expected_omega = 56.0 * torque / (effective.inertia / 1.5).powf(0.34).max(0.85);
+            assert!((state.angular_velocity - expected_direction as f64 * expected_omega).abs() < 1e-10);
+            assert_eq!(state.direction, expected_direction);
+            assert!(state.is_spinning);
+            assert!((state.temperature_c - (24.0 + 1.15 * heat)).abs() < 1e-10);
+            let expected_wear = 0.35 * wear;
+            assert!((state.bearing_condition - (82.0 - expected_wear)).abs() < 1e-10);
+            assert!((state.mechanical_condition - (88.0 - expected_wear * 0.45)).abs() < 1e-10);
+        }
+    }
+
+    #[test]
+    fn manual_spin_respects_direction_override_caps_and_spin_continuity() {
+        let effective = stats();
+        let mut state = PhysicsState::default();
+        apply_manual_spin(&mut state, &effective, SpinTechniqueId::Reverse, 1.0, Some(1));
+        assert!(state.angular_velocity > 0.0);
+
+        state.current_spin_time = 3.0;
+        state.current_spin_peak_rpm = 500.0;
+        let prior_omega = state.angular_velocity;
+        apply_manual_spin(&mut state, &effective, SpinTechniqueId::Gentle, 0.5, None);
+        assert!(state.current_spin_time == 3.0);
+        assert!(state.current_spin_peak_rpm >= 500.0);
+        assert!(state.angular_velocity > prior_omega);
+
+        apply_manual_spin(&mut state, &effective, SpinTechniqueId::Burst, 100.0, None);
+        let max_omega = effective.max_rpm as f64 * std::f64::consts::PI * 2.0 / 60.0;
+        assert!(state.angular_velocity.abs() <= max_omega);
     }
 
     #[test]
