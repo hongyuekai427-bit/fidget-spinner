@@ -232,6 +232,7 @@ pub fn decode_save_payload(json: &str) -> Result<SaveDataV1, SaveDecodeError> {
     if save.unlocked_materials.is_empty() { save.unlocked_materials = default_unlocked_materials(); }
     if save.unlocked_equipment.is_empty() { save.unlocked_equipment = default_unlocked_equipment(); }
     if save.unlocked_tunings.is_empty() { save.unlocked_tunings = default_unlocked_tunings(); }
+    if save.active_tuning_id.is_empty() { save.active_tuning_id = default_active_tuning(); }
     if !save.unlocked_tunings.iter().any(|id| id == "tune_balanced") {
         save.unlocked_tunings.insert(0, "tune_balanced".into());
     }
