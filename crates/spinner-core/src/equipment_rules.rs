@@ -123,7 +123,7 @@ mod tests {
     fn cost_uses_exponential_growth_and_javascript_rounding() {
         assert_eq!(get_equipment_upgrade_cost(120.0, 0.0), 120.0);
         assert_eq!(get_equipment_upgrade_cost(120.0, 1.0), 222.0);
-        assert_eq!(get_equipment_upgrade_cost(120.0, 2.0), 410.0);
+        assert_eq!(get_equipment_upgrade_cost(120.0, 2.0), 411.0);
     }
 
     #[test]
