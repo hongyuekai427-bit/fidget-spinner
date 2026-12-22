@@ -314,8 +314,15 @@ pub fn compute_effective_stats(
     let mut accent_hex = material.accent_hex;
     let mut bearing_color_hex = 0x6b5848;
     let mut visual_glow_hex = material.emissive_hex.unwrap_or(0);
-    for selected in save.equipped.values().flatten() {
-        if let Some(item) = catalog.equipment.iter().find(|item| item.id == *selected) {
+    // Match the canonical slot traversal used by the TypeScript save object.
+    // Do not iterate the BTreeMap directly: lexical key order would change
+    // which equipped item's visual overrides win.
+    const_slots: {
+        let slots = ["bearing", "body", "armWeights", "centerHub", "outerWeights",
+            "lubricant", "coating", "balanceSystem", "stabilizer", "accessory"];
+        for slot in slots {
+            let Some(selected) = save.equipped.get(slot).and_then(|v| v.as_deref()) else { continue; };
+            if let Some(item) = catalog.equipment.iter().find(|item| item.id == selected) {
             acc.apply(&item.base_effect, 1.0);
             let level = save.equipment_levels.get(selected).copied().unwrap_or(0.0);
             if level > 0.0 { acc.apply(&item.effect_per_level, level); }
@@ -325,6 +332,7 @@ pub fn compute_effective_stats(
             if let Some(v) = item.visual_style.accent_hex { if v != 0 { accent_hex = v; } }
             if item.slot == "bearing" { if let Some(v) = item.visual_style.color_hex { if v != 0 { bearing_color_hex = v; } } }
             if let Some(v) = item.visual_style.glow_hex { if v != 0 { visual_glow_hex = v; } }
+            }
         }
     }
 
