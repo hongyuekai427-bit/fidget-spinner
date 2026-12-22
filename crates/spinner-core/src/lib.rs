@@ -25,6 +25,7 @@ pub enum CurrencyKey {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[serde(default)]
 pub struct Currencies {
     pub spin_points: f64,
     pub research_data: f64,
