@@ -1,4 +1,4 @@
-use spinner_core::save_data::{canonicalize_save_json, compute_save_checksum, decode_save_payload, encode_save_data_json};
+use spinner_core::save_data::{canonicalize_save_json, compute_save_checksum, decode_save_payload, encode_save_data_json, encode_save_envelope};
 use std::io::{self, BufRead};
 fn main() {
     for line in io::stdin().lock().lines() {
@@ -16,6 +16,16 @@ fn main() {
                     serde_json::to_string(&canonical).unwrap(),
                     serde_json::to_string(&compute_save_checksum(&canonical)).unwrap()),
                 Err(error) => println!(r#"{{"ok":false,"error":{}}}"#, serde_json::to_string(&error.to_string()).unwrap()),
+            }
+            continue;
+        }
+        if let Some(json) = line.strip_prefix("__SPINNER_ENCODE_ENVELOPE__") {
+            let result = serde_json::from_str::<serde_json::Value>(json)
+                .ok()
+                .and_then(|save| encode_save_envelope(&save, 1700000000000.0));
+            match result {
+                Some(serialized) => println!(r#"{{"ok":true,"serialized":{}}}"#, serde_json::to_string(&serialized).unwrap()),
+                None => println!(r#"{{"ok":false}}"#),
             }
             continue;
         }
