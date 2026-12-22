@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/spinner-core"]
+resolver = "3"
