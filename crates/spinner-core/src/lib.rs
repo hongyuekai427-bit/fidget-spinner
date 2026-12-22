@@ -18,6 +18,7 @@ pub mod prestige_rules;
 pub mod challenge_rules;
 pub mod equipment_rules;
 pub mod equipment_manufacturing_rules;
+pub mod material_manufacturing_rules;
 
 /// Currency identifiers mirrored from the existing TypeScript game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
