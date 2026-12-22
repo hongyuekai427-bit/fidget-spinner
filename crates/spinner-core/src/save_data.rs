@@ -46,8 +46,13 @@ fn default_stats() -> Value {
       "longestSpinSec":0,"peakRpmEver":0,"lifetimeSpinPoints":0,"lifetimeResearchData":0,
       "lifetimeMaterials":0,"bestStabilityAtHighRpm":0,"totalMaintenanceCount":0,"spinHistory":[]})
 }
+fn number_as_f64(value: &Value) -> Option<f64> {
+    value.as_f64().or_else(|| {
+        if value.is_number() { value.to_string().parse::<f64>().ok() } else { None }
+    })
+}
 fn safe_num(v: Option<&Value>, fallback: f64) -> f64 {
-    v.and_then(Value::as_f64).filter(|n| n.is_finite() && *n >= 0.0).unwrap_or(fallback)
+    v.and_then(number_as_f64).filter(|n| n.is_finite() && *n >= 0.0).unwrap_or(fallback)
 }
 fn string_or(v: Option<&Value>, fallback: &str) -> String {
     v.and_then(Value::as_str).unwrap_or(fallback).to_owned()
@@ -81,7 +86,7 @@ fn js_object_keys_in_order(object: &Map<String, Value>) -> Vec<String> {
 fn add_tier_ids(target: &mut Vec<Value>, upgrades: &Value) {
     if let Some(object) = upgrades.as_object() {
         for key in js_object_keys_in_order(object) {
-            if object.get(&key).and_then(Value::as_f64).map(|n| n > 0.0).unwrap_or(false) {
+            if object.get(&key).and_then(number_as_f64).map(|n| n > 0.0).unwrap_or(false) {
                 let id = Value::String(key);
                 if !target.contains(&id) { target.push(id); }
             }
@@ -230,7 +235,7 @@ pub fn decode_save_payload(json: &str, now_ms: f64) -> Result<SaveDataV1, SaveDe
         root.get("payload").expect("checked payload")
     } else { &root };
 
-    let version = payload.get("version").and_then(Value::as_f64);
+    let version = payload.get("version").and_then(number_as_f64);
     if version != Some(1.0) {
         return Err(SaveDecodeError::UnsupportedVersion(version.filter(|n| *n >= 0.0 && *n <= u64::MAX as f64).map(|n| n as u64).unwrap_or(0)));
     }
@@ -245,7 +250,7 @@ pub fn decode_save_payload(json: &str, now_ms: f64) -> Result<SaveDataV1, SaveDe
             "lifetimeSpinPoints","lifetimeResearchData","lifetimeMaterials","bestStabilityAtHighRpm","totalMaintenanceCount"] {
             result.insert(key.into(), serde_json::json!(safe_num(input.get(key), 0.0)));
         }
-        let fractional = input.get("fractionalRevolutions").and_then(Value::as_f64)
+        let fractional = input.get("fractionalRevolutions").and_then(number_as_f64)
             .filter(|n| n.is_finite()).unwrap_or(0.0).clamp(-0.999999, 0.999999);
         result.insert("fractionalRevolutions".into(), serde_json::json!(fractional));
         result.insert("spinHistory".into(), array_slice(input.get("spinHistory"), 40));
