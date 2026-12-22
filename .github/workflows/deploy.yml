@@ -65,7 +65,7 @@ jobs:
           name: android-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
-  # 3. Zero-Setup Windows EXE
+    # 3. Zero-Setup Windows EXE
   build-exe:
     runs-on: windows-latest
     steps:
@@ -87,18 +87,18 @@ jobs:
             win.loadFile(path.join(__dirname, 'dist', 'index.html'));
           });
           app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-          '@ | Set-Content -Path electron.js
+          '@ | Set-Content -Path electron.cjs
           bun -e '
             const fs = require("fs");
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            pkg.main = "electron.js";
+            pkg.main = "electron.cjs";
             pkg.description = pkg.description || "Fidget Spinner App";
             pkg.author = pkg.author || "Developer";
             pkg.build = {
               appId: "com.example.fidgetspinner",
               productName: "Fidget Spinner",
               directories: { output: "release" },
-              files: ["dist/**/*", "electron.js"],
+              files: ["dist/**/*", "electron.cjs"],
               win: { target: "nsis" }
             };
             fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
