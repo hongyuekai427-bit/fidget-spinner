@@ -22,7 +22,6 @@ import {
   CALIBRATION_MAP,
   EXPERIMENTAL_TUNING_MAP,
   getCalibrationCostRev,
-  getEquipmentManufacturingReqs,
   getMaterialManufacturingReqs,
   getTierUnlockRevCost,
 } from './game/data/engineering';
