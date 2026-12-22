@@ -65,7 +65,7 @@ jobs:
           name: android-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
-  # 3. Zero-Setup Lightweight Windows EXE (via Rust / Tauri ~5-10 MB)
+    # 3. Zero-Setup Lightweight Windows EXE (via Rust / Tauri ~5-10 MB)
   build-exe:
     runs-on: windows-latest
     steps:
@@ -76,12 +76,13 @@ jobs:
       - name: Build Web App
         run: |
           bun install --frozen-lockfile
-          bun run build
+          bun run build -- --base=./
       - name: Auto-Generate Tauri Wrapper & Lightweight EXE
         shell: pwsh
         run: |
           bun add -d @tauri-apps/cli@latest
           bunx tauri init --ci --app-name "Fidget Spinner" --window-title "Fidget Spinner" --frontend-dist "../dist" --dev-url "http://localhost:5173" --before-dev-command "" --before-build-command ""
+          (Get-Content src-tauri/tauri.conf.json) -replace 'com.tauri.dev', 'com.example.fidgetspinner' | Set-Content src-tauri/tauri.conf.json
           bunx tauri build --bundles nsis
       - name: Upload EXE
         uses: actions/upload-artifact@v4
