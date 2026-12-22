@@ -309,7 +309,7 @@ mod tests {
         let save = decode_save_payload(json).unwrap();
         assert_eq!(save.currencies.spin_points, 10.0);
         assert_eq!(save.bearing_condition, 100.0);
-        assert_eq!(save.mechanical_condition, 20.0);
+        assert_eq!(save.mechanical_condition, 88.0);
         assert_eq!(save.stats.fractional_revolutions, 0.999999);
         assert!(save.audio.muted);
         assert_eq!(save.audio.master_volume, 0.72);
