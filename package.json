@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "export:rust-catalog": "tsx scripts/export-rust-catalog.ts"
+    "export:rust-catalog": "tsx scripts/export-rust-catalog.ts",
+    "test:rust-parity": "tsx scripts/test-rust-physics-parity.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
