@@ -271,7 +271,7 @@ mod tests {
             MaterialManufacturingNode { id: "blocked".into(), name: "Blocked".into(), tier: 6, unlock_cost: 20.0, cost_currency: CurrencyKey::SpinPoints },
         ];
         let mut currencies = Currencies::default();
-        currencies.spin_points = 100.0;
+        currencies.spin_points = 110.0;
         currencies.revolutions = 130.0;
         let save = MaterialManufacturingSave { currencies, ..Default::default() };
         let result = buy_all_materials_highest_tier_first(&nodes, &save);
