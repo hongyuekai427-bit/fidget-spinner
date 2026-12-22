@@ -146,6 +146,17 @@ pub struct TuningCatalogItem {
     pub effect: StatEffect,
 }
 
+/// One entry from SaveDataV1.evolutionHistory. The TypeScript save stores
+/// newest records first; reversing this list reconstructs first-acquisition
+/// order, which is also the insertion order of SaveDataV1.evolutions.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvolutionHistoryRecord {
+    pub id: String,
+    pub stage: u32,
+    pub timestamp: f64,
+}
+
 /// A data-only snapshot of the portions of SaveDataV1 used by the function.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -161,6 +172,8 @@ pub struct EffectiveStatsSave {
     pub equipment_levels: BTreeMap<String, f64>,
     #[serde(default)]
     pub evolutions: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub evolution_history: Vec<EvolutionHistoryRecord>,
     #[serde(default)]
     pub research: Vec<String>,
     #[serde(default)]
@@ -323,7 +336,11 @@ pub fn compute_effective_stats(
     save: &EffectiveStatsSave,
     catalog: &EffectiveStatsCatalog,
 ) -> Option<EffectiveStats> {
-    let material = catalog.materials.iter().find(|m| m.id == save.selected_material_id)?.clone();
+    // Match getMaterialById(): an unknown ID falls back to MATERIALS[0].
+    let material = catalog.materials.iter()
+        .find(|m| m.id == save.selected_material_id)
+        .or_else(|| catalog.materials.first())?
+        .clone();
     let mut acc = Accumulator::default();
     acc.apply(&material.stats, 1.0);
 
@@ -343,7 +360,7 @@ pub fn compute_effective_stats(
     // Match the canonical slot traversal used by the TypeScript save object.
     // Do not iterate the BTreeMap directly: lexical key order would change
     // which equipped item's visual overrides win.
-    const_slots: {
+    'const_slots: {
         let slots = ["bearing", "body", "armWeights", "centerHub", "outerWeights",
             "lubricant", "coating", "balanceSystem", "stabilizer", "accessory"];
         for slot in slots {
@@ -363,10 +380,29 @@ pub fn compute_effective_stats(
     }
 
     let mut visual_traits = BTreeSet::new();
-    for (id, stage) in &save.evolutions {
-        if *stage <= 0.0 { continue; }
-        if let Some(evo) = catalog.evolutions.iter().find(|e| e.id == *id) {
-            acc.apply(&evo.effect_per_stage, *stage);
+    // JavaScript Object.entries(save.evolutions) follows property insertion
+    // order. Rust's BTreeMap sorts keys, so reconstruct insertion order from
+    // evolutionHistory (which is newest-first), then append legacy/untracked
+    // IDs in deterministic key order.
+    let mut evolution_order = Vec::new();
+    let mut seen_evolutions = BTreeSet::new();
+    for record in save.evolution_history.iter().rev() {
+        if save.evolutions.get(&record.id).copied().unwrap_or(0.0) > 0.0
+            && seen_evolutions.insert(record.id.clone())
+        {
+            evolution_order.push(record.id.clone());
+        }
+    }
+    for id in save.evolutions.keys() {
+        if seen_evolutions.insert(id.clone()) {
+            evolution_order.push(id.clone());
+        }
+    }
+    for id in evolution_order {
+        let stage = save.evolutions.get(&id).copied().unwrap_or(0.0);
+        if stage <= 0.0 { continue; }
+        if let Some(evo) = catalog.evolutions.iter().find(|e| e.id == id) {
+            acc.apply(&evo.effect_per_stage, stage);
             if evo.visual_trait != "none" && !evo.visual_trait.is_empty() {
                 visual_traits.insert(evo.visual_trait.clone());
                 if let Some(color) = evo.visual_color { visual_glow_hex = color; }
@@ -528,9 +564,36 @@ mod tests {
     }
 
     #[test]
-    fn unknown_catalog_ids_are_ignored_and_missing_material_is_reported() {
+    fn unknown_material_falls_back_to_first_catalog_material() {
         let save = EffectiveStatsSave { selected_material_id: "missing".into(), ..Default::default() };
-        assert!(compute_effective_stats(&save, &catalog()).is_none());
+        let stats = compute_effective_stats(&save, &catalog()).expect("first material fallback");
+        assert_eq!(stats.body_material.id, "plastic_abs");
+        assert_eq!(stats.mass_grams, 46.0);
+    }
+
+    #[test]
+    fn evolution_visual_overrides_follow_saved_acquisition_order() {
+        let mut c = catalog();
+        c.evolutions = vec![
+            EvolutionCatalogItem { id: "alpha".into(), effect_per_stage: StatEffect::default(),
+                visual_trait: "alpha_trait".into(), visual_color: Some(0x111111) },
+            EvolutionCatalogItem { id: "beta".into(), effect_per_stage: StatEffect::default(),
+                visual_trait: "beta_trait".into(), visual_color: Some(0x222222) },
+        ];
+        let save = EffectiveStatsSave {
+            selected_material_id: "plastic_abs".into(),
+            evolutions: BTreeMap::from([("alpha".into(), 1.0), ("beta".into(), 1.0)]),
+            // The history is newest-first; alpha was acquired before beta.
+            evolution_history: vec![
+                EvolutionHistoryRecord { id: "beta".into(), stage: 1, timestamp: 2.0 },
+                EvolutionHistoryRecord { id: "alpha".into(), stage: 1, timestamp: 1.0 },
+            ],
+            ..Default::default()
+        };
+        let stats = compute_effective_stats(&save, &c).unwrap();
+        assert_eq!(stats.visual_glow_hex, 0x222222);
+        assert!(stats.visual_traits.contains("alpha_trait"));
+        assert!(stats.visual_traits.contains("beta_trait"));
     }
 
     #[test]
