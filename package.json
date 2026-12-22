@@ -17,7 +17,8 @@
     "test:rust-prestige-rules-parity": "tsx scripts/test-rust-prestige-rules-parity.ts",
     "test:rust-challenge-rules-parity": "tsx scripts/test-rust-challenge-rules-parity.ts",
     "test:rust-equipment-rules-parity": "tsx scripts/test-rust-equipment-rules-parity.ts",
-    "test:rust-equipment-manufacturing-parity": "tsx scripts/test-rust-equipment-manufacturing-parity.ts"
+    "test:rust-equipment-manufacturing-parity": "tsx scripts/test-rust-equipment-manufacturing-parity.ts",
+    "test:rust-material-manufacturing-parity": "tsx scripts/test-rust-material-manufacturing-parity.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
