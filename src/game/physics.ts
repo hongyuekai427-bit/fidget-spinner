@@ -3,12 +3,12 @@ import { BODY_UPGRADES, BODY_UPGRADE_MAP } from './data/bodyWeights';
 import {
   CALIBRATION_MAP,
   EXPERIMENTAL_TUNING_MAP,
-  getEquipmentManufacturingReqs,
   getEvolutionRevCost,
   getTierUnlockRevCost,
 } from './data/engineering';
 import { EQUIPMENT_ITEMS, EQUIPMENT_MAP } from './data/equipment';
 import { getEquipmentUpgradeCost as getEquipmentUpgradeCostRule } from './equipmentRules';
+import { buyAllEquipmentHighestTierFirst as buyAllEquipmentHighestTierFirstRule } from './equipmentManufacturingRules';
 import { EVOLUTIONS, EVOLUTION_MAP } from './data/evolutions';
 import { getMaterialById } from './data/materials';
 import { buyAllMaterialsHighestTierFirst as buyAllMaterialsHighestTierFirstRule } from './materialManufacturingRules';
@@ -1077,31 +1077,7 @@ export function buyAllEquipmentHighestTierFirst(
   let topFamilyId: string | null = null;
 
   if (action === 'buy') {
-    const sorted = [...EQUIPMENT_ITEMS].sort((a, b) => b.quality - a.quality || b.unlockCost - a.unlockCost);
-    for (const item of sorted) {
-      if (save.unlockedEquipment.includes(item.id)) continue;
-      if (item.minPrestige && save.prestigeTier < item.minPrestige) continue;
-      const reqs = getEquipmentManufacturingReqs(item);
-      if (reqs.researchId && !save.research.includes(reqs.researchId)) continue;
-      if (save.currencies[item.costCurrency] < item.unlockCost) continue;
-      if (save.currencies.revolutions < reqs.revCost) continue;
-      save.currencies[item.costCurrency] -= item.unlockCost;
-      if (reqs.revCost > 0) save.currencies.revolutions -= reqs.revCost;
-      save.unlockedEquipment.push(item.id);
-      const currentId = save.equipped[item.slot];
-      const currentQuality = currentId ? (EQUIPMENT_MAP[currentId]?.quality ?? 0) : 0;
-      if (item.quality >= currentQuality) {
-        save.equipped[item.slot] = item.id;
-      }
-      purchases += 1;
-      if (item.quality >= highestTier) {
-        highestTier = item.quality;
-        topName = item.name;
-        topId = item.id;
-        topFamilyId = item.slot;
-      }
-    }
-    return { purchases, highestTier, topName, topId, topFamilyId };
+    return buyAllEquipmentHighestTierFirstRule(save);
   }
 
   for (let iter = 0; iter < 5000; iter++) {
