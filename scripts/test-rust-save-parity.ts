@@ -76,7 +76,7 @@ const rust = spawnSync(
 if (rust.error) throw rust.error;
 if (rust.status !== 0) throw new Error('Rust save parity runner failed: ' + rust.stderr);
 const lines = rust.stdout.trim().split(/\r?\n/);
-assert.equal(lines.length, cases.length, \`Expected \${cases.length} Rust responses, received \${lines.length}. \${rust.stderr}\`);
+assert.equal(lines.length, cases.length, `Expected ${cases.length} Rust responses, received ${lines.length}. ${rust.stderr}`);
 
 function normalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalize);
@@ -97,12 +97,12 @@ try {
     const expected = validateSavePayload(cases[index]);
     const actual = JSON.parse(lines[index]) as { ok: boolean; data?: unknown; error?: string };
     assert.equal(actual.ok, expected !== null,
-      \`case[\${index}] acceptance mismatch: TS=\${expected !== null}, Rust=\${actual.ok}; \${actual.error ?? ''}\`);
+      `case[${index}] acceptance mismatch: TS=${expected !== null}, Rust=${actual.ok}; ${actual.error ?? ''}`);
     if (expected !== null) {
-      assert.deepEqual(normalize(actual.data), normalize(expected), \`case[\${index}] normalized save mismatch\`);
+      assert.deepEqual(normalize(actual.data), normalize(expected), `case[${index}] normalized save mismatch`);
     }
   }
 } finally {
   Date.now = originalNow;
 }
-console.log(\`Rust/TypeScript save normalization parity passed: \${cases.length} cases.\`);
+console.log(`Rust/TypeScript save normalization parity passed: ${cases.length} cases.`);
