@@ -1,4 +1,4 @@
-name: Build Web, APK, EXE & Release
+name: Build Web, APK, Tauri EXE & Release
 
 on:
   push:
@@ -36,7 +36,7 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-  # 2. Zero-Setup Android APK
+  # 2. Zero-Setup Android APK (via Capacitor)
   build-apk:
     runs-on: ubuntu-latest
     steps:
@@ -65,50 +65,29 @@ jobs:
           name: android-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
-    # 3. Zero-Setup Windows EXE
+  # 3. Zero-Setup Lightweight Windows EXE (via Rust / Tauri ~5-10 MB)
   build-exe:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Build Web App
         run: |
           bun install --frozen-lockfile
           bun run build
-      - name: Auto-Generate Electron Wrapper & EXE
+      - name: Auto-Generate Tauri Wrapper & Lightweight EXE
         shell: pwsh
         run: |
-          bun add -d electron electron-builder
-          @'
-          const { app, BrowserWindow } = require('electron');
-          const path = require('path');
-          app.whenReady().then(() => {
-            const win = new BrowserWindow({ width: 800, height: 600 });
-            win.loadFile(path.join(__dirname, 'dist', 'index.html'));
-          });
-          app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-          '@ | Set-Content -Path electron.cjs
-          bun -e '
-            const fs = require("fs");
-            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            pkg.main = "electron.cjs";
-            pkg.description = pkg.description || "Fidget Spinner App";
-            pkg.author = pkg.author || "Developer";
-            pkg.build = {
-              appId: "com.example.fidgetspinner",
-              productName: "Fidget Spinner",
-              directories: { output: "release" },
-              files: ["dist/**/*", "electron.cjs"],
-              win: { target: "nsis" }
-            };
-            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
-          '
-          bunx electron-builder --win --x64 --publish never
+          bun add -d @tauri-apps/cli@latest
+          bunx tauri init --ci --app-name "Fidget Spinner" --window-title "Fidget Spinner" --frontend-dist "../dist" --dev-url "http://localhost:5173" --before-dev-command "" --before-build-command ""
+          bunx tauri build --bundles nsis
       - name: Upload EXE
         uses: actions/upload-artifact@v4
         with:
           name: windows-exe
-          path: release/*.exe
+          path: src-tauri/target/release/bundle/nsis/*.exe
 
   # 4. Publish Both Installers to GitHub Releases
   publish-release:
