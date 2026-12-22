@@ -97,15 +97,15 @@ impl Default for PhysicsState {
             angular_momentum: 0.0,
             temperature_c: 24.0,
             vibration: 0.0,
-            stability: 100.0,
+            stability: 45.0,
             spin_quality: SpinQuality::D,
             is_spinning: false,
             current_spin_time: 0.0,
             last_spin_time: 0.0,
             current_spin_peak_rpm: 0.0,
             last_spin_peak_rpm: 0.0,
-            bearing_condition: 100.0,
-            mechanical_condition: 100.0,
+            bearing_condition: 82.0,
+            mechanical_condition: 88.0,
             last_torque_friction: 0.0,
             last_torque_aero: 0.0,
             estimated_remaining_sec: 0.0,
@@ -134,8 +134,9 @@ mod tests {
         assert_eq!(state.angular_velocity, 0.0);
         assert_eq!(state.direction, 0);
         assert!(!state.is_spinning);
-        assert_eq!(state.bearing_condition, 100.0);
-        assert_eq!(state.mechanical_condition, 100.0);
+        assert_eq!(state.stability, 45.0);
+        assert_eq!(state.bearing_condition, 82.0);
+        assert_eq!(state.mechanical_condition, 88.0);
     }
 
     #[test]
