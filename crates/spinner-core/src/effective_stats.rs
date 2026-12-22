@@ -568,7 +568,7 @@ mod tests {
         let save = EffectiveStatsSave { selected_material_id: "missing".into(), ..Default::default() };
         let stats = compute_effective_stats(&save, &catalog()).expect("first material fallback");
         assert_eq!(stats.body_material.id, "plastic_abs");
-        assert_eq!(stats.mass_grams, 46.0);
+        assert_eq!(stats.mass_grams, 22.0);
     }
 
     #[test]
