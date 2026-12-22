@@ -89,6 +89,122 @@ fn add_tier_ids(target: &mut Vec<Value>, upgrades: &Value) {
     }
 }
 
+
+fn hex4(chars: &[char]) -> Option<u16> {
+    if chars.len() != 4 { return None; }
+    let mut value = 0u16;
+    for ch in chars {
+        value = value.checked_mul(16)?;
+        value = value.checked_add(ch.to_digit(16)? as u16)?;
+    }
+    Some(value)
+}
+
+// Rust strings cannot contain isolated UTF-16 surrogates. Preserve them as
+// explicit internal markers and restore their JSON escape at the JS boundary.
+fn protect_unpaired_surrogates(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    let mut in_string = false;
+    while i < chars.len() {
+        if in_string && chars[i] == '\\' {
+            if i + 5 < chars.len() && chars[i + 1] == 'u' {
+                if let Some(unit) = hex4(&chars[i + 2..i + 6]) {
+                    if (0xD800..=0xDBFF).contains(&unit) {
+                        if i + 11 < chars.len() && chars[i + 6] == '\\' && chars[i + 7] == 'u' {
+                            if let Some(low) = hex4(&chars[i + 8..i + 12]) {
+                                if (0xDC00..=0xDFFF).contains(&low) {
+                                    out.extend(chars[i..i + 12].iter());
+                                    i += 12;
+                                    continue;
+                                }
+                            }
+                        }
+                        out.push_str(&format!("__SPINNER_UTF16_UNIT_{unit:04X}__"));
+                        i += 6;
+                        continue;
+                    }
+                    if (0xDC00..=0xDFFF).contains(&unit) {
+                        out.push_str(&format!("__SPINNER_UTF16_UNIT_{unit:04X}__"));
+                        i += 6;
+                        continue;
+                    }
+                    out.extend(chars[i..i + 6].iter());
+                    i += 6;
+                    continue;
+                }
+            }
+            out.push(chars[i]);
+            if i + 1 < chars.len() { out.push(chars[i + 1]); }
+            i += 2;
+            continue;
+        }
+        if chars[i] == '"' { in_string = !in_string; }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn json_string_for_js(value: &str) -> String {
+    let escaped = serde_json::to_string(value).expect("string JSON serialization");
+    const PREFIX: &str = "__SPINNER_UTF16_UNIT_";
+    let mut out = String::with_capacity(escaped.len());
+    let mut cursor = 0usize;
+    while let Some(relative) = escaped[cursor..].find(PREFIX) {
+        let start = cursor + relative;
+        let code_start = start + PREFIX.len();
+        if code_start + 6 <= escaped.len() && &escaped[code_start + 4..code_start + 6] == "__" {
+            if let Ok(unit) = u16::from_str_radix(&escaped[code_start..code_start + 4], 16) {
+                out.push_str(&escaped[cursor..start]);
+                out.push_str(&format!("\\u{unit:04x}"));
+                cursor = code_start + 6;
+                continue;
+            }
+        }
+        out.push_str(&escaped[cursor..start + PREFIX.len()]);
+        cursor = start + PREFIX.len();
+    }
+    out.push_str(&escaped[cursor..]);
+    out
+}
+
+fn write_js_json(value: &Value, out: &mut String) {
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
+        Value::Number(v) => out.push_str(&v.to_string()),
+        Value::String(v) => out.push_str(&json_string_for_js(v)),
+        Value::Array(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 { out.push(','); }
+                write_js_json(item, out);
+            }
+            out.push(']');
+        }
+        Value::Object(items) => {
+            out.push('{');
+            for (index, (key, item)) in items.iter().enumerate() {
+                if index > 0 { out.push(','); }
+                out.push_str(&json_string_for_js(key));
+                out.push(':');
+                write_js_json(item, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+/// Serialize normalized data while preserving JavaScript lone-surrogate
+/// string values as legal JSON UTF-16 escape sequences.
+pub fn encode_save_data_json(value: &SaveDataV1) -> String {
+    let mut out = String::new();
+    write_js_json(value, &mut out);
+    out
+}
+
 /// Decode a V1 payload or a valid-shape envelope. Checksum verification is
 /// deliberately delegated to the persistence adapter.
 pub fn decode_save_payload(json: &str) -> Result<SaveDataV1, SaveDecodeError> {
@@ -97,7 +213,8 @@ pub fn decode_save_payload(json: &str) -> Result<SaveDataV1, SaveDecodeError> {
 
 /// Host-supplied now_ms is used when savedAt is missing or invalid.
 pub fn decode_save_payload_at(json: &str, now_ms: f64) -> Result<SaveDataV1, SaveDecodeError> {
-    let root: Value = serde_json::from_str(json).map_err(|e| SaveDecodeError::InvalidJson(e.to_string()))?;
+    let protected = protect_unpaired_surrogates(json);
+    let root: Value = serde_json::from_str(&protected).map_err(|e| SaveDecodeError::InvalidJson(e.to_string()))?;
     let payload = if root.get("magic").and_then(Value::as_str) == Some("INFINITE_SPIN_SAVE")
         && root.get("payload").map(|v| !v.is_null() && v != false && v != 0 && v != "").unwrap_or(false) {
         root.get("payload").expect("checked payload")
