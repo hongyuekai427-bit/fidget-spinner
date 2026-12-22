@@ -11,9 +11,7 @@ const effectMap = (items: Array<{ id: string; effectPerLevel: object }>) =>
   Object.fromEntries(items.map((item) => [item.id, item.effectPerLevel]));
 
 const catalog = {
-  materials: MATERIALS.map(({ id, accentHex, emissiveHex, stats }) => ({
-    id, accentHex, emissiveHex: emissiveHex ?? null, stats,
-  })),
+  materials: MATERIALS,
   bearingUpgrades: effectMap(BEARING_UPGRADES),
   bodyUpgrades: effectMap(BODY_UPGRADES),
   equipment: EQUIPMENT_ITEMS.map(({ id, slot, baseEffect, effectPerLevel, visualStyle }) => ({
