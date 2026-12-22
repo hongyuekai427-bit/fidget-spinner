@@ -269,11 +269,11 @@ try {
 const serializationRun = spawnSync(
   'cargo',
   ['run', '--quiet', '-p', 'spinner-core', '--example', 'save_parity_runner'],
-  { input: serializationInputs.map((save) => '__SPINNER_ENCODE_ENVELOPE__' + JSON.stringify(save)).join('\\n') + '\\n', encoding: 'utf8' },
+  { input: serializationInputs.map((save) => '__SPINNER_ENCODE_ENVELOPE__' + JSON.stringify(save)).join('\n') + '\n', encoding: 'utf8' },
 );
 if (serializationRun.error) throw serializationRun.error;
 if (serializationRun.status !== 0) throw new Error('Rust envelope serialization runner failed: ' + serializationRun.stderr);
-const serializationLines = serializationRun.stdout.trim().split(/\\r?\\n/);
+const serializationLines = serializationRun.stdout.trim().split(/\r?\n/);
 assert.equal(serializationLines.length, serializationInputs.length);
 for (let index = 0; index < serializationInputs.length; index += 1) {
   const actual = JSON.parse(serializationLines[index]) as { ok: boolean; serialized?: string };
