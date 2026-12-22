@@ -12,13 +12,14 @@ pub type SaveDataV1 = Value;
 pub struct SavedEnvelope { pub magic: String, pub version: u32, pub checksum: String, pub payload: SaveDataV1 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum SaveDecodeError { InvalidJson(String), UnsupportedVersion(u64), MissingCurrencies }
+pub enum SaveDecodeError { InvalidJson(String), UnsupportedVersion(u64), MissingCurrencies, ChecksumMismatch }
 impl std::fmt::Display for SaveDecodeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidJson(e) => write!(f, "Could not parse save JSON: {e}"),
             Self::UnsupportedVersion(v) => write!(f, "Unsupported save version: {v}"),
             Self::MissingCurrencies => write!(f, "Save payload is missing currencies."),
+            Self::ChecksumMismatch => write!(f, "Save checksum mismatch — data may be corrupted or edited."),
         }
     }
 }
@@ -189,11 +190,49 @@ fn json_string_for_js(value: &str) -> String {
     out
 }
 
+fn js_number_to_string(value: f64) -> String {
+    if !value.is_finite() { return "null".into(); }
+    if value == 0.0 { return "0".into(); }
+    let negative = value.is_sign_negative();
+    let raw = format!("{:?}", value.abs());
+    let (mantissa, exponent) = raw.split_once('e')
+        .map(|(m, e)| (m, e.parse::<i32>().unwrap_or(0)))
+        .unwrap_or((raw.as_str(), 0));
+    let decimal_at = mantissa.find('.').unwrap_or(mantissa.len()) as i32;
+    let mut digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    while digits.len() > 1 && digits.ends_with('0') { digits.pop(); }
+    let point = decimal_at + exponent;
+    let scientific_exponent = point - 1;
+    let body = if scientific_exponent >= -6 && scientific_exponent < 21 {
+        if point <= 0 {
+            format!("0.{}{}", "0".repeat((-point) as usize), digits)
+        } else if point as usize >= digits.len() {
+            format!("{}{}", digits, "0".repeat(point as usize - digits.len()))
+        } else {
+            format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
+        }
+    } else {
+        let fraction = if digits.len() > 1 { format!(".{}", &digits[1..]) } else { String::new() };
+        let sign = if scientific_exponent >= 0 { "+" } else { "" };
+        format!("{}{}e{}{}", &digits[..1], fraction, sign, scientific_exponent)
+    };
+    if negative { format!("-{body}") } else { body }
+}
+
+fn is_js_array_index(key: &str) -> Option<u32> {
+    let value = key.parse::<u32>().ok()?;
+    if value == u32::MAX || value.to_string() != key { return None; }
+    Some(value)
+}
+
 fn write_js_json(value: &Value, out: &mut String) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
-        Value::Number(v) => out.push_str(&v.to_string()),
+        Value::Number(v) => {
+            let number = v.as_f64().or_else(|| v.to_string().parse::<f64>().ok()).unwrap_or(f64::NAN);
+            out.push_str(&js_number_to_string(number));
+        }
         Value::String(v) => out.push_str(&json_string_for_js(v)),
         Value::Array(items) => {
             out.push('[');
@@ -205,11 +244,19 @@ fn write_js_json(value: &Value, out: &mut String) {
         }
         Value::Object(items) => {
             out.push('{');
-            for (index, (key, item)) in items.iter().enumerate() {
+            let mut integer_keys: Vec<(u32, &String)> = Vec::new();
+            let mut other_keys: Vec<&String> = Vec::new();
+            for key in items.keys() {
+                if let Some(index) = is_js_array_index(key) { integer_keys.push((index, key)); }
+                else { other_keys.push(key); }
+            }
+            integer_keys.sort_by_key(|(index, _)| *index);
+            let ordered = integer_keys.into_iter().map(|(_, key)| key).chain(other_keys);
+            for (index, key) in ordered.enumerate() {
                 if index > 0 { out.push(','); }
                 out.push_str(&json_string_for_js(key));
                 out.push(':');
-                write_js_json(item, out);
+                write_js_json(&items[key], out);
             }
             out.push('}');
         }
@@ -224,15 +271,50 @@ pub fn encode_save_data_json(value: &SaveDataV1) -> String {
     out
 }
 
-/// Decode a V1 payload or a valid-shape envelope. The host must supply its
-/// current timestamp for TypeScript-compatible savedAt fallback behavior.
-/// Checksum verification is deliberately delegated to the persistence adapter.
+/// FNV-1a over JavaScript UTF-16 code units (String.charCodeAt semantics).
+pub fn compute_save_checksum(json: &str) -> String {
+    let mut hash: u32 = 0x811c9dc5;
+    for unit in json.encode_utf16() {
+        hash ^= unit as u32;
+        hash = hash.wrapping_mul(0x01000193);
+    }
+    format!("{hash:08x}")
+}
+
+/// Parse JSON and serialize it with JavaScript JSON.stringify-compatible
+/// property ordering, number formatting, and lone-surrogate preservation.
+pub fn canonicalize_save_json(json: &str) -> Result<String, SaveDecodeError> {
+    let protected = protect_unpaired_surrogates(json);
+    let value: Value = serde_json::from_str(&protected)
+        .map_err(|e| SaveDecodeError::InvalidJson(e.to_string()))?;
+    Ok(encode_save_data_json(&value))
+}
+
+fn js_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(v) => *v,
+        Value::Number(v) => v.as_f64().or_else(|| v.to_string().parse::<f64>().ok())
+            .map(|n| n != 0.0 && !n.is_nan()).unwrap_or(false),
+        Value::String(v) => !v.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+/// Decode a legacy V1 payload or a checksummed save envelope. The host supplies
+/// its current timestamp for TypeScript-compatible savedAt fallback behavior.
 pub fn decode_save_payload(json: &str, now_ms: f64) -> Result<SaveDataV1, SaveDecodeError> {
     let protected = protect_unpaired_surrogates(json);
     let root: Value = serde_json::from_str(&protected).map_err(|e| SaveDecodeError::InvalidJson(e.to_string()))?;
-    let payload = if root.get("magic").and_then(Value::as_str) == Some("INFINITE_SPIN_SAVE")
-        && root.get("payload").map(|v| !v.is_null() && v != false && v != 0 && v != "").unwrap_or(false) {
-        root.get("payload").expect("checked payload")
+    let is_envelope = root.get("magic").and_then(Value::as_str) == Some("INFINITE_SPIN_SAVE")
+        && root.get("payload").map(js_truthy).unwrap_or(false);
+    let payload = if is_envelope {
+        let payload = root.get("payload").expect("checked payload");
+        let expected = compute_save_checksum(&encode_save_data_json(payload));
+        if root.get("checksum").and_then(Value::as_str) != Some(expected.as_str()) {
+            return Err(SaveDecodeError::ChecksumMismatch);
+        }
+        payload
     } else { &root };
 
     let version = payload.get("version").and_then(number_as_f64);
