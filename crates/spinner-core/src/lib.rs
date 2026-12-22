@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 pub mod physics_math;
 pub mod effective_stats;
 pub mod catalog_runtime;
+pub mod physics_sim;
 
 /// Currency identifiers mirrored from the existing TypeScript game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
