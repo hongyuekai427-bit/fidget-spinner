@@ -44,5 +44,8 @@ jobs:
       - name: Compare TypeScript and Rust research rules
         run: bun run test:rust-research-rules-parity
 
+      - name: Compare TypeScript and Rust prestige upgrade rules
+        run: bun run test:rust-prestige-rules-parity
+
       - name: Check Rust workspace
         run: cargo check --workspace
