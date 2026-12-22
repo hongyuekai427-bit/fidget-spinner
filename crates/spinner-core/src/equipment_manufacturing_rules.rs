@@ -298,7 +298,7 @@ mod tests {
         let nodes = vec![
             EquipmentManufacturingNode { id: "low".into(), name: "Low".into(), slot: "bearing".into(), rarity: "standard".into(), quality: 40.0, unlock_cost: 30.0, cost_currency: CurrencyKey::SpinPoints, min_prestige: None },
             EquipmentManufacturingNode { id: "high".into(), name: "High".into(), slot: "bearing".into(), rarity: "standard".into(), quality: 80.0, unlock_cost: 60.0, cost_currency: CurrencyKey::SpinPoints, min_prestige: None },
-            EquipmentManufacturingNode { id: "blocked".into(), name: "Blocked".into(), slot: "body".into(), rarity: "standard".into(), quality: 90.0, unlock_cost: 20.0, cost_currency: CurrencyKey::SpinPoints, min_prestige: None },
+            EquipmentManufacturingNode { id: "blocked".into(), name: "Blocked".into(), slot: "body".into(), rarity: "standard".into(), quality: 90.0, unlock_cost: 200.0, cost_currency: CurrencyKey::SpinPoints, min_prestige: None },
         ];
         let mut currencies = Currencies::default();
         currencies.spin_points = 90.0;
