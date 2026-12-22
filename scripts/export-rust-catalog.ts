@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { MATERIALS } from '../src/game/data/materials';
 import { EQUIPMENT_ITEMS } from '../src/game/data/equipment';
 import { EVOLUTIONS } from '../src/game/data/evolutions';
@@ -29,6 +29,6 @@ const catalog = {
   tunings: EXPERIMENTAL_TUNINGS.map(({ id, effect }) => ({ id, effect })),
 };
 
-await writeFile(new URL('../crates/spinner-core/data/effective_stats_catalog.json', import.meta.url),
+const output = new URL('../crates/spinner-core/data/effective_stats_catalog.json', import.meta.url);\nawait mkdir(new URL('../crates/spinner-core/data/', import.meta.url), { recursive: true });\nawait writeFile(output,
   JSON.stringify(catalog, null, 2) + '\n');
 console.log('Exported canonical effective-stat catalog from TypeScript definitions.');
