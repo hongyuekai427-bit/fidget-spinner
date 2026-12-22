@@ -224,7 +224,7 @@ mod tests {
         assert_eq!(s["bearingUpgrades"], serde_json::json!({}));
         assert_eq!(s["equipped"]["bearing"], 5);
         assert_eq!(s["evolutionHistory"][0]["id"], "a");
-        assert_eq!(s["stats"]["totalSpins"], 0);
+        assert_eq!(s["stats"]["totalSpins"].as_f64(), Some(0.0));
         assert_eq!(s["stats"]["spinHistory"][0]["timestamp"], 1);
         assert_eq!(s["graphics"]["bloomEnabled"], true);
         assert_eq!(s["graphics"]["customSetting"], 7);
