@@ -1,4 +1,4 @@
-name: Deploy to GitHub Pages
+name: Build Web, APK, and EXE
 
 on:
   push:
@@ -11,7 +11,8 @@ permissions:
   id-token: write
 
 jobs:
-  build:
+  # 1. Your existing Web / GitHub Pages Build
+  build-web:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,8 +23,8 @@ jobs:
         with:
           path: ./dist
 
-  deploy:
-    needs: build
+  deploy-pages:
+    needs: build-web
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -34,3 +35,43 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  # 2. Build Android APK (via Capacitor)
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bunx cap sync android
+      - name: Build Debug APK
+        working-directory: ./android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  # 3. Build Windows EXE (via Electron)
+  build-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Package Windows EXE
+        run: bunx electron-builder --win --x64
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: release/*.exe
