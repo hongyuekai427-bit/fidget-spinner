@@ -11,7 +11,7 @@ permissions:
   id-token: write
 
 jobs:
-  # 1. Your existing Web / GitHub Pages Build
+  # 1. Existing GitHub Pages Deployment
   build-web:
     runs-on: ubuntu-latest
     steps:
@@ -36,7 +36,7 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-  # 2. Build Android APK (via Capacitor)
+  # 2. Zero-Setup Android APK (Built 100% in the Cloud)
   build-apk:
     runs-on: ubuntu-latest
     steps:
@@ -46,12 +46,18 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - run: bun install --frozen-lockfile
-      - run: bun run build
-      - run: bunx cap sync android
-      - name: Build Debug APK
-        working-directory: ./android
+      - uses: android-actions/setup-android@v3
+      - name: Build Web App
         run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Auto-Generate Android Project & APK
+        run: |
+          bun add @capacitor/core @capacitor/cli @capacitor/android
+          bunx cap init "Fidget Spinner" "com.example.fidgetspinner" --web-dir=dist
+          bunx cap add android
+          bunx cap sync android
+          cd android
           chmod +x gradlew
           ./gradlew assembleDebug
       - name: Upload APK
@@ -60,16 +66,45 @@ jobs:
           name: android-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
-  # 3. Build Windows EXE (via Electron)
+  # 3. Zero-Setup Windows EXE (Built 100% in the Cloud)
   build-exe:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun run build
-      - name: Package Windows EXE
-        run: bunx electron-builder --win --x64
+      - name: Build Web App
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Auto-Generate Electron Wrapper & EXE
+        shell: pwsh
+        run: |
+          bun add -d electron electron-builder
+          @'
+          const { app, BrowserWindow } = require('electron');
+          const path = require('path');
+          app.whenReady().then(() => {
+            const win = new BrowserWindow({ width: 800, height: 600 });
+            win.loadFile(path.join(__dirname, 'dist', 'index.html'));
+          });
+          app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+          '@ | Set-Content -Path electron.js
+          bun -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.main = "electron.js";
+            pkg.description = pkg.description || "Fidget Spinner App";
+            pkg.author = pkg.author || "Developer";
+            pkg.build = {
+              appId: "com.example.fidgetspinner",
+              productName: "Fidget Spinner",
+              directories: { output: "release" },
+              files: ["dist/**/*", "electron.js"],
+              win: { target: "nsis" }
+            };
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
+          '
+          bunx electron-builder --win --x64 --publish never
       - name: Upload EXE
         uses: actions/upload-artifact@v4
         with:
