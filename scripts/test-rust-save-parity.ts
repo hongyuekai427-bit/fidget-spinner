@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { createDefaultSave } from '../src/game/physics';
-import { validateSavePayload } from '../src/game/save';
+import { computeChecksum, deserializeSave, validateSavePayload } from '../src/game/save';
 
 const base = createDefaultSave();
 const cases: unknown[] = [
@@ -170,3 +170,69 @@ try {
   Date.now = originalNow;
 }
 console.log(`Rust/TypeScript save normalization parity passed: ${allCases.length} cases.`);
+
+
+// Verify JSON.stringify canonicalization and the UTF-16 FNV-1a checksum
+// independently of the save schema.
+const canonicalInputs = [
+  '{"z":1,"a":2}',
+  '{"10":"ten","2":"two","x":1,"1":"one","01":"leading"}',
+  '{"n":1.0,"small":1e-6,"tiny":1e-7,"large":1e20,"huge":1e21}',
+  '{"n":1e400,"negativeZero":-0}',
+  '{"nested":{"9":"nine","3":"three","b":1,"a":2}}',
+  '{"unicode":"雪🌌 café","control":"\\n\\t\\b"}',
+  '{"lone":"\\ud800","low":"\\udfff","pair":"\\ud83d\\ude00"}',
+  '{"marker":"__SPINNER_UTF16_UNIT_D800__"}',
+];
+const canonicalRun = spawnSync(
+  'cargo',
+  ['run', '--quiet', '-p', 'spinner-core', '--example', 'save_parity_runner'],
+  { input: canonicalInputs.map((raw) => '__SPINNER_CANONICAL_JSON__' + raw).join('\\n') + '\\n', encoding: 'utf8' },
+);
+if (canonicalRun.error) throw canonicalRun.error;
+if (canonicalRun.status !== 0) throw new Error('Rust canonical JSON runner failed: ' + canonicalRun.stderr);
+const canonicalLines = canonicalRun.stdout.trim().split(/\\r?\\n/);
+assert.equal(canonicalLines.length, canonicalInputs.length);
+for (let index = 0; index < canonicalInputs.length; index += 1) {
+  const expectedCanonical = JSON.stringify(JSON.parse(canonicalInputs[index]));
+  const actual = JSON.parse(canonicalLines[index]) as { ok: boolean; canonical?: string; checksum?: string; error?: string };
+  assert.equal(actual.ok, true, `canonical JSON case[${index}] failed: ${actual.error ?? ''}`);
+  assert.equal(actual.canonical, expectedCanonical, `JSON.stringify mismatch in canonical case[${index}]`);
+  assert.equal(actual.checksum, computeChecksum(expectedCanonical), `FNV-1a UTF-16 mismatch in canonical case[${index}]`);
+}
+
+// Verify actual envelope handling, including checksum rejection and legacy fallback.
+const envelopePayload = { ...base, savedAt: 4567 };
+const envelopePayloadJson = JSON.stringify(envelopePayload);
+const validEnvelope = JSON.stringify({
+  magic: 'INFINITE_SPIN_SAVE',
+  version: 1,
+  checksum: computeChecksum(envelopePayloadJson),
+  payload: envelopePayload,
+});
+const envelopeInputs = [
+  validEnvelope,
+  JSON.stringify({ magic: 'INFINITE_SPIN_SAVE', version: 1, checksum: '00000000', payload: envelopePayload }),
+  JSON.stringify({ magic: 'INFINITE_SPIN_SAVE', version: 1, checksum: computeChecksum(envelopePayloadJson), payload: { ...envelopePayload, savedAt: 4568 } }),
+  JSON.stringify(envelopePayload),
+  JSON.stringify({ magic: 'INFINITE_SPIN_SAVE', version: 1, currencies: {} }),
+  JSON.stringify({ magic: 'INFINITE_SPIN_SAVE', version: 1, checksum: '00000000', payload: null, currencies: {} }),
+];
+const envelopeRun = spawnSync(
+  'cargo',
+  ['run', '--quiet', '-p', 'spinner-core', '--example', 'save_parity_runner'],
+  { input: envelopeInputs.join('\\n') + '\\n', encoding: 'utf8' },
+);
+if (envelopeRun.error) throw envelopeRun.error;
+if (envelopeRun.status !== 0) throw new Error('Rust envelope parity runner failed: ' + envelopeRun.stderr);
+const envelopeLines = envelopeRun.stdout.trim().split(/\\r?\\n/);
+assert.equal(envelopeLines.length, envelopeInputs.length);
+for (let index = 0; index < envelopeInputs.length; index += 1) {
+  const expected = deserializeSave(envelopeInputs[index]);
+  const actual = JSON.parse(envelopeLines[index]) as { ok: boolean; data?: unknown; error?: string };
+  assert.equal(actual.ok, expected.ok, `envelope case[${index}] acceptance mismatch: TS=${expected.ok}, Rust=${actual.ok}; ${actual.error ?? ''}`);
+  if (expected.ok && actual.data) {
+    assert.deepEqual(normalize(actual.data), normalize(expected.data), `envelope case[${index}] payload mismatch`);
+  }
+}
+console.log(`Rust/TypeScript checksum and envelope parity passed: ${canonicalInputs.length} canonicalization cases, ${envelopeInputs.length} envelope cases.`);
