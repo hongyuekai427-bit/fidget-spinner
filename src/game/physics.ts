@@ -5,13 +5,13 @@ import {
   EXPERIMENTAL_TUNING_MAP,
   getEquipmentManufacturingReqs,
   getEvolutionRevCost,
-  getMaterialManufacturingReqs,
   getTierUnlockRevCost,
 } from './data/engineering';
 import { EQUIPMENT_ITEMS, EQUIPMENT_MAP } from './data/equipment';
 import { getEquipmentUpgradeCost as getEquipmentUpgradeCostRule } from './equipmentRules';
 import { EVOLUTIONS, EVOLUTION_MAP } from './data/evolutions';
-import { getMaterialById, MATERIALS } from './data/materials';
+import { getMaterialById } from './data/materials';
+import { buyAllMaterialsHighestTierFirst as buyAllMaterialsHighestTierFirstRule } from './materialManufacturingRules';
 import {
   CHALLENGES,
   MILESTONES,
@@ -1063,31 +1063,7 @@ export function buyAllNodesHighestTierFirst(
 }
 
 export function buyAllMaterialsHighestTierFirst(save: SaveDataV1): BulkActionResult {
-  let purchases = 0;
-  let highestTier = 0;
-  let topName: string | null = null;
-  let topId: string | null = null;
-
-  const sorted = [...MATERIALS].sort((a, b) => b.tier - a.tier || b.unlockCost - a.unlockCost);
-  for (const mat of sorted) {
-    if (save.unlockedMaterials.includes(mat.id)) continue;
-    const reqs = getMaterialManufacturingReqs(mat);
-    if (reqs.researchId && !save.research.includes(reqs.researchId)) continue;
-    if (save.currencies[mat.costCurrency] < mat.unlockCost) continue;
-    if (save.currencies.revolutions < reqs.revCost) continue;
-    save.currencies[mat.costCurrency] -= mat.unlockCost;
-    if (reqs.revCost > 0) save.currencies.revolutions -= reqs.revCost;
-    save.unlockedMaterials.push(mat.id);
-    purchases += 1;
-    if (mat.tier > highestTier) {
-      highestTier = mat.tier;
-      topName = mat.name;
-      topId = mat.id;
-      save.selectedMaterialId = mat.id;
-    }
-  }
-
-  return { purchases, highestTier, topName, topId };
+  return buyAllMaterialsHighestTierFirstRule(save);
 }
 
 export function buyAllEquipmentHighestTierFirst(
