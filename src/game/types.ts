@@ -14,10 +14,7 @@ export type CameraPreset = 'studio' | 'top' | 'macro' | 'side';
 
 export type NavSection =
   | 'spinner'
-  | 'bearings'
-  | 'body'
-  | 'equipment'
-  | 'evolution'
+  | 'upgrades'
   | 'research'
   | 'prestige'
   | 'stats'
@@ -179,6 +176,7 @@ export interface EvolutionPathDef {
   costSpinPoints: number;
   costResearch: number;
   costMaterials: number;
+  costRevolutions?: number;
   costPrestige?: number;
   visualTrait: 'halo' | 'fins' | 'coreGlow' | 'fluted' | 'dualRing' | 'none';
   visualColor: number;
@@ -277,6 +275,21 @@ export interface EffectiveStats {
   equippedBalanceId: string;
   equippedStabilizerId: string;
   equippedAccessoryId: string;
+  subComponents: SubComponentTiers;
+}
+
+export interface SubComponentTiers {
+  ballTier: number;
+  ballFinishTier: number;
+  raceTier: number;
+  cageTier: number;
+  lubeTier: number;
+  sealTier: number;
+  collarTier: number;
+  capTier: number;
+  bodyFinishTier: number;
+  outerWeightTier: number;
+  alloyTier: number;
 }
 
 export interface PhysicsState {
@@ -326,7 +339,9 @@ export interface GraphicsSettings {
   resolutionScale: number; // 0.5..2.0
   shadowsEnabled: boolean;
   postProcessingEnabled: boolean;
+  bloomEnabled: boolean;
   motionBlurEnabled: boolean;
+  installCutsceneEnabled: boolean;
   adaptiveQuality: boolean;
   cameraPreset: CameraPreset;
 }
@@ -341,6 +356,7 @@ export interface ResolvedGraphicsConfig {
   shadowsEnabled: boolean;
   shadowMapSize: number;
   postProcessingEnabled: boolean;
+  bloomEnabled: boolean;
   bloomStrength: number;
   envMapIntensity: number;
   materialTier: 'physical' | 'standard' | 'lambert';
@@ -364,6 +380,7 @@ export interface RendererTelemetry {
 export interface GameStats {
   totalSpins: number;
   totalRevolutions: number;
+  fractionalRevolutions: number; // signed accumulator in (-1, 1) so CW/CCW cancel tiny oscillations and persist across saves
   totalSpinTimeSec: number;
   longestSpinSec: number;
   peakRpmEver: number;
@@ -387,6 +404,10 @@ export interface SaveDataV1 {
   currencies: Currencies;
   bearingUpgrades: Record<string, number>;
   bodyUpgrades: Record<string, number>;
+  unlockedTierIds: string[];
+  calibrationLevels: Record<string, number>;
+  unlockedTunings: string[];
+  activeTuningId: string;
   unlockedMaterials: string[];
   selectedMaterialId: string;
   unlockedEquipment: string[];

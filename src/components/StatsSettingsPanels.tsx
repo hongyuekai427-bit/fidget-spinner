@@ -48,7 +48,12 @@ export function StatsPanel({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
             { label: 'Total Spins', value: save.stats.totalSpins.toLocaleString() },
-            { label: 'Total Revolutions', value: formatNum(save.stats.totalRevolutions) },
+            { label: 'Lifetime Revolutions', value: formatNum(save.stats.totalRevolutions) },
+            { label: 'Spendable REV', value: formatNum(Math.floor(save.currencies.revolutions)) },
+            {
+              label: 'Next REV Progress',
+              value: `${Math.min(99, Math.round(Math.abs(save.stats.fractionalRevolutions ?? 0) * 100))}%`,
+            },
             { label: 'Longest Spin', value: formatDuration(save.stats.longestSpinSec) },
             { label: 'Peak RPM Ever', value: Math.round(save.stats.peakRpmEver).toLocaleString() },
             { label: 'Bearing Levels', value: String(getBearingUpgradeTotalLevels(save)) },
@@ -277,6 +282,36 @@ export function SettingsPanel({
             </button>
           </div>
 
+          {/* Dedicated Bloom Toggle (Eye Comfort) */}
+          <div className={`p-3 rounded border flex items-start justify-between gap-3 ${
+            !g.bloomEnabled
+              ? 'bg-sky-500/12 border-sky-400/45'
+              : 'bg-[#0f131a] border-white/12'
+          }`}>
+            <div>
+              <div className="text-xs font-semibold text-slate-100">
+                Bloom Glow {!g.bloomEnabled ? '(Disabled · Eye Comfort)' : resolved.bloomEnabled ? '(On)' : '(Off by Preset / Power Saving)'}
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Turns off bright specular glow halos that can strain eyes. Lighting, reflections, and vignette post-processing stay available.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              data-testid="toggle-bloom"
+              aria-checked={g.bloomEnabled}
+              onClick={() => onUpdateGraphics({ ...g, bloomEnabled: !g.bloomEnabled })}
+              className={`px-3 py-1.5 text-xs font-semibold rounded shrink-0 border ${
+                g.bloomEnabled
+                  ? 'bg-amber-500/20 text-amber-200 border-amber-500/50 hover:bg-amber-500/30'
+                  : 'bg-sky-500/20 text-sky-200 border-sky-400/50 hover:bg-sky-500/30'
+              }`}
+            >
+              {g.bloomEnabled ? 'On' : 'Off'}
+            </button>
+          </div>
+
           <div className="space-y-2.5 text-xs">
             <label className="block">
               <div className="flex justify-between mb-1">
@@ -311,7 +346,7 @@ export function SettingsPanel({
                   g.postProcessingEnabled && !g.powerSavingMode ? 'bg-white/12 border-white/30 text-slate-100' : 'bg-[#0f131a] border-white/10 text-slate-500'
                 }`}
               >
-                Bloom/FX: {resolved.postProcessingEnabled ? 'On' : 'Off'}
+                Post-FX: {resolved.postProcessingEnabled ? 'On' : 'Off'}
               </button>
               <button
                 type="button"

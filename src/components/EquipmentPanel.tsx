@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { getEquipmentManufacturingReqs } from '../game/data/engineering';
 import { EQUIPMENT_ITEMS, EQUIPMENT_MAP, EQUIPMENT_SLOTS } from '../game/data/equipment';
+import { RESEARCH_NODES } from '../game/data/researchAndPrestige';
 import {
   formatEffectSummary,
   formatNum,
@@ -96,7 +98,10 @@ export function EquipmentPanel({
               const equipped = save.equipped[item.slot] === item.id;
               const lvl = save.equipmentLevels[item.id] ?? 0;
               const prestigeOk = !item.minPrestige || save.prestigeTier >= item.minPrestige;
-              const canUnlock = prestigeOk && save.currencies[item.costCurrency] >= item.unlockCost;
+              const reqs = getEquipmentManufacturingReqs(item);
+              const researchOk = !reqs.researchId || save.research.includes(reqs.researchId);
+              const researchName = reqs.researchId ? RESEARCH_NODES.find((r) => r.id === reqs.researchId)?.name ?? reqs.researchId : undefined;
+              const canUnlock = prestigeOk && researchOk && save.currencies[item.costCurrency] >= item.unlockCost && save.currencies.revolutions >= reqs.revCost;
               const upgCost = getEquipmentUpgradeCost(item.upgradeBaseCost, lvl);
               const canUpgrade = unlocked && lvl < item.maxUpgradeLevel && save.currencies.spinPoints >= upgCost;
               const baseEff = formatEffectSummary(item.baseEffect);
@@ -148,9 +153,11 @@ export function EquipmentPanel({
                     {!unlocked ? (
                       <>
                         <span className="text-[11px] font-mono-num text-slate-300">
-                          {prestigeOk
-                            ? `${formatNum(item.unlockCost)} ${getCurrencyLabel(item.costCurrency)}`
-                            : `Requires Prestige Tier ${item.minPrestige}`}
+                          {!prestigeOk
+                            ? `Requires Prestige Tier ${item.minPrestige}`
+                            : !researchOk
+                              ? `Requires Research: ${researchName}`
+                              : `${formatNum(item.unlockCost)} ${getCurrencyLabel(item.costCurrency)}${reqs.revCost > 0 ? ` · ${formatNum(reqs.revCost)} REV` : ''}`}
                         </span>
                         <button
                           type="button"

@@ -42,6 +42,33 @@ export function validateSavePayload(raw: unknown): SaveDataV1 | null {
     },
     bearingUpgrades: isPlainObject(candidate.bearingUpgrades) ? (candidate.bearingUpgrades as Record<string, number>) : {},
     bodyUpgrades: isPlainObject(candidate.bodyUpgrades) ? (candidate.bodyUpgrades as Record<string, number>) : {},
+    unlockedTierIds: (() => {
+      const set = new Set<string>(
+        Array.isArray(candidate.unlockedTierIds)
+          ? candidate.unlockedTierIds.filter((x) => typeof x === 'string')
+          : [],
+      );
+      if (isPlainObject(candidate.bearingUpgrades)) {
+        for (const [id, lvl] of Object.entries(candidate.bearingUpgrades)) {
+          if (typeof lvl === 'number' && lvl > 0) set.add(id);
+        }
+      }
+      if (isPlainObject(candidate.bodyUpgrades)) {
+        for (const [id, lvl] of Object.entries(candidate.bodyUpgrades)) {
+          if (typeof lvl === 'number' && lvl > 0) set.add(id);
+        }
+      }
+      return Array.from(set);
+    })(),
+    calibrationLevels: isPlainObject(candidate.calibrationLevels)
+      ? (candidate.calibrationLevels as Record<string, number>)
+      : {},
+    unlockedTunings: Array.isArray(candidate.unlockedTunings) && candidate.unlockedTunings.length > 0
+      ? Array.from(new Set(['tune_balanced', ...candidate.unlockedTunings.filter((x) => typeof x === 'string')]))
+      : ['tune_balanced'],
+    activeTuningId: typeof candidate.activeTuningId === 'string' && candidate.activeTuningId.length > 0
+      ? candidate.activeTuningId
+      : 'tune_balanced',
     unlockedMaterials: Array.isArray(candidate.unlockedMaterials) && candidate.unlockedMaterials.length > 0
       ? candidate.unlockedMaterials.filter((x) => typeof x === 'string')
       : base.unlockedMaterials,
@@ -67,6 +94,10 @@ export function validateSavePayload(raw: unknown): SaveDataV1 | null {
       ? {
           totalSpins: safeNum(candidate.stats.totalSpins, 0),
           totalRevolutions: safeNum(candidate.stats.totalRevolutions, 0),
+          fractionalRevolutions:
+            typeof candidate.stats.fractionalRevolutions === 'number' && Number.isFinite(candidate.stats.fractionalRevolutions)
+              ? Math.max(-0.999999, Math.min(0.999999, candidate.stats.fractionalRevolutions))
+              : 0,
           totalSpinTimeSec: safeNum(candidate.stats.totalSpinTimeSec, 0),
           longestSpinSec: safeNum(candidate.stats.longestSpinSec, 0),
           peakRpmEver: safeNum(candidate.stats.peakRpmEver, 0),
@@ -79,7 +110,15 @@ export function validateSavePayload(raw: unknown): SaveDataV1 | null {
         }
       : base.stats,
     audio: isPlainObject(candidate.audio) ? { ...base.audio, ...candidate.audio } : base.audio,
-    graphics: isPlainObject(candidate.graphics) ? { ...base.graphics, ...candidate.graphics } : base.graphics,
+    graphics: isPlainObject(candidate.graphics)
+      ? {
+          ...base.graphics,
+          ...candidate.graphics,
+          bloomEnabled: typeof candidate.graphics.bloomEnabled === 'boolean'
+            ? candidate.graphics.bloomEnabled
+            : base.graphics.bloomEnabled,
+        }
+      : base.graphics,
     activeTechnique: typeof candidate.activeTechnique === 'string' ? candidate.activeTechnique : base.activeTechnique,
   };
 }

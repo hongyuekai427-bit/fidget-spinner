@@ -2,23 +2,47 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BEARING_FAMILIES, BEARING_UPGRADES } from './data/bearings';
 import { BODY_UPGRADES } from './data/bodyWeights';
+import {
+  CALIBRATION_MAP,
+  getCalibrationCostRev,
+  getEquipmentManufacturingReqs,
+  getMaterialManufacturingReqs,
+  getTierUnlockRevCost,
+} from './data/engineering';
 import { EQUIPMENT_ITEMS } from './data/equipment';
 import { EVOLUTIONS } from './data/evolutions';
 import { MATERIALS } from './data/materials';
+import {
+  computeCutsceneCameraRig,
+  resolveCutscenePartFromBearingFamily,
+  resolveCutscenePartFromBodyFamily,
+  resolveCutscenePartFromEquipmentSlot,
+  sampleCutscenePose,
+} from './cutscene';
 import { resolveGraphicsConfig } from './graphicsConfig';
 import {
   applyBrakeStop,
   applyFixedRevolutionReward,
   applyManualSpin,
+  BEARING_BALL_R,
+  BEARING_PITCH_R,
+  buyAllEquipmentHighestTierFirst,
+  buyAllEvolutionsHighestTierFirst,
+  buyAllMaterialsHighestTierFirst,
+  buyAllNodesHighestTierFirst,
   canUnlockEvolution,
   canUnlockUpgrade,
+  computeBearingKinematics,
   computeEffectiveStats,
   computeSwipeStrength,
   createDefaultSave,
   createInitialPhysics,
   getContentCounts,
+  getEvolutionCost,
   getUpgradeCost,
+  isTierNodeUnlocked,
   performPrestigeReset,
+  previewBulkCounts,
   stepPhysics,
   SWIPE_SOFT_CAP_STRENGTH,
 } from './physics';
@@ -108,10 +132,20 @@ test('brake stop drops angular velocity and prerequisites gate upgrades properly
   applyBrakeStop(phys);
   assert.ok(phys.rpm < 100);
 
+  const tier1Node = BEARING_UPGRADES.find((u) => u.id === 'br_raceway_1')!;
+  assert.equal(canUnlockUpgrade(tier1Node, save.bearingUpgrades, save).unlocked, true);
+
   const tier2Node = BEARING_UPGRADES.find((u) => u.id === 'br_raceway_2')!;
   const lockedCheck = canUnlockUpgrade(tier2Node, save.bearingUpgrades, save);
   assert.equal(lockedCheck.unlocked, false);
   save.bearingUpgrades['br_raceway_1'] = 1;
+  // Prerequisite met, but Tier 2 still requires REV tier unlock
+  const revGateCheck = canUnlockUpgrade(tier2Node, save.bearingUpgrades, save);
+  assert.equal(revGateCheck.unlocked, false);
+  assert.equal(revGateCheck.requiresTierUnlock, true);
+  assert.equal(revGateCheck.revUnlockCost, getTierUnlockRevCost(2));
+
+  save.unlockedTierIds.push(tier2Node.id);
   assert.equal(canUnlockUpgrade(tier2Node, save.bearingUpgrades, save).unlocked, true);
   assert.ok(getUpgradeCost(tier2Node, 1) > getUpgradeCost(tier2Node, 0));
 
@@ -173,14 +207,31 @@ test('all four graphics presets differ meaningfully and Power Saving Mode enforc
   assert.ok(high.geometrySegments > bal.geometrySegments);
   assert.ok(bal.geometrySegments > low.geometrySegments);
   assert.equal(cin.postProcessingEnabled, true);
+  assert.equal(cin.bloomEnabled, true);
+  assert.ok(cin.bloomStrength > 0);
   assert.equal(bal.postProcessingEnabled, false);
+  assert.equal(bal.bloomEnabled, false);
+  assert.equal(bal.bloomStrength, 0);
   assert.equal(low.shadowsEnabled, false);
   assert.equal(low.materialTier, 'lambert');
+
+  // Disabling bloom turns off bloom strength & flag while preserving post-processing
+  const cinNoBloom = resolveGraphicsConfig({ ...base, preset: 'CINEMATIC', powerSavingMode: false, bloomEnabled: false }, 2, false);
+  assert.equal(cinNoBloom.postProcessingEnabled, true);
+  assert.equal(cinNoBloom.bloomEnabled, false);
+  assert.equal(cinNoBloom.bloomStrength, 0);
+
+  const highNoBloom = resolveGraphicsConfig({ ...base, preset: 'HIGH', powerSavingMode: false, bloomEnabled: false }, 2, false);
+  assert.equal(highNoBloom.postProcessingEnabled, true);
+  assert.equal(highNoBloom.bloomEnabled, false);
+  assert.equal(highNoBloom.bloomStrength, 0);
 
   // Power Saving Mode overrides even CINEMATIC
   const ps = resolveGraphicsConfig({ ...base, preset: 'CINEMATIC', powerSavingMode: true }, 2, false);
   assert.equal(ps.fpsCap, 30);
   assert.equal(ps.postProcessingEnabled, false);
+  assert.equal(ps.bloomEnabled, false);
+  assert.equal(ps.bloomStrength, 0);
   assert.equal(ps.shadowsEnabled, false);
   assert.equal(ps.particlesEnabled, false);
   assert.equal(ps.softboxesEnabled, false);
@@ -239,3 +290,263 @@ test('revolutions currency earns strictly 1 per completed revolution with no mul
   }
 });
 
+test('sub-component upgrades isolate their own 3D texture tiers without changing unrelated parts', () => {
+  const ballOnlySave = createDefaultSave();
+  ballOnlySave.bearingUpgrades['br_ball_mat_2'] = 1;
+  const ballStats = computeEffectiveStats(ballOnlySave);
+  assert.equal(ballStats.subComponents.ballTier, 2);
+  assert.equal(ballStats.subComponents.raceTier, 0);
+  assert.equal(ballStats.subComponents.cageTier, 0);
+  assert.equal(ballStats.subComponents.lubeTier, 0);
+  assert.equal(ballStats.subComponents.sealTier, 0);
+  assert.equal(ballStats.subComponents.collarTier, 0);
+  assert.equal(ballStats.subComponents.capTier, 0);
+
+  const raceOnlySave = createDefaultSave();
+  raceOnlySave.bearingUpgrades['br_raceway_3'] = 1;
+  const raceStats = computeEffectiveStats(raceOnlySave);
+  assert.equal(raceStats.subComponents.raceTier, 3);
+  assert.equal(raceStats.subComponents.ballTier, 0);
+  assert.equal(raceStats.subComponents.cageTier, 0);
+  assert.equal(raceStats.subComponents.collarTier, 0);
+  assert.equal(raceStats.subComponents.capTier, 0);
+
+  const capOnlySave = createDefaultSave();
+  capOnlySave.bodyUpgrades['bd_center_hub_4'] = 1;
+  const capStats = computeEffectiveStats(capOnlySave);
+  assert.equal(capStats.subComponents.capTier, 4);
+  assert.equal(capStats.subComponents.ballTier, 0);
+  assert.equal(capStats.subComponents.raceTier, 0);
+  assert.equal(capStats.subComponents.collarTier, 0);
+});
+
+test('Buy All and Upgrade All prioritize highest tier first across upgrades, materials, and equipment', () => {
+  // 1. Buy All prioritizes an unlocked higher tier over a cheaper lower tier
+  //    and never drains REV on locked Tier 2+ nodes automatically
+  const buySave = createDefaultSave();
+  buySave.bearingUpgrades['br_raceway_1'] = 1;
+  const t2Node = BEARING_UPGRADES.find((n) => n.id === 'br_raceway_2')!;
+  const t2Cost = getUpgradeCost(t2Node, 0);
+  buySave.unlockedTierIds.push(t2Node.id);
+  buySave.currencies.spinPoints = t2Cost + 1;
+  buySave.currencies.researchData = 0;
+  buySave.currencies.materials = 0;
+  buySave.currencies.prestigeTokens = 0;
+
+  const previewBuy = previewBulkCounts(buySave, 'bearings');
+  assert.ok(previewBuy.buyCount >= 1);
+  const buyRes = buyAllNodesHighestTierFirst(buySave, 'bearings', 'buy');
+  assert.equal(buyRes.purchases, 1);
+  assert.equal(buyRes.highestTier, 2);
+  assert.equal(buySave.bearingUpgrades['br_raceway_2'], 1);
+
+  // 2. Upgrade All prioritizes owned highest tier over owned tier 1
+  const upgSave = createDefaultSave();
+  upgSave.bearingUpgrades['br_raceway_1'] = 1;
+  upgSave.bearingUpgrades['br_raceway_2'] = 1;
+  const t2UpgCost = getUpgradeCost(t2Node, 1);
+  upgSave.currencies.spinPoints = t2UpgCost + 1;
+  const upgRes = buyAllNodesHighestTierFirst(upgSave, 'bearings', 'upgrade');
+  assert.equal(upgRes.purchases, 1);
+  assert.equal(upgRes.highestTier, 2);
+  assert.equal(upgSave.bearingUpgrades['br_raceway_2'], 2);
+  assert.equal(upgSave.bearingUpgrades['br_raceway_1'], 1);
+
+  // 3. Materials Buy All unlocks highest affordable tier first and equips it
+  const matSave = createDefaultSave();
+  matSave.currencies.spinPoints = 600;
+  const matRes = buyAllMaterialsHighestTierFirst(matSave);
+  assert.ok(matRes.purchases >= 1);
+  assert.equal(matRes.highestTier, 3);
+  assert.equal(matSave.selectedMaterialId, 'aluminum_6061');
+
+  // 4. Equipment Buy All manufactures highest quality affordable item and equips it
+  const eqSave = createDefaultSave();
+  eqSave.currencies.spinPoints = 500;
+  const eqRes = buyAllEquipmentHighestTierFirst(eqSave, 'buy');
+  assert.ok(eqRes.purchases >= 1);
+  assert.ok(eqRes.highestTier >= 40);
+});
+
+test('install cutscene resolves exact sub-component target and zooms smoothly in/out', () => {
+  assert.equal(resolveCutscenePartFromBearingFamily('ball_mat'), 'balls');
+  assert.equal(resolveCutscenePartFromBearingFamily('raceway'), 'raceway');
+  assert.equal(resolveCutscenePartFromBearingFamily('cage'), 'cage');
+  assert.equal(resolveCutscenePartFromBearingFamily('lubrication'), 'lubricant');
+  assert.equal(resolveCutscenePartFromBodyFamily('center_hub'), 'centerHub');
+  assert.equal(resolveCutscenePartFromBodyFamily('housing'), 'armPocket');
+  assert.equal(resolveCutscenePartFromEquipmentSlot('outerWeights'), 'outerWeight');
+
+  const startCam: [number, number, number] = [0, 3.8, 5.2];
+  const startTarget: [number, number, number] = [0, 0.35, 0];
+  const rig = computeCutsceneCameraRig('armPocket', { arms: 3, equippedBodyId: 'eq_body_tri_cheap' }, 0);
+  assert.ok(Math.abs(rig.targetPos[0] - 1.44) < 0.01, 'Arm pocket target should match tipDist');
+
+  const p0 = sampleCutscenePose(rig, startCam, startTarget, 0);
+  const pMid = sampleCutscenePose(rig, startCam, startTarget, 0.54);
+  const pEnd = sampleCutscenePose(rig, startCam, startTarget, 1);
+
+  assert.deepEqual(p0.camPos, startCam);
+  assert.deepEqual(pEnd.camPos, startCam);
+  assert.deepEqual(pEnd.target, startTarget);
+  // Midpoint zooms much closer to the installed part than startCam
+  const dStart = Math.hypot(startCam[0] - rig.targetPos[0], startCam[1] - rig.targetPos[1], startCam[2] - rig.targetPos[2]);
+  const dMid = Math.hypot(pMid.camPos[0] - rig.targetPos[0], pMid.camPos[1] - rig.targetPos[1], pMid.camPos[2] - rig.targetPos[2]);
+  assert.ok(dMid < dStart * 0.65, `Expected macro zoom (${dMid.toFixed(2)}) < 65% of start (${dStart.toFixed(2)})`);
+  assert.ok(pMid.highlightIntensity > 0.7, 'Hold window should illuminate installed part');
+});
+
+test('Refinement 06: signed CW/CCW revolutions cancel oscillation, persist fraction, and match across frame steps', () => {
+  const save = createDefaultSave();
+
+  // Tiny back-and-forth oscillations earn 0 REV
+  for (let i = 0; i < 20; i++) {
+    assert.equal(applyFixedRevolutionReward(save, 0.25), 0);
+    assert.equal(applyFixedRevolutionReward(save, -0.25), 0);
+  }
+  assert.equal(save.currencies.revolutions, 0);
+  assert.equal(save.stats.totalRevolutions, 0);
+  assert.ok(Math.abs(save.stats.fractionalRevolutions) < 1e-9);
+
+  // Full rotation in negative (CW) direction earns 1 REV and keeps signed remainder
+  assert.equal(applyFixedRevolutionReward(save, -1.35), 1);
+  assert.equal(save.currencies.revolutions, 1);
+  assert.equal(save.stats.totalRevolutions, 1);
+  assert.ok(Math.abs(save.stats.fractionalRevolutions - (-0.35)) < 1e-6);
+
+  // Fractional remainder survives save/load round-trip
+  const reloaded = deserializeSave(serializeSave(save));
+  assert.equal(reloaded.ok, true);
+  if (!reloaded.ok) return;
+  assert.ok(Math.abs(reloaded.data.stats.fractionalRevolutions - (-0.35)) < 1e-6);
+  // Continuing -0.65 completes the next full CW revolution
+  assert.equal(applyFixedRevolutionReward(reloaded.data, -0.65), 1);
+  assert.equal(reloaded.data.currencies.revolutions, 2);
+  assert.equal(reloaded.data.stats.totalRevolutions, 2);
+
+  // Frame-step invariance: 20x0.05s vs 100x0.01s passive deceleration earn matching REV
+  const stats = computeEffectiveStats(createDefaultSave());
+  const pCoarse = createInitialPhysics(createDefaultSave());
+  const pFine = createInitialPhysics(createDefaultSave());
+  applyManualSpin(pCoarse, stats, 'precision', 1.0, -1);
+  applyManualSpin(pFine, stats, 'precision', 1.0, -1);
+
+  let coarseRevs = 0;
+  let fineRevs = 0;
+  for (let i = 0; i < 20; i++) coarseRevs += stepPhysics(pCoarse, stats, 0.05, 'precision').signedRevolutionsDelta;
+  for (let i = 0; i < 100; i++) fineRevs += stepPhysics(pFine, stats, 0.01, 'precision').signedRevolutionsDelta;
+  assert.ok(coarseRevs < 0 && fineRevs < 0, 'CW spin should emit negative signedRevolutionsDelta');
+  assert.ok(Math.abs(coarseRevs - fineRevs) < 0.15, `Step-invariant REV delta: ${coarseRevs} vs ${fineRevs}`);
+});
+
+test('Refinement 06: calibration & tuning persist across prestige while tier unlocks stay gated', () => {
+  const save = createDefaultSave();
+  save.currencies.revolutions = 500;
+  save.stats.totalRevolutions = 500;
+
+  // Spend REV on calibration & experimental tuning
+  const cal = CALIBRATION_MAP['cal_race_concentricity'];
+  const calCost = getCalibrationCostRev(cal, 0);
+  save.currencies.revolutions -= calCost;
+  save.calibrationLevels['cal_race_concentricity'] = 3;
+  save.unlockedTunings.push('tune_endurance');
+  save.activeTuningId = 'tune_endurance';
+
+  const baseStats = computeEffectiveStats(createDefaultSave());
+  const tunedStats = computeEffectiveStats(save);
+  assert.ok(tunedStats.coulombFriction < baseStats.coulombFriction * 0.72, 'Calibration + endurance tuning should lower friction');
+  assert.ok(tunedStats.spinTorque < baseStats.spinTorque, 'Endurance tuning keeps its torque tradeoff');
+
+  // Lifetime stays >= spendable after spending REV
+  assert.ok(save.stats.totalRevolutions > save.currencies.revolutions);
+
+  // Unlock Tier 2 node once with REV; Prestige resets unlockedTierIds but keeps calibration/tuning/REV
+  const t2Node = BEARING_UPGRADES.find((n) => n.id === 'br_raceway_2')!;
+  assert.equal(isTierNodeUnlocked(t2Node, save.bearingUpgrades, save), false);
+  save.unlockedTierIds.push(t2Node.id);
+  assert.equal(isTierNodeUnlocked(t2Node, save.bearingUpgrades, save), true);
+
+  save.stats.lifetimeSpinPoints = 50000;
+  const afterPrestige = performPrestigeReset(save);
+  assert.equal(afterPrestige.unlockedTierIds.length, 0);
+  assert.equal(afterPrestige.calibrationLevels['cal_race_concentricity'], 3);
+  assert.ok(afterPrestige.unlockedTunings.includes('tune_endurance'));
+  assert.equal(afterPrestige.activeTuningId, 'tune_endurance');
+  assert.equal(afterPrestige.currencies.revolutions, save.currencies.revolutions);
+  assert.equal(afterPrestige.stats.totalRevolutions, 500);
+});
+
+test('Refinement 06: ordinary items stay SP-only while advanced manufacturing and evolution enforce REV & research', () => {
+  const stdMat = MATERIALS.find((m) => m.tier === 3)!;
+  const advMat = MATERIALS.find((m) => m.tier === 7)!;
+  assert.equal(getMaterialManufacturingReqs(stdMat).revCost, 0);
+  assert.ok(getMaterialManufacturingReqs(advMat).revCost > 0);
+  assert.ok(getMaterialManufacturingReqs(advMat).researchId);
+
+  const stdEq = EQUIPMENT_ITEMS.find((e) => e.rarity === 'standard')!;
+  const precEq = EQUIPMENT_ITEMS.find((e) => e.rarity === 'precision')!;
+  const mwEq = EQUIPMENT_ITEMS.find((e) => e.rarity === 'masterwork' && e.slot === 'bearing')!;
+  assert.equal(getEquipmentManufacturingReqs(stdEq).revCost, 0);
+  assert.ok(getEquipmentManufacturingReqs(precEq).revCost > 0);
+  assert.ok(getEquipmentManufacturingReqs(mwEq).revCost > 0 && getEquipmentManufacturingReqs(mwEq).researchId);
+
+  // Without REV, bulk material/equipment unlock cannot craft Tier 4+ or precision+
+  const poorRevSave = createDefaultSave();
+  poorRevSave.currencies.spinPoints = 1e9;
+  poorRevSave.currencies.revolutions = 0;
+  buyAllMaterialsHighestTierFirst(poorRevSave);
+  assert.ok(
+    poorRevSave.unlockedMaterials.every((id) => {
+      const m = MATERIALS.find((x) => x.id === id)!;
+      return getMaterialManufacturingReqs(m).revCost === 0;
+    }),
+    'Materials with REV cost must not be unlocked at 0 REV',
+  );
+
+  // Evolution enforces REV cost
+  const evo = EVOLUTIONS[0];
+  const evoCost = getEvolutionCost(evo, 0);
+  assert.ok(evoCost.revolutions > 0, 'Evolution must require REV');
+
+  const evoSave = createDefaultSave();
+  evoSave.prestigeTier = 10;
+  evoSave.bearingUpgrades['br_raceway_1'] = 50;
+  evoSave.bearingUpgrades['br_ball_mat_1'] = 50;
+  evoSave.bodyUpgrades['bd_housing_1'] = 50;
+  evoSave.currencies.spinPoints = 1e12;
+  evoSave.currencies.researchData = 1e9;
+  evoSave.currencies.materials = 1e9;
+  evoSave.currencies.prestigeTokens = 1e6;
+  evoSave.currencies.revolutions = 0;
+  const blocked = buyAllEvolutionsHighestTierFirst(evoSave, 'buy');
+  assert.equal(blocked.purchases, 0, 'Evolution must not proceed with 0 REV');
+});
+
+test('bearing epicyclic kinematics enforce exact zero-slip rolling on inner and outer races', () => {
+  const configs = [
+    [BEARING_PITCH_R, BEARING_BALL_R],
+    [0.5, 0.1],
+    [0.42, 0.12],
+  ] as const;
+
+  for (const [pitchR, ballR] of configs) {
+    const k = computeBearingKinematics(pitchR, ballR);
+    // Outer race rotates at omega_o = 1 rad/s; inner race is stationary (0 rad/s)
+    assert.ok(k.cageRatio > 0.5 && k.cageRatio < 1.0, 'Outer-race-driven cage must orbit faster than 0.5x');
+    assert.ok(k.ballSpinPerCageRatio > 0, 'Balls must spin in positive rolling direction');
+
+    const innerContactVel = k.cageRatio * pitchR - k.ballWorldSpinRatio * ballR;
+    const outerContactVel = k.cageRatio * pitchR + k.ballWorldSpinRatio * ballR;
+    assert.ok(Math.abs(innerContactVel) < 1e-12, `Expected zero slip at inner race, got ${innerContactVel}`);
+    assert.ok(
+      Math.abs(outerContactVel - (pitchR + ballR)) < 1e-12,
+      `Expected exact outer race velocity ${pitchR + ballR}, got ${outerContactVel}`,
+    );
+
+    // Consistency between cage-frame and outer-frame spin ratios
+    assert.ok(
+      Math.abs(k.cageRatio * k.ballSpinPerCageRatio - k.ballSpinPerOuterRatio) < 1e-12,
+      'ballSpinPerOuterRatio must equal cageRatio * ballSpinPerCageRatio',
+    );
+  }
+});

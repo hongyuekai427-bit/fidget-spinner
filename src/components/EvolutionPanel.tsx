@@ -99,6 +99,7 @@ export function EvolutionPanel({ save, onEvolve }: EvolutionPanelProps) {
                 save.currencies.spinPoints >= cost.spinPoints &&
                 save.currencies.researchData >= cost.researchData &&
                 save.currencies.materials >= cost.materials &&
+                save.currencies.revolutions >= cost.revolutions &&
                 save.currencies.prestigeTokens >= cost.prestigeTokens;
               const effects = formatEffectSummary(evo.effectPerStage);
 
@@ -134,13 +135,19 @@ export function EvolutionPanel({ save, onEvolve }: EvolutionPanelProps) {
 
                   <div className="mt-3 pt-2 border-t border-white/8 flex flex-wrap items-center justify-between gap-2">
                     {!lock.unlocked ? (
-                      <span className="text-[11px] text-slate-400">{lock.reason}</span>
+                      <div className="flex items-center justify-between gap-2 w-full">
+                        <span className="text-[11px] text-slate-400">{lock.reason}</span>
+                        <span className="font-mono-num text-[11px] text-violet-300/75 whitespace-nowrap">
+                          {formatNum(cost.revolutions)} REV
+                        </span>
+                      </div>
                     ) : maxed ? (
                       <span className="text-xs font-medium text-emerald-300">Evolution Complete</span>
                     ) : (
                       <>
                         <span className="font-mono-num text-[11px] text-slate-300">
                           {formatNum(cost.spinPoints)} SP · {formatNum(cost.researchData)} RD · {formatNum(cost.materials)} MAT
+                          {' '}· <span className="text-violet-200">{formatNum(cost.revolutions)} REV</span>
                           {cost.prestigeTokens > 0 ? ` · ${cost.prestigeTokens} PT` : ''}
                         </span>
                         <button

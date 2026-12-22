@@ -2,14 +2,30 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Film,
   Volume2,
   VolumeX,
   Wrench,
   Zap,
 } from 'lucide-react';
 import { AsmrAudioEngine } from './game/audio';
+import {
+  CutsceneTargetPart,
+  resolveCutscenePartFromBearingFamily,
+  resolveCutscenePartFromBodyFamily,
+  resolveCutscenePartFromEquipmentSlot,
+  resolveCutscenePartFromEvolutionCategory,
+} from './game/cutscene';
 import { BEARING_FAMILIES, BEARING_UPGRADES, BEARING_UPGRADE_MAP } from './game/data/bearings';
 import { BODY_FAMILIES, BODY_UPGRADES, BODY_UPGRADE_MAP } from './game/data/bodyWeights';
+import {
+  CALIBRATION_MAP,
+  EXPERIMENTAL_TUNING_MAP,
+  getCalibrationCostRev,
+  getEquipmentManufacturingReqs,
+  getMaterialManufacturingReqs,
+  getTierUnlockRevCost,
+} from './game/data/engineering';
 import { EQUIPMENT_MAP } from './game/data/equipment';
 import { EVOLUTION_MAP } from './game/data/evolutions';
 import { MATERIALS } from './game/data/materials';
@@ -18,6 +34,10 @@ import {
   applyBrakeStop,
   applyFixedRevolutionReward,
   applyManualSpin,
+  buyAllEquipmentHighestTierFirst,
+  buyAllEvolutionsHighestTierFirst,
+  buyAllMaterialsHighestTierFirst,
+  buyAllNodesHighestTierFirst,
   canUnlockEvolution,
   canUnlockUpgrade,
   computeEffectiveStats,
@@ -30,7 +50,9 @@ import {
   getEvolutionCost,
   getMaintenanceCost,
   getUpgradeCost,
+  isTierNodeUnlocked,
   performPrestigeReset,
+  previewBulkCounts,
   stepPhysics,
 } from './game/physics';
 import {
@@ -50,18 +72,26 @@ import {
   SaveDataV1,
   SpinTechniqueId,
 } from './game/types';
+import { EngineeringPanel } from './components/EngineeringPanel';
 import { EquipmentPanel } from './components/EquipmentPanel';
 import { EvolutionPanel } from './components/EvolutionPanel';
 import { PrestigePanel, ResearchPanel } from './components/ResearchPrestigePanels';
 import { SettingsPanel, StatsPanel } from './components/StatsSettingsPanels';
 import { UpgradeLabPanel } from './components/UpgradeLabPanel';
 
-const NAV_ITEMS: Array<{ id: NavSection; label: string }> = [
-  { id: 'spinner', label: 'Spinner' },
+type UpgradeSubTab = 'bearings' | 'body' | 'equipment' | 'evolution' | 'engineering';
+
+const UPGRADE_SUB_TABS: Array<{ id: UpgradeSubTab; label: string }> = [
   { id: 'bearings', label: 'Bearings' },
-  { id: 'body', label: 'Weights' },
+  { id: 'body', label: 'Body & Weights' },
   { id: 'equipment', label: 'Equipment' },
   { id: 'evolution', label: 'Evolution' },
+  { id: 'engineering', label: 'Engineering' },
+];
+
+const NAV_ITEMS: Array<{ id: NavSection; label: string }> = [
+  { id: 'spinner', label: 'Spinner' },
+  { id: 'upgrades', label: 'Upgrades' },
   { id: 'research', label: 'Research' },
   { id: 'prestige', label: 'Prestige' },
   { id: 'stats', label: 'Stats' },
@@ -101,6 +131,8 @@ export default function App() {
   // Throttled UI state
   const [phase, setPhase] = useState<'title' | 'playing'>(shouldAutostart ? 'playing' : 'title');
   const [activeNav, setActiveNav] = useState<NavSection>('spinner');
+  const [upgradeTab, setUpgradeTab] = useState<UpgradeSubTab>('bearings');
+  const [cutsceneActive, setCutsceneActive] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [saveSnapshot, setSaveSnapshot] = useState<SaveDataV1>(() => ({ ...initialLoad.data }));
   const [physicsSnapshot, setPhysicsSnapshot] = useState<PhysicsState>(() => ({ ...physicsRef.current }));
@@ -128,6 +160,9 @@ export default function App() {
       currencies: { ...saveRef.current.currencies },
       bearingUpgrades: { ...saveRef.current.bearingUpgrades },
       bodyUpgrades: { ...saveRef.current.bodyUpgrades },
+      unlockedTierIds: [...(saveRef.current.unlockedTierIds ?? [])],
+      calibrationLevels: { ...(saveRef.current.calibrationLevels ?? {}) },
+      unlockedTunings: [...(saveRef.current.unlockedTunings ?? ['tune_balanced'])],
       evolutions: { ...saveRef.current.evolutions },
       stats: { ...saveRef.current.stats },
     });
@@ -227,8 +262,8 @@ export default function App() {
           s.currencies.materials += res.earnedMaterials;
           s.stats.lifetimeMaterials += res.earnedMaterials;
         }
-        if (res.revolutionsDelta > 0) {
-          applyFixedRevolutionReward(s, res.revolutionsDelta);
+        if (res.signedRevolutionsDelta !== 0) {
+          applyFixedRevolutionReward(s, res.signedRevolutionsDelta);
           s.stats.totalSpinTimeSec += dt;
         }
         if (physicsRef.current.isSpinning) {
@@ -312,7 +347,11 @@ export default function App() {
       } else if (e.key === 'h' || e.key === 'H') {
         setDockCollapsed((v) => !v);
       } else if (e.key === 'Escape') {
-        setActiveNav('spinner');
+        if (sceneRef.current?.isCutsceneActive()) {
+          sceneRef.current.skipCutscene();
+        } else {
+          setActiveNav('spinner');
+        }
       } else if (['1', '2', '3', '4', '5'].includes(e.key)) {
         const tech = SPIN_TECHNIQUES[Number(e.key) - 1];
         if (tech) {
@@ -324,6 +363,16 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [phase, startLab, triggerSpin, triggerStop, syncUi]);
+
+  const triggerInstallCutscene = useCallback((part: CutsceneTargetPart) => {
+    if (!saveRef.current.graphics.installCutsceneEnabled) return;
+    const scene = sceneRef.current;
+    if (!scene) return;
+    setCutsceneActive(true);
+    scene.playInstallCutscene(part, statsRef.current, () => {
+      setCutsceneActive(false);
+    });
+  }, []);
 
   // Action handlers
   const handleBuyBearingUpgrade = useCallback((nodeId: string) => {
@@ -340,7 +389,10 @@ export default function App() {
     audioRef.current?.playUpgradeChime(node.tier);
     recalcStats();
     performSave(false);
-  }, [recalcStats, performSave]);
+    if (lvl === 0) {
+      triggerInstallCutscene(resolveCutscenePartFromBearingFamily(node.familyId));
+    }
+  }, [recalcStats, performSave, triggerInstallCutscene]);
 
   const handleBuyBodyUpgrade = useCallback((nodeId: string) => {
     const node = BODY_UPGRADE_MAP[nodeId];
@@ -356,21 +408,91 @@ export default function App() {
     audioRef.current?.playUpgradeChime(node.tier);
     recalcStats();
     performSave(false);
+    if (lvl === 0) {
+      triggerInstallCutscene(resolveCutscenePartFromBodyFamily(node.familyId));
+    }
+  }, [recalcStats, performSave, triggerInstallCutscene]);
+
+  const handleUnlockTier = useCallback((mode: 'bearings' | 'body', nodeId: string) => {
+    const node = mode === 'bearings' ? BEARING_UPGRADE_MAP[nodeId] : BODY_UPGRADE_MAP[nodeId];
+    if (!node) return;
+    const s = saveRef.current;
+    const levelsMap = mode === 'bearings' ? s.bearingUpgrades : s.bodyUpgrades;
+    if (isTierNodeUnlocked(node, levelsMap, s)) return;
+    if (node.minPrestige && s.prestigeTier < node.minPrestige) return;
+    if (!node.prerequisites.every((p) => (levelsMap[p] ?? 0) > 0)) return;
+    const revCost = getTierUnlockRevCost(node.tier);
+    if (s.currencies.revolutions < revCost) return;
+    s.currencies.revolutions -= revCost;
+    if (!s.unlockedTierIds) s.unlockedTierIds = [];
+    if (!s.unlockedTierIds.includes(nodeId)) s.unlockedTierIds.push(nodeId);
+    audioRef.current?.playUpgradeChime(Math.min(6, node.tier));
+    showToast(`Tier ${node.tier} unlocked: ${node.name} (-${formatNum(revCost)} REV)`);
+    syncUi(true);
+    performSave(false);
+  }, [performSave, showToast, syncUi]);
+
+  const handleBuyCalibration = useCallback((calId: string) => {
+    const cal = CALIBRATION_MAP[calId];
+    if (!cal) return;
+    const s = saveRef.current;
+    if (!s.calibrationLevels) s.calibrationLevels = {};
+    const lvl = s.calibrationLevels[calId] ?? 0;
+    if (lvl >= cal.maxLevel) return;
+    const cost = getCalibrationCostRev(cal, lvl);
+    if (s.currencies.revolutions < cost) return;
+    s.currencies.revolutions -= cost;
+    s.calibrationLevels[calId] = lvl + 1;
+    audioRef.current?.playUpgradeChime(4);
+    showToast(`Calibrated ${cal.name} to Lv ${lvl + 1}`);
+    recalcStats();
+    performSave(false);
+  }, [recalcStats, performSave, showToast]);
+
+  const handleUnlockTuning = useCallback((tuningId: string) => {
+    const tune = EXPERIMENTAL_TUNING_MAP[tuningId];
+    if (!tune) return;
+    const s = saveRef.current;
+    if (!s.unlockedTunings) s.unlockedTunings = ['tune_balanced'];
+    if (s.unlockedTunings.includes(tuningId)) return;
+    if (tune.requiresResearchId && !s.research.includes(tune.requiresResearchId)) return;
+    if (s.currencies.revolutions < tune.unlockCostRev) return;
+    s.currencies.revolutions -= tune.unlockCostRev;
+    s.unlockedTunings.push(tuningId);
+    s.activeTuningId = tuningId;
+    audioRef.current?.playEvolutionChord();
+    showToast(`Experimental tuning unlocked & active: ${tune.name}`);
+    recalcStats();
+    performSave(false);
+  }, [recalcStats, performSave, showToast]);
+
+  const handleSelectTuning = useCallback((tuningId: string) => {
+    const s = saveRef.current;
+    if (tuningId !== 'tune_balanced' && !(s.unlockedTunings?.includes(tuningId))) return;
+    s.activeTuningId = tuningId;
+    audioRef.current?.playUpgradeChime(2);
+    recalcStats();
+    performSave(false);
   }, [recalcStats, performSave]);
 
   const handleUnlockMaterial = useCallback((matId: string) => {
     const mat = MATERIALS.find((m) => m.id === matId);
     const s = saveRef.current;
     if (!mat || s.unlockedMaterials.includes(matId)) return;
+    const reqs = getMaterialManufacturingReqs(mat);
+    if (reqs.researchId && !s.research.includes(reqs.researchId)) return;
     if (s.currencies[mat.costCurrency] < mat.unlockCost) return;
+    if (s.currencies.revolutions < reqs.revCost) return;
     s.currencies[mat.costCurrency] -= mat.unlockCost;
+    s.currencies.revolutions -= reqs.revCost;
     s.unlockedMaterials.push(matId);
     s.selectedMaterialId = matId;
     audioRef.current?.playUpgradeChime(mat.tier);
     showToast(`Material unlocked: ${mat.name}`);
     recalcStats();
     performSave(false);
-  }, [recalcStats, performSave, showToast]);
+    triggerInstallCutscene('body');
+  }, [recalcStats, performSave, showToast, triggerInstallCutscene]);
 
   const handleSelectMaterial = useCallback((matId: string) => {
     if (!saveRef.current.unlockedMaterials.includes(matId)) return;
@@ -383,15 +505,20 @@ export default function App() {
     const s = saveRef.current;
     if (!item || s.unlockedEquipment.includes(id)) return;
     if (item.minPrestige && s.prestigeTier < item.minPrestige) return;
+    const reqs = getEquipmentManufacturingReqs(item);
+    if (reqs.researchId && !s.research.includes(reqs.researchId)) return;
     if (s.currencies[item.costCurrency] < item.unlockCost) return;
+    if (s.currencies.revolutions < reqs.revCost) return;
     s.currencies[item.costCurrency] -= item.unlockCost;
+    s.currencies.revolutions -= reqs.revCost;
     s.unlockedEquipment.push(id);
     s.equipped[item.slot] = id;
     audioRef.current?.playUpgradeChime(4);
     showToast(`Manufactured & equipped: ${item.name}`);
     recalcStats();
     performSave(false);
-  }, [recalcStats, performSave, showToast]);
+    triggerInstallCutscene(resolveCutscenePartFromEquipmentSlot(item.slot));
+  }, [recalcStats, performSave, showToast, triggerInstallCutscene]);
 
   const handleEquipItem = useCallback((id: string) => {
     const item = EQUIPMENT_MAP[id];
@@ -427,6 +554,7 @@ export default function App() {
       s.currencies.spinPoints < cost.spinPoints ||
       s.currencies.researchData < cost.researchData ||
       s.currencies.materials < cost.materials ||
+      s.currencies.revolutions < cost.revolutions ||
       s.currencies.prestigeTokens < cost.prestigeTokens
     ) {
       return;
@@ -434,6 +562,7 @@ export default function App() {
     s.currencies.spinPoints -= cost.spinPoints;
     s.currencies.researchData -= cost.researchData;
     s.currencies.materials -= cost.materials;
+    s.currencies.revolutions -= cost.revolutions;
     s.currencies.prestigeTokens -= cost.prestigeTokens;
     s.evolutions[evoId] = stage + 1;
     s.evolutionHistory.unshift({ id: evoId, stage: stage + 1, timestamp: Date.now() });
@@ -441,7 +570,74 @@ export default function App() {
     showToast(`Evolved ${evo.name} to Stage ${stage + 1}`);
     recalcStats();
     performSave(false);
-  }, [recalcStats, performSave, showToast]);
+    if (stage === 0) {
+      triggerInstallCutscene(resolveCutscenePartFromEvolutionCategory(evo.category));
+    }
+  }, [recalcStats, performSave, showToast, triggerInstallCutscene]);
+
+  const handleBulkAction = useCallback((action: 'buy' | 'upgrade') => {
+    if (upgradeTab === 'engineering') return;
+    const s = saveRef.current;
+    let total = 0;
+    let topName: string | null = null;
+    let cutscenePart: CutsceneTargetPart | null = null;
+    let isEvo = false;
+
+    if (upgradeTab === 'bearings') {
+      const res = buyAllNodesHighestTierFirst(s, 'bearings', action);
+      total = res.purchases;
+      topName = res.topName;
+      if (action === 'buy' && res.topFamilyId) {
+        cutscenePart = resolveCutscenePartFromBearingFamily(res.topFamilyId);
+      }
+    } else if (upgradeTab === 'body') {
+      if (action === 'buy') {
+        const matRes = buyAllMaterialsHighestTierFirst(s);
+        const nodeRes = buyAllNodesHighestTierFirst(s, 'body', 'buy');
+        total = matRes.purchases + nodeRes.purchases;
+        topName = matRes.topName ?? nodeRes.topName;
+        if (matRes.purchases > 0) {
+          cutscenePart = 'body';
+        } else if (nodeRes.topFamilyId) {
+          cutscenePart = resolveCutscenePartFromBodyFamily(nodeRes.topFamilyId);
+        }
+      } else {
+        const nodeRes = buyAllNodesHighestTierFirst(s, 'body', 'upgrade');
+        total = nodeRes.purchases;
+        topName = nodeRes.topName;
+      }
+    } else if (upgradeTab === 'equipment') {
+      const res = buyAllEquipmentHighestTierFirst(s, action);
+      total = res.purchases;
+      topName = res.topName;
+      if (action === 'buy' && res.topFamilyId) {
+        cutscenePart = resolveCutscenePartFromEquipmentSlot(
+          res.topFamilyId as Parameters<typeof resolveCutscenePartFromEquipmentSlot>[0],
+        );
+      }
+    } else {
+      const res = buyAllEvolutionsHighestTierFirst(s, action);
+      total = res.purchases;
+      topName = res.topName;
+      isEvo = true;
+      if (action === 'buy' && res.topFamilyId) {
+        cutscenePart = resolveCutscenePartFromEvolutionCategory(
+          res.topFamilyId as Parameters<typeof resolveCutscenePartFromEvolutionCategory>[0],
+        );
+      }
+    }
+
+    if (total <= 0) return;
+    if (isEvo) audioRef.current?.playEvolutionChord();
+    else audioRef.current?.playUpgradeChime(5);
+    const verb = action === 'buy' ? 'Bought' : 'Upgraded';
+    showToast(`${verb} ${total} item${total === 1 ? '' : 's'} (highest tier first)${topName ? ` · Top: ${topName}` : ''}`);
+    recalcStats();
+    performSave(false);
+    if (cutscenePart) {
+      triggerInstallCutscene(cutscenePart);
+    }
+  }, [upgradeTab, recalcStats, performSave, showToast, triggerInstallCutscene]);
 
   const handleUnlockResearch = useCallback((id: string) => {
     const node = RESEARCH_NODES.find((r) => r.id === id);
@@ -542,6 +738,14 @@ export default function App() {
   const activeTech = SPIN_TECHNIQUES.find((t) => t.id === saveSnapshot.activeTechnique) ?? SPIN_TECHNIQUES[1];
   const maintenanceCost = getMaintenanceCost(saveSnapshot);
   const needsService = physicsSnapshot.bearingCondition < 90 || physicsSnapshot.mechanicalCondition < 92;
+  const bulkCounts = useMemo(
+    () => (
+      activeNav === 'upgrades' && upgradeTab !== 'engineering'
+        ? previewBulkCounts(saveSnapshot, upgradeTab)
+        : { buyCount: 0, upgradeCount: 0 }
+    ),
+    [activeNav, saveSnapshot, upgradeTab],
+  );
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#0b0e14] select-none">
@@ -588,8 +792,18 @@ export default function App() {
         </div>
       )}
 
+      {/* Silent click-to-skip catcher while all HUD/UI is hidden during install cutscene */}
+      {phase === 'playing' && cutsceneActive && (
+        <div
+          className="fixed inset-0 z-50 cursor-pointer"
+          data-testid="cutscene-active-layer"
+          aria-label="Install cutscene playing"
+          onClick={() => sceneRef.current?.skipCutscene()}
+        />
+      )}
+
       {/* MAIN PLAYING HUD */}
-      {phase === 'playing' && (
+      {phase === 'playing' && !cutsceneActive && (
         <>
           {/* TOP BAR (left telemetry + right currencies & utilities) */}
           <div className="pointer-events-none fixed top-0 left-0 right-0 z-20 flex flex-wrap items-start justify-between gap-3 p-3 sm:p-4">
@@ -713,36 +927,137 @@ export default function App() {
               role="region"
               aria-label={`${activeNav} panel`}
             >
-              {activeNav === 'bearings' && (
-                <UpgradeLabPanel
-                  mode="bearings"
-                  families={BEARING_FAMILIES}
-                  nodes={BEARING_UPGRADES}
-                  save={saveSnapshot}
-                  onBuyUpgrade={handleBuyBearingUpgrade}
-                />
-              )}
-              {activeNav === 'body' && (
-                <UpgradeLabPanel
-                  mode="body"
-                  families={BODY_FAMILIES}
-                  nodes={BODY_UPGRADES}
-                  save={saveSnapshot}
-                  onBuyUpgrade={handleBuyBodyUpgrade}
-                  onUnlockMaterial={handleUnlockMaterial}
-                  onSelectMaterial={handleSelectMaterial}
-                />
-              )}
-              {activeNav === 'equipment' && (
-                <EquipmentPanel
-                  save={saveSnapshot}
-                  onUnlockEquipment={handleUnlockEquipment}
-                  onEquipItem={handleEquipItem}
-                  onUpgradeEquipment={handleUpgradeEquipment}
-                />
-              )}
-              {activeNav === 'evolution' && (
-                <EvolutionPanel save={saveSnapshot} onEvolve={handleEvolve} />
+              {activeNav === 'upgrades' && (
+                <div className="flex flex-col flex-1 min-h-0">
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-[#0a0d13] shrink-0"
+                  >
+                    <div
+                      className="flex items-center gap-1 overflow-x-auto lab-scroll"
+                      role="tablist"
+                      aria-label="Upgrade categories"
+                    >
+                      {UPGRADE_SUB_TABS.map((sub) => {
+                        const active = upgradeTab === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            data-testid={`upgrade-subtab-${sub.id}`}
+                            onClick={() => setUpgradeTab(sub.id)}
+                            className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                              active
+                                ? 'bg-amber-500/20 text-amber-200 border border-amber-500/45'
+                                : 'text-slate-300 hover:bg-white/6 border border-transparent'
+                            }`}
+                          >
+                            {sub.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        data-testid="cutscene-toggle-btn"
+                        aria-pressed={saveSnapshot.graphics.installCutsceneEnabled}
+                        onClick={() => {
+                          const nextVal = !saveRef.current.graphics.installCutsceneEnabled;
+                          saveRef.current.graphics = { ...saveRef.current.graphics, installCutsceneEnabled: nextVal };
+                          syncUi(true);
+                          performSave(false);
+                        }}
+                        title={saveSnapshot.graphics.installCutsceneEnabled ? 'Install cutscenes ON' : 'Install cutscenes OFF'}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border whitespace-nowrap shrink-0 transition-colors ${
+                          saveSnapshot.graphics.installCutsceneEnabled
+                            ? 'bg-sky-500/18 border-sky-400/45 text-sky-200 hover:bg-sky-500/28'
+                            : 'bg-white/5 border-white/12 text-slate-400 hover:border-white/25 hover:text-slate-200'
+                        }`}
+                      >
+                        <Film className="w-3.5 h-3.5" />
+                        <span>Cutscene: {saveSnapshot.graphics.installCutsceneEnabled ? 'On' : 'Off'}</span>
+                      </button>
+                      {upgradeTab !== 'engineering' && (
+                        <>
+                          <button
+                            type="button"
+                            data-testid="buy-all-btn"
+                            disabled={bulkCounts.buyCount <= 0}
+                            onClick={() => handleBulkAction('buy')}
+                            title="Buy all affordable new items in this tab, prioritizing highest tier first"
+                            className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                              bulkCounts.buyCount > 0
+                                ? 'bg-amber-500 text-[#0b0d11] hover:bg-amber-400'
+                                : 'bg-white/6 text-slate-500 cursor-not-allowed'
+                            }`}
+                          >
+                            Buy All{bulkCounts.buyCount > 0 ? ` (${bulkCounts.buyCount})` : ''}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="upgrade-all-btn"
+                            disabled={bulkCounts.upgradeCount <= 0}
+                            onClick={() => handleBulkAction('upgrade')}
+                            title="Upgrade all affordable owned items in this tab, prioritizing highest tier first"
+                            className={`px-3 py-1.5 text-xs font-medium rounded border whitespace-nowrap shrink-0 transition-colors ${
+                              bulkCounts.upgradeCount > 0
+                                ? 'bg-amber-500/20 border-amber-500/50 text-amber-200 hover:bg-amber-500/30'
+                                : 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
+                            }`}
+                          >
+                            Upgrade All{bulkCounts.upgradeCount > 0 ? ` (${bulkCounts.upgradeCount})` : ''}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                    {upgradeTab === 'bearings' && (
+                      <UpgradeLabPanel
+                        mode="bearings"
+                        families={BEARING_FAMILIES}
+                        nodes={BEARING_UPGRADES}
+                        save={saveSnapshot}
+                        onBuyUpgrade={handleBuyBearingUpgrade}
+                        onUnlockTier={(id) => handleUnlockTier('bearings', id)}
+                      />
+                    )}
+                    {upgradeTab === 'body' && (
+                      <UpgradeLabPanel
+                        mode="body"
+                        families={BODY_FAMILIES}
+                        nodes={BODY_UPGRADES}
+                        save={saveSnapshot}
+                        onBuyUpgrade={handleBuyBodyUpgrade}
+                        onUnlockTier={(id) => handleUnlockTier('body', id)}
+                        onUnlockMaterial={handleUnlockMaterial}
+                        onSelectMaterial={handleSelectMaterial}
+                      />
+                    )}
+                    {upgradeTab === 'equipment' && (
+                      <EquipmentPanel
+                        save={saveSnapshot}
+                        onUnlockEquipment={handleUnlockEquipment}
+                        onEquipItem={handleEquipItem}
+                        onUpgradeEquipment={handleUpgradeEquipment}
+                      />
+                    )}
+                    {upgradeTab === 'evolution' && (
+                      <EvolutionPanel save={saveSnapshot} onEvolve={handleEvolve} />
+                    )}
+                    {upgradeTab === 'engineering' && (
+                      <EngineeringPanel
+                        save={saveSnapshot}
+                        onBuyCalibration={handleBuyCalibration}
+                        onUnlockTuning={handleUnlockTuning}
+                        onSelectTuning={handleSelectTuning}
+                      />
+                    )}
+                  </div>
+                </div>
               )}
               {activeNav === 'research' && (
                 <ResearchPanel save={saveSnapshot} onUnlockResearch={handleUnlockResearch} />
@@ -833,7 +1148,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* Navigation row across all 9 laboratory sections */}
+            {/* Navigation row across laboratory sections */}
             <nav className="flex items-center gap-1 px-2 py-1.5 overflow-x-auto lab-scroll" aria-label="Laboratory sections">
               {NAV_ITEMS.map((item) => {
                 const active = activeNav === item.id;

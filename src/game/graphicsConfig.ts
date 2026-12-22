@@ -117,6 +117,7 @@ export function resolveGraphicsConfig(
       shadowsEnabled: false,
       shadowMapSize: 256,
       postProcessingEnabled: false,
+      bloomEnabled: false,
       bloomStrength: 0,
       envMapIntensity: Math.min(spec.envMapIntensity, 0.65),
       materialTier: spec.materialTier === 'lambert' ? 'lambert' : 'standard',
@@ -132,6 +133,10 @@ export function resolveGraphicsConfig(
     ? Math.max(0.6, Math.min(1, effectiveScale))
     : Math.max(0.5, Math.min(clampedDpr * effectiveScale, 2.0));
 
+  const postFxActive = isSoftwareGl ? false : (settings.postProcessingEnabled && spec.postProcessingEnabled);
+  const bloomSetting = settings.bloomEnabled !== false;
+  const bloomActive = postFxActive && bloomSetting && spec.bloomStrength > 0;
+
   return {
     preset: settings.preset,
     powerSavingMode: false,
@@ -141,8 +146,9 @@ export function resolveGraphicsConfig(
     ballCount: spec.ballCount,
     shadowsEnabled: isSoftwareGl ? false : (settings.shadowsEnabled && spec.shadowsEnabled),
     shadowMapSize: spec.shadowMapSize,
-    postProcessingEnabled: isSoftwareGl ? false : (settings.postProcessingEnabled && spec.postProcessingEnabled),
-    bloomStrength: spec.bloomStrength,
+    postProcessingEnabled: postFxActive,
+    bloomEnabled: bloomActive,
+    bloomStrength: bloomActive ? spec.bloomStrength : 0,
     envMapIntensity: spec.envMapIntensity,
     materialTier: spec.materialTier,
     particlesEnabled: isSoftwareGl ? false : spec.particlesEnabled,

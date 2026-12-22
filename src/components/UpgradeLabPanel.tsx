@@ -6,7 +6,9 @@ import {
   getCurrencyLabel,
   getUpgradeCost,
 } from '../game/physics';
+import { getMaterialManufacturingReqs } from '../game/data/engineering';
 import { MATERIALS } from '../game/data/materials';
+import { RESEARCH_NODES } from '../game/data/researchAndPrestige';
 import { BearingFamilyDef, SaveDataV1, UpgradeNodeDef } from '../game/types';
 
 interface UpgradeLabPanelProps {
@@ -15,6 +17,7 @@ interface UpgradeLabPanelProps {
   nodes: UpgradeNodeDef[];
   save: SaveDataV1;
   onBuyUpgrade: (nodeId: string) => void;
+  onUnlockTier?: (nodeId: string) => void;
   onUnlockMaterial?: (matId: string) => void;
   onSelectMaterial?: (matId: string) => void;
 }
@@ -25,6 +28,7 @@ export function UpgradeLabPanel({
   nodes,
   save,
   onBuyUpgrade,
+  onUnlockTier,
   onUnlockMaterial,
   onSelectMaterial,
 }: UpgradeLabPanelProps) {
@@ -154,7 +158,10 @@ export function UpgradeLabPanel({
               {MATERIALS.map((mat) => {
                 const unlocked = save.unlockedMaterials.includes(mat.id);
                 const selected = save.selectedMaterialId === mat.id;
-                const canAfford = save.currencies[mat.costCurrency] >= mat.unlockCost;
+                const reqs = getMaterialManufacturingReqs(mat);
+                const researchOk = !reqs.researchId || save.research.includes(reqs.researchId);
+                const researchName = reqs.researchId ? RESEARCH_NODES.find((r) => r.id === reqs.researchId)?.name ?? reqs.researchId : undefined;
+                const canAfford = researchOk && save.currencies[mat.costCurrency] >= mat.unlockCost && save.currencies.revolutions >= reqs.revCost;
                 const effects = formatEffectSummary(mat.stats);
                 return (
                   <div
@@ -190,6 +197,10 @@ export function UpgradeLabPanel({
                         >
                           Equip
                         </button>
+                      ) : !researchOk ? (
+                        <span className="text-[11px] text-slate-400 text-right max-w-[150px] leading-tight">
+                          Req: {researchName}
+                        </span>
                       ) : (
                         <button
                           type="button"
@@ -202,6 +213,7 @@ export function UpgradeLabPanel({
                           }`}
                         >
                           {formatNum(mat.unlockCost)} {getCurrencyLabel(mat.costCurrency)}
+                          {reqs.revCost > 0 ? ` + ${formatNum(reqs.revCost)} REV` : ''}
                         </button>
                       )}
                     </div>
@@ -263,7 +275,28 @@ export function UpgradeLabPanel({
 
                       <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-white/8">
                         {!lock.unlocked ? (
-                          <span className="text-[11px] text-slate-400">{lock.reason}</span>
+                          lock.requiresTierUnlock && lock.revUnlockCost ? (
+                            <>
+                              <span className="font-mono-num text-xs text-violet-200">
+                                {formatNum(lock.revUnlockCost)} REV
+                              </span>
+                              <button
+                                type="button"
+                                data-testid={`tier-unlock-${node.id}`}
+                                disabled={save.currencies.revolutions < lock.revUnlockCost}
+                                onClick={() => onUnlockTier?.(node.id)}
+                                className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                                  save.currencies.revolutions >= lock.revUnlockCost
+                                    ? 'bg-violet-500 text-white hover:bg-violet-400'
+                                    : 'bg-white/6 text-slate-500 cursor-not-allowed'
+                                }`}
+                              >
+                                Unlock Tier {node.tier}
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">{lock.reason}</span>
+                          )
                         ) : maxed ? (
                           <span className="text-xs font-medium text-emerald-300">Maxed</span>
                         ) : (

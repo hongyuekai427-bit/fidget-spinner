@@ -19,7 +19,13 @@ export type ProceduralMaterialKind =
   | 'chronos_lattice'
   | 'knurled'
   | 'radial_lathe'
-  | 'grease';
+  | 'grease'
+  | 'lapped_mirror'
+  | 'elastomer_rubber'
+  | 'anodized_metal'
+  | 'polymer_matte'
+  | 'oil_film'
+  | 'lab_slate';
 
 // Deterministic fast PRNG (Mulberry32) so textures look crisp & authored every load
 function mulberry32(seed: number): () => number {
@@ -655,6 +661,531 @@ function buildMetaGlassSet(size: number, maxAniso: number): PbrTextureSet {
   };
 }
 
+// Fine warm satin brass/copper brushing with subtle tonal grain & micro-patina variation.
+// roughnessMap encodes relative factor [0.58..1.0] so makeMat preserves exact target roughness.
+function buildBrassCopperSet(size: number, maxAniso: number): PbrTextureSet {
+  const [albedoC, aCtx] = makeCanvas(size);
+  const [roughC, rCtx] = makeCanvas(size);
+  const [bumpC, bCtx] = makeCanvas(size);
+  const rand = mulberry32(1101);
+  const nPatina = makeTileableNoise(12, 1102);
+
+  for (let y = 0; y < size; y++) {
+    const wave = Math.sin(y * 0.85) * 0.5 + 0.5;
+    const base = 224 + Math.floor((wave - 0.5) * 14 + (rand() - 0.5) * 18);
+    aCtx.fillStyle = `rgb(${clampByte(base + 4)},${clampByte(base)},${clampByte(base - 6)})`;
+    aCtx.fillRect(0, y, size, 1);
+
+    const rv = clampByte(156 + wave * 34 + rand() * 44);
+    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rCtx.fillRect(0, y, size, 1);
+
+    const bv = clampByte(112 + wave * 18 + rand() * 24);
+    bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bCtx.fillRect(0, y, size, 1);
+  }
+
+  // Blend soft seamless oxidation mottling across roughness & albedo
+  const aImg = aCtx.getImageData(0, 0, size, size);
+  const rImg = rCtx.getImageData(0, 0, size, size);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = (y * size + x) * 4;
+      const p = nPatina(u, v, 3);
+      const tone = 0.92 + p * 0.14;
+      aImg.data[idx] = clampByte(aImg.data[idx] * tone);
+      aImg.data[idx + 1] = clampByte(aImg.data[idx + 1] * (tone * 0.99));
+      aImg.data[idx + 2] = clampByte(aImg.data[idx + 2] * (tone * 0.97));
+      rImg.data[idx] = clampByte(lerp(rImg.data[idx], 255, (p - 0.5) * 0.35 + 0.12));
+      rImg.data[idx + 1] = rImg.data[idx];
+      rImg.data[idx + 2] = rImg.data[idx];
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+
+  // Fine seamless satin polishing streaks
+  for (let i = 0; i < 420; i++) {
+    const sy = rand() * size;
+    const sx = rand() * size;
+    const w = 30 + rand() * 110;
+    const alpha = 0.08 + rand() * 0.08;
+    const light = rand() > 0.45 ? 250 : 185;
+    aCtx.fillStyle = `rgba(${light},${light},${light},${alpha})`;
+    aCtx.fillRect(sx, sy, w, 1);
+    if (sx + w > size) aCtx.fillRect(sx - size, sy, w, 1);
+  }
+
+  return {
+    map: configureTexture(albedoC, true, maxAniso, 1),
+    roughnessMap: configureTexture(roughC, false, maxAniso, 1),
+    bumpMap: configureTexture(bumpC, false, maxAniso, 1),
+  };
+}
+
+// Isotropic optical sintered ceramic micro-polish (no directional lathe lines).
+// roughnessMap encodes relative factor [0.68..1.0].
+function buildCeramicGlassSet(size: number, maxAniso: number): PbrTextureSet {
+  const [albedoC, aCtx] = makeCanvas(size);
+  const [roughC, rCtx] = makeCanvas(size);
+  const [bumpC, bCtx] = makeCanvas(size);
+  const nMacro = makeTileableNoise(10, 1201);
+  const nMicro = makeTileableNoise(48, 1202);
+
+  const aImg = aCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const bImg = bCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = (y * size + x) * 4;
+      const m = nMacro(u, v, 3);
+      const f = nMicro(u, v, 2);
+
+      const ab = clampByte(242 + (m - 0.5) * 14 + (f - 0.5) * 8);
+      aImg.data[idx] = ab;
+      aImg.data[idx + 1] = ab;
+      aImg.data[idx + 2] = clampByte(ab + 2);
+      aImg.data[idx + 3] = 255;
+
+      const rv = clampByte(lerp(174, 255, m * 0.45 + f * 0.55));
+      rImg.data[idx] = rv;
+      rImg.data[idx + 1] = rv;
+      rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+
+      const bv = clampByte(120 + (m - 0.5) * 10 + (f - 0.5) * 18);
+      bImg.data[idx] = bv;
+      bImg.data[idx + 1] = bv;
+      bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+
+  return {
+    map: configureTexture(albedoC, true, maxAniso, 1),
+    roughnessMap: configureTexture(roughC, false, maxAniso, 1),
+    bumpMap: configureTexture(bumpC, false, maxAniso, 1),
+  };
+}
+
+// Ultra-fine isotropic lapping micro-grain for precision chrome/carbide/diamond bearing balls.
+// roughnessMap encodes relative factor [0.72..1.0].
+function buildLappedMirrorSet(size: number, maxAniso: number): PbrTextureSet {
+  const [albedoC, aCtx] = makeCanvas(size);
+  const [roughC, rCtx] = makeCanvas(size);
+  const [bumpC, bCtx] = makeCanvas(size);
+  const nFine = makeTileableNoise(44, 1301);
+  const nSwirl = makeTileableNoise(16, 1302);
+
+  const aImg = aCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const bImg = bCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = (y * size + x) * 4;
+      const f = nFine(u, v, 2);
+      const s = nSwirl(u, v, 3);
+      const micro = f * 0.65 + s * 0.35;
+
+      const ab = clampByte(242 + (micro - 0.5) * 14);
+      aImg.data[idx] = ab;
+      aImg.data[idx + 1] = ab;
+      aImg.data[idx + 2] = ab;
+      aImg.data[idx + 3] = 255;
+
+      const rv = clampByte(lerp(184, 255, micro));
+      rImg.data[idx] = rv;
+      rImg.data[idx + 1] = rv;
+      rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+
+      const bv = clampByte(124 + (f - 0.5) * 18);
+      bImg.data[idx] = bv;
+      bImg.data[idx + 1] = bv;
+      bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+
+  // Whisper-subtle seamless micro-lapping scratches
+  const rand = mulberry32(1303);
+  for (let i = 0; i < 65; i++) {
+    const sx = rand() * size;
+    const sy = rand() * size;
+    const ang = rand() * Math.PI * 2;
+    const len = 10 + rand() * 32;
+    const ex = sx + Math.cos(ang) * len;
+    const ey = sy + Math.sin(ang) * len;
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        rCtx.strokeStyle = 'rgba(255,255,255,0.22)';
+        rCtx.lineWidth = 0.7;
+        rCtx.beginPath();
+        rCtx.moveTo(sx + ox * size, sy + oy * size);
+        rCtx.lineTo(ex + ox * size, ey + oy * size);
+        rCtx.stroke();
+
+        bCtx.strokeStyle = 'rgba(105,105,105,0.22)';
+        bCtx.lineWidth = 0.6;
+        bCtx.beginPath();
+        bCtx.moveTo(sx + ox * size, sy + oy * size);
+        bCtx.lineTo(ex + ox * size, ey + oy * size);
+        bCtx.stroke();
+      }
+    }
+  }
+
+  return {
+    map: configureTexture(albedoC, true, maxAniso, 1),
+    roughnessMap: configureTexture(roughC, false, maxAniso, 1),
+    bumpMap: configureTexture(bumpC, false, maxAniso, 1),
+  };
+}
+
+// Matte pebbled molded elastomer for rubber O-rings and bearing lip seals.
+// roughnessMap encodes direct matte roughness [0.78..0.95].
+function buildElastomerRubberSet(size: number, maxAniso: number): PbrTextureSet {
+  const [albedoC, aCtx] = makeCanvas(size);
+  const [roughC, rCtx] = makeCanvas(size);
+  const [bumpC, bCtx] = makeCanvas(size);
+  const nPebble = makeTileableNoise(48, 1401);
+  const nMacro = makeTileableNoise(10, 1402);
+
+  const aImg = aCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const bImg = bCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = (y * size + x) * 4;
+      const peb = nPebble(u, v, 3);
+      const mac = nMacro(u, v, 3);
+
+      const ab = clampByte(lerp(186, 232, peb * 0.6 + mac * 0.4));
+      aImg.data[idx] = ab;
+      aImg.data[idx + 1] = ab;
+      aImg.data[idx + 2] = ab;
+      aImg.data[idx + 3] = 255;
+
+      const rv = clampByte(lerp(199, 242, (1 - peb) * 0.55 + mac * 0.45));
+      rImg.data[idx] = rv;
+      rImg.data[idx + 1] = rv;
+      rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+
+      const bv = clampByte(lerp(72, 186, peb));
+      bImg.data[idx] = bv;
+      bImg.data[idx + 1] = bv;
+      bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+
+  return {
+    map: configureTexture(albedoC, true, maxAniso, 1),
+    roughnessMap: configureTexture(roughC, false, maxAniso, 1),
+    bumpMap: configureTexture(bumpC, false, maxAniso, 1),
+  };
+}
+
+// Bead-blasted satin anodized aluminum/titanium micro-frost (isotropic, distinct from brushed steel).
+// roughnessMap encodes relative factor [0.68..1.0].
+function buildAnodizedMetalSet(size: number, maxAniso: number): PbrTextureSet {
+  const [albedoC, aCtx] = makeCanvas(size);
+  const [roughC, rCtx] = makeCanvas(size);
+  const [bumpC, bCtx] = makeCanvas(size);
+  const nBead = makeTileableNoise(64, 1501);
+  const nCloud = makeTileableNoise(12, 1502);
+  const rand = mulberry32(1503);
+
+  const aImg = aCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const bImg = bCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = (y * size + x) * 4;
+      const bead = nBead(u, v, 2);
+      const cloud = nCloud(u, v, 3);
+      const spark = (rand() - 0.5) * 14;
+
+      const ab = clampByte(224 + (cloud - 0.5) * 18 + (bead - 0.5) * 16 + spark);
+      aImg.data[idx] = ab;
+      aImg.data[idx + 1] = ab;
+      aImg.data[idx + 2] = ab;
+      aImg.data[idx + 3] = 255;
+
+      const rv = clampByte(lerp(174, 255, bead * 0.6 + cloud * 0.4));
+      rImg.data[idx] = rv;
+      rImg.data[idx + 1] = rv;
+      rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+
+      const bv = clampByte(128 + (bead - 0.5) * 58 + spark * 0.7);
+      bImg.data[idx] = bv;
+      bImg.data[idx + 1] = bv;
+      bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+
+  return {
+    map: configureTexture(albedoC, true, maxAniso, 1),
+    roughnessMap: configureTexture(roughC, false, maxAniso, 1),
+    bumpMap: configureTexture(bumpC, false, maxAniso, 1),
+  };
+}
+
+// Smooth engineered polymer (PTFE / PEEK / Nylon retainer) with fine satin micro-grain.
+// roughnessMap encodes relative factor [0.72..1.0].
+function buildPolymerMatteSet(size: number, maxAniso: number): PbrTextureSet {
+  const [albedoC, aCtx] = makeCanvas(size);
+  const [roughC, rCtx] = makeCanvas(size);
+  const [bumpC, bCtx] = makeCanvas(size);
+  const nGrain = makeTileableNoise(36, 1601);
+  const nTone = makeTileableNoise(8, 1602);
+
+  const aImg = aCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const bImg = bCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = (y * size + x) * 4;
+      const g = nGrain(u, v, 3);
+      const t = nTone(u, v, 2);
+
+      const ab = clampByte(228 + (t - 0.5) * 18 + (g - 0.5) * 14);
+      aImg.data[idx] = ab;
+      aImg.data[idx + 1] = ab;
+      aImg.data[idx + 2] = ab;
+      aImg.data[idx + 3] = 255;
+
+      const rv = clampByte(lerp(184, 255, g * 0.65 + t * 0.35));
+      rImg.data[idx] = rv;
+      rImg.data[idx + 1] = rv;
+      rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+
+      const bv = clampByte(116 + g * 28);
+      bImg.data[idx] = bv;
+      bImg.data[idx + 1] = bv;
+      bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+
+  return {
+    map: configureTexture(albedoC, true, maxAniso, 1),
+    roughnessMap: configureTexture(roughC, false, maxAniso, 1),
+    bumpMap: configureTexture(bumpC, false, maxAniso, 1),
+  };
+}
+
+// Concentric capillary sheen for wet oil / PTFE / graphene / cryo raceway lubricant films.
+// roughnessMap encodes relative factor [0.45..1.0].
+function buildOilFilmSet(size: number, maxAniso: number): PbrTextureSet {
+  const [albedoC, aCtx] = makeCanvas(size);
+  const [roughC, rCtx] = makeCanvas(size);
+  const [bumpC, bCtx] = makeCanvas(size);
+  const nFlow = makeTileableNoise(12, 1701);
+
+  const aImg = aCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const bImg = bCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const dy = v - 0.5;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const dx = u - 0.5;
+      const idx = (y * size + x) * 4;
+      const rad = Math.hypot(dx, dy) * 2;
+      const ang = Math.atan2(dy, dx);
+      const flow = nFlow(u, v, 3);
+      const ripple = 0.5 + 0.5 * Math.sin(rad * 22 + flow * 4.5 + Math.sin(ang * 3) * 0.6);
+
+      const ab = clampByte(lerp(206, 255, ripple * 0.65 + flow * 0.35));
+      aImg.data[idx] = ab;
+      aImg.data[idx + 1] = ab;
+      aImg.data[idx + 2] = ab;
+      aImg.data[idx + 3] = 255;
+
+      const rv = clampByte(lerp(116, 255, (1 - ripple) * 0.7 + flow * 0.3));
+      rImg.data[idx] = rv;
+      rImg.data[idx + 1] = rv;
+      rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+
+      const bv = clampByte(lerp(106, 152, ripple * 0.7 + flow * 0.3));
+      bImg.data[idx] = bv;
+      bImg.data[idx + 1] = bv;
+      bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+
+  return {
+    map: configureTexture(albedoC, true, maxAniso, 1),
+    roughnessMap: configureTexture(roughC, false, maxAniso, 1),
+    bumpMap: configureTexture(bumpC, false, maxAniso, 1),
+  };
+}
+
+// Dark bead-blasted optical workbench slate/composite with faint precision breadboard grid & micro-grain.
+// roughnessMap encodes direct matte-satin roughness [0.68..0.93]; metalnessMap keeps dielectric base realistic.
+function buildLabSlateSet(size: number, maxAniso: number): PbrTextureSet {
+  const [albedoC, aCtx] = makeCanvas(size);
+  const [roughC, rCtx] = makeCanvas(size);
+  const [bumpC, bCtx] = makeCanvas(size);
+  const [metalC, mCtx] = makeCanvas(size);
+
+  const nMacro = makeTileableNoise(8, 1801);
+  const nMid = makeTileableNoise(24, 1802);
+  const nFine = makeTileableNoise(64, 1803);
+
+  const aImg = aCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const bImg = bCtx.createImageData(size, size);
+  const mImg = mCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = (y * size + x) * 4;
+      const m = nMacro(u, v, 3);
+      const d = nMid(u, v, 3);
+      const f = nFine(u, v, 2);
+
+      // Subtle cool dark charcoal slate (#0e1218 -> #1e242f)
+      const shade = m * 0.45 + d * 0.35 + f * 0.2;
+      aImg.data[idx] = clampByte(lerp(13, 31, shade));
+      aImg.data[idx + 1] = clampByte(lerp(16, 36, shade));
+      aImg.data[idx + 2] = clampByte(lerp(22, 46, shade));
+      aImg.data[idx + 3] = 255;
+
+      // Matte mineral slate with faint satin wipe patches
+      const rv = clampByte(lerp(174, 238, d * 0.55 + f * 0.3 + (1 - m) * 0.15));
+      rImg.data[idx] = rv;
+      rImg.data[idx + 1] = rv;
+      rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+
+      const bv = clampByte(lerp(96, 162, f * 0.65 + d * 0.35));
+      bImg.data[idx] = bv;
+      bImg.data[idx + 1] = bv;
+      bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+
+      // Slight metallic sheen from anodized finish flecks
+      const mv = clampByte(lerp(18, 62, f * 0.55 + m * 0.45));
+      mImg.data[idx] = mv;
+      mImg.data[idx + 1] = mv;
+      mImg.data[idx + 2] = mv;
+      mImg.data[idx + 3] = 255;
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+  mCtx.putImageData(mImg, 0, 0);
+
+  // Subtle precision optical-bench hairline grid (exact integer tile divisions)
+  const cells = 4;
+  const step = size / cells;
+  aCtx.strokeStyle = 'rgba(70,82,102,0.18)';
+  aCtx.lineWidth = 1;
+  rCtx.strokeStyle = 'rgba(140,140,140,0.28)';
+  rCtx.lineWidth = 1;
+  bCtx.strokeStyle = 'rgba(65,65,65,0.45)';
+  bCtx.lineWidth = 1.2;
+  for (let i = 0; i < cells; i++) {
+    const p = i * step + 0.5;
+    for (const ctx of [aCtx, rCtx, bCtx]) {
+      ctx.beginPath();
+      ctx.moveTo(p, 0);
+      ctx.lineTo(p, size);
+      ctx.moveTo(0, p);
+      ctx.lineTo(size, p);
+      ctx.stroke();
+    }
+  }
+
+  // Softly recessed precision mounting dimples at optical breadboard intersections
+  for (let gy = 0; gy < cells; gy++) {
+    for (let gx = 0; gx < cells; gx++) {
+      const cx = (gx + 0.5) * step;
+      const cy = (gy + 0.5) * step;
+      aCtx.fillStyle = 'rgba(6,8,11,0.55)';
+      aCtx.beginPath();
+      aCtx.arc(cx, cy, 4.2, 0, Math.PI * 2);
+      aCtx.fill();
+
+      aCtx.strokeStyle = 'rgba(85,98,120,0.22)';
+      aCtx.lineWidth = 1;
+      aCtx.beginPath();
+      aCtx.arc(cx, cy, 5.2, 0, Math.PI * 2);
+      aCtx.stroke();
+
+      rCtx.fillStyle = 'rgba(225,225,225,0.6)';
+      rCtx.beginPath();
+      rCtx.arc(cx, cy, 4.2, 0, Math.PI * 2);
+      rCtx.fill();
+
+      bCtx.fillStyle = 'rgba(30,30,30,0.85)';
+      bCtx.beginPath();
+      bCtx.arc(cx, cy, 4.2, 0, Math.PI * 2);
+      bCtx.fill();
+
+      mCtx.fillStyle = 'rgba(130,130,130,0.45)';
+      mCtx.beginPath();
+      mCtx.arc(cx, cy, 5.2, 0, Math.PI * 2);
+      mCtx.fill();
+    }
+  }
+
+  return {
+    map: configureTexture(albedoC, true, maxAniso, 1),
+    roughnessMap: configureTexture(roughC, false, maxAniso, 1),
+    bumpMap: configureTexture(bumpC, false, maxAniso, 1),
+    metalnessMap: configureTexture(metalC, false, maxAniso, 1),
+  };
+}
+
 export class PbrTextureLibrary {
   private cache = new Map<ProceduralMaterialKind, PbrTextureSet>();
   private maxAniso: number;
@@ -698,9 +1229,29 @@ export class PbrTextureLibrary {
         set = buildGreaseSet(256, this.maxAniso);
         break;
       case 'ceramic_glass':
-        set = buildBrushedSet(256, this.maxAniso, true);
+        set = buildCeramicGlassSet(256, this.maxAniso);
         break;
       case 'brass_copper':
+        set = buildBrassCopperSet(size, this.maxAniso);
+        break;
+      case 'lapped_mirror':
+        set = buildLappedMirrorSet(256, this.maxAniso);
+        break;
+      case 'elastomer_rubber':
+        set = buildElastomerRubberSet(256, this.maxAniso);
+        break;
+      case 'anodized_metal':
+        set = buildAnodizedMetalSet(256, this.maxAniso);
+        break;
+      case 'polymer_matte':
+        set = buildPolymerMatteSet(256, this.maxAniso);
+        break;
+      case 'oil_film':
+        set = buildOilFilmSet(256, this.maxAniso);
+        break;
+      case 'lab_slate':
+        set = buildLabSlateSet(size, this.maxAniso);
+        break;
       case 'brushed_metal':
       default:
         set = buildBrushedSet(size, this.maxAniso, false);

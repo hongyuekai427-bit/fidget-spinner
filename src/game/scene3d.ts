@@ -6,9 +6,20 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import {
+  computeCutsceneCameraRig,
+  CutsceneCameraRig,
+  CutsceneTargetPart,
+  sampleCutscenePose,
+  Vec3Tuple,
+} from './cutscene';
 import { resolveGraphicsConfig } from './graphicsConfig';
 import { PbrTextureLibrary } from './pbrTextures';
-import { computeSwipeStrength } from './physics';
+import {
+  BearingKinematics,
+  computeBearingKinematics,
+  computeSwipeStrength,
+} from './physics';
 import { buildUniqueSpinnerModel, MotionBlurHandles } from './spinnerModelBuilder';
 import {
   CameraPreset,
@@ -22,6 +33,11 @@ import {
 // Pre-allocated scratch math helpers (zero GC in render loop)
 const _v3A = new THREE.Vector3();
 const _v3B = new THREE.Vector3();
+const _ballYAxis = new THREE.Vector3(0, 1, 0);
+const _ballPos = new THREE.Vector3();
+const _ballQuat = new THREE.Quaternion();
+const _ballScale = new THREE.Vector3(1, 1, 1);
+const _ballMat4 = new THREE.Matrix4();
 
 const VignetteShader = {
   uniforms: {
@@ -438,6 +454,7 @@ export class SpinnerScene3D {
   private rimLight!: THREE.DirectionalLight;
   private softboxLeft: THREE.RectAreaLight | null = null;
   private softboxRight: THREE.RectAreaLight | null = null;
+  private cutsceneLight: THREE.PointLight | null = null;
 
   // Shared procedural textures
   private brushedBump: THREE.CanvasTexture;
@@ -454,6 +471,11 @@ export class SpinnerScene3D {
   private evolutionGroup = new THREE.Group();
   private motionBlurGroup = new THREE.Group();
   private particlePoints: THREE.Points | null = null;
+  private bearingBallsMesh: THREE.InstancedMesh | null = null;
+  private bearingBallCount = 0;
+  private bearingPitchR = 0.386;
+  private bearingKinematics: BearingKinematics = computeBearingKinematics();
+  private lastBallCageAngle = Number.NaN;
   private haloMesh: THREE.Mesh | null = null;
   private coreGlowRing: THREE.Mesh | null = null;
   private counterRing: THREE.Object3D | null = null;
@@ -468,6 +490,16 @@ export class SpinnerScene3D {
   private cameraGoalTarget = new THREE.Vector3(...CAMERA_PRESETS.studio.target);
   private cameraTransitioning = false;
   private contextLost = false;
+
+  // Asset-gated install cutscene state
+  private cutscenePhase: 'idle' | 'loading' | 'playing' = 'idle';
+  private cutsceneWaitFrames = 0;
+  private cutsceneElapsed = 0;
+  private cutsceneRig: CutsceneCameraRig | null = null;
+  private cutsceneStartCam: Vec3Tuple = [...CAMERA_PRESETS.studio.pos];
+  private cutsceneStartTarget: Vec3Tuple = [...CAMERA_PRESETS.studio.target];
+  private cutsceneOnComplete: (() => void) | null = null;
+  private cutsceneCreepAngle = 0;
 
   // Pointer swipe interaction
   private raycaster = new THREE.Raycaster();
@@ -667,7 +699,9 @@ export class SpinnerScene3D {
       this.composer.setPixelRatio(this.resolvedConfig.pixelRatio);
     }
     if (this.bloomPass) {
-      this.bloomPass.strength = this.resolvedConfig.bloomStrength;
+      const useBloom = this.resolvedConfig.bloomEnabled && this.resolvedConfig.bloomStrength > 0;
+      this.bloomPass.enabled = useBloom;
+      this.bloomPass.strength = useBloom ? this.resolvedConfig.bloomStrength : 0;
     }
     this.applyParticles();
     this.rebuildSpinnerIfNeeded(this.getSimSnapshot().stats, true);
@@ -680,6 +714,65 @@ export class SpinnerScene3D {
     this.cameraGoalTarget.set(...spec.target);
     this.cameraTransitioning = true;
     this.wake();
+  }
+
+  public isCutsceneActive(): boolean {
+    return this.cutscenePhase !== 'idle';
+  }
+
+  public playInstallCutscene(
+    part: CutsceneTargetPart,
+    stats: EffectiveStats,
+    onComplete?: () => void,
+  ): void {
+    // Finish any prior cutscene cleanly before starting a new one
+    if (this.cutscenePhase !== 'idle') {
+      const prevCb = this.cutsceneOnComplete;
+      this.cutsceneOnComplete = null;
+      this.cutscenePhase = 'idle';
+      this.cutsceneRig = null;
+      if (this.cutsceneLight) this.cutsceneLight.intensity = 0;
+      this.controls.enabled = true;
+      prevCb?.();
+    }
+
+    this.cutsceneStartCam = [this.camera.position.x, this.camera.position.y, this.camera.position.z];
+    this.cutsceneStartTarget = [this.controls.target.x, this.controls.target.y, this.controls.target.z];
+    this.cameraTransitioning = false;
+
+    // Synchronously rebuild spinner assets & wait for GPU compile + settled frames before camera moves
+    this.rebuildSpinnerIfNeeded(stats, true);
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+
+    this.cutsceneRig = computeCutsceneCameraRig(part, stats, this.rotorGroup.rotation.y);
+    this.cutsceneElapsed = 0;
+    this.cutsceneCreepAngle = 0;
+    this.cutsceneWaitFrames = this.isSoftwareGl ? 1 : 2;
+    this.cutsceneOnComplete = onComplete ?? null;
+    this.cutscenePhase = 'loading';
+    this.controls.enabled = false;
+    this.wake();
+  }
+
+  public skipCutscene(): void {
+    if (this.cutscenePhase === 'idle') return;
+    this.finishCutscene();
+  }
+
+  private finishCutscene(): void {
+    this.camera.position.set(...this.cutsceneStartCam);
+    this.controls.target.set(...this.cutsceneStartTarget);
+    this.controls.enabled = true;
+    this.controls.update();
+    if (this.cutsceneLight) this.cutsceneLight.intensity = 0;
+    const cb = this.cutsceneOnComplete;
+    this.cutsceneOnComplete = null;
+    this.cutsceneRig = null;
+    this.cutscenePhase = 'idle';
+    this.wake();
+    cb?.();
   }
 
   private setupLighting(): void {
@@ -698,6 +791,10 @@ export class SpinnerScene3D {
     this.keyLight.shadow.camera.far = 18;
     this.keyLight.shadow.bias = -0.0005;
     this.keyLight.shadow.normalBias = 0.02;
+
+    this.cutsceneLight = new THREE.PointLight(0xffdfb0, 0, 5.2, 2);
+    this.cutsceneLight.position.set(0, 1.5, 0);
+    this.scene.add(this.cutsceneLight);
     this.scene.add(this.keyLight);
 
     this.rimLight = new THREE.DirectionalLight(0x63a6d4, 1.45);
@@ -723,15 +820,21 @@ export class SpinnerScene3D {
   private buildBench(): void {
     const knurlSet = this.pbrLib.get('knurled');
     const brushedSet = this.pbrLib.get('brushed_metal');
+    const brassSet = this.pbrLib.get('brass_copper');
+    const slateSet = this.pbrLib.get('lab_slate');
 
-    // Matte dark laboratory optical table plane with balanced micro-brushed relief
-    const tableGeo = applyBenchCylUvs(new THREE.CylinderGeometry(18, 18, 0.2, 48), 18, 0.2, 0.22);
+    // Matte dark laboratory optical table plane with full lab_slate PBR (breadboard grid + mineral grain)
+    const tableGeo = applyBenchCylUvs(new THREE.CylinderGeometry(18, 18, 0.2, 48), 18, 0.2, 0.28);
     const tableMat = new THREE.MeshStandardMaterial({
-      color: 0x101319,
-      roughness: 0.86,
-      metalness: 0.14,
-      bumpMap: this.brushedBump,
-      bumpScale: 0.006,
+      color: 0xffffff,
+      map: slateSet.map,
+      roughness: 1.0,
+      roughnessMap: slateSet.roughnessMap,
+      metalness: 1.0,
+      metalnessMap: slateSet.metalnessMap,
+      bumpMap: slateSet.bumpMap,
+      bumpScale: 0.016,
+      envMapIntensity: this.resolvedConfig.envMapIntensity * 0.85,
     });
     const table = new THREE.Mesh(tableGeo, tableMat);
     table.position.y = -0.26;
@@ -778,15 +881,16 @@ export class SpinnerScene3D {
     dialDisc.receiveShadow = true;
     this.benchGroup.add(dialDisc);
 
-    // Brushed turned-brass precision bezel ring with balanced torus UVs
+    // Satin turned-brass precision bezel ring with dedicated brass_copper PBR & balanced torus UVs
     const bezel = new THREE.Mesh(
       applyBenchTorusUvs(new THREE.TorusGeometry(3.18, 0.036, 24, 128), 3.18, 0.036, 0.88),
       new THREE.MeshStandardMaterial({
         color: 0xd4a04a,
-        roughness: 0.9,
-        roughnessMap: brushedSet.roughnessMap,
+        map: brassSet.map,
+        roughness: 0.28,
+        roughnessMap: brassSet.roughnessMap,
         metalness: 0.96,
-        bumpMap: brushedSet.bumpMap,
+        bumpMap: brassSet.bumpMap,
         bumpScale: 0.008,
         envMapIntensity: this.resolvedConfig.envMapIntensity,
       }),
@@ -838,7 +942,14 @@ export class SpinnerScene3D {
     this.composer.setSize(w, h);
     this.composer.setPixelRatio(this.resolvedConfig.pixelRatio);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), this.resolvedConfig.bloomStrength, 0.45, 0.82);
+    const useBloom = this.resolvedConfig.bloomEnabled && this.resolvedConfig.bloomStrength > 0;
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(w, h),
+      useBloom ? this.resolvedConfig.bloomStrength : 0,
+      0.45,
+      0.82,
+    );
+    this.bloomPass.enabled = useBloom;
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new ShaderPass(VignetteShader));
   }
@@ -927,6 +1038,17 @@ export class SpinnerScene3D {
       stats.equippedBalanceId,
       stats.equippedStabilizerId,
       stats.equippedAccessoryId,
+      stats.subComponents.ballTier,
+      stats.subComponents.ballFinishTier,
+      stats.subComponents.raceTier,
+      stats.subComponents.cageTier,
+      stats.subComponents.lubeTier,
+      stats.subComponents.sealTier,
+      stats.subComponents.collarTier,
+      stats.subComponents.capTier,
+      stats.subComponents.bodyFinishTier,
+      stats.subComponents.outerWeightTier,
+      stats.subComponents.alloyTier,
       stats.accentHex,
       stats.bearingColorHex,
       stats.visualGlowHex,
@@ -940,6 +1062,8 @@ export class SpinnerScene3D {
     this.lastBuildKey = key;
 
     this.clearAllSpinnerGroups();
+    this.bearingBallsMesh = null;
+    this.bearingBallCount = 0;
     this.haloMesh = null;
     this.coreGlowRing = null;
     this.counterRing = null;
@@ -957,14 +1081,40 @@ export class SpinnerScene3D {
       this.resolvedConfig,
       this.pbrLib,
     );
+    this.bearingBallsMesh = handles.bearingBallsMesh;
+    this.bearingBallCount = handles.bearingBallCount;
+    this.bearingPitchR = handles.bearingPitchR;
+    this.bearingKinematics = computeBearingKinematics(handles.bearingPitchR, handles.bearingBallR);
+    this.lastBallCageAngle = Number.NaN;
+    this.syncBearingBallSpin(this.cageGroup.rotation.y);
     this.haloMesh = handles.haloMesh;
     this.coreGlowRing = handles.coreGlowRing;
     this.counterRing = handles.counterRing;
     this.motionBlur = handles.motionBlur;
   }
 
+  private syncBearingBallSpin(cageAngle: number): void {
+    const balls = this.bearingBallsMesh;
+    const count = this.bearingBallCount;
+    if (!balls || count <= 0) return;
+    if (Math.abs(cageAngle - this.lastBallCageAngle) < 1e-6) return;
+    this.lastBallCageAngle = cageAngle;
+
+    // Exact pure-rolling ball spin relative to the cage frame (no slip against inner or outer race)
+    const localBallSpin = cageAngle * this.bearingKinematics.ballSpinPerCageRatio;
+    const orbitR = this.bearingPitchR;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      _ballPos.set(Math.cos(a) * orbitR, 0, Math.sin(a) * orbitR);
+      _ballQuat.setFromAxisAngle(_ballYAxis, localBallSpin + i * 1.13);
+      _ballMat4.compose(_ballPos, _ballQuat, _ballScale);
+      balls.setMatrixAt(i, _ballMat4);
+    }
+    balls.instanceMatrix.needsUpdate = true;
+  }
+
   private onPointerDown = (e: PointerEvent): void => {
-    if (this.titleMode) return;
+    if (this.titleMode || this.cutscenePhase !== 'idle') return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     _v3A.set(
       ((e.clientX - rect.left) / rect.width) * 2 - 1,
@@ -1168,6 +1318,7 @@ export class SpinnerScene3D {
     // Idle rendering check: save power when spinner is stopped and camera settled
     const isMoving =
       this.titleMode ||
+      this.cutscenePhase !== 'idle' ||
       physics.isSpinning ||
       this.cameraTransitioning ||
       this.pointerDown ||
@@ -1192,7 +1343,8 @@ export class SpinnerScene3D {
     if (this.titleMode) {
       this.titleOrbitAngle += renderDt * 0.24;
       this.rotorGroup.rotation.y += renderDt * 1.45;
-      this.cageGroup.rotation.y += renderDt * 0.58;
+      this.cageGroup.rotation.y = this.rotorGroup.rotation.y * this.bearingKinematics.cageRatio;
+      this.syncBearingBallSpin(this.cageGroup.rotation.y);
       const radius = 5.65;
       this.camera.position.set(
         Math.sin(this.titleOrbitAngle) * radius,
@@ -1200,11 +1352,58 @@ export class SpinnerScene3D {
         Math.cos(this.titleOrbitAngle) * radius,
       );
       this.camera.lookAt(0, 0.36, 0);
+    } else if (this.cutscenePhase !== 'idle' && this.cutsceneRig) {
+      this.rotorGroup.rotation.y = physics.angle;
+      const cageAngle = physics.angle * this.bearingKinematics.cageRatio;
+      if (this.cutscenePhase === 'loading') {
+        this.cageGroup.rotation.y = cageAngle;
+        this.syncBearingBallSpin(cageAngle);
+        this.cutsceneWaitFrames -= 1;
+        if (this.cutsceneWaitFrames <= 0) {
+          this.cutscenePhase = 'playing';
+          this.cutsceneElapsed = 0;
+        }
+      } else {
+        this.cutsceneElapsed += renderDt;
+        const p = Math.min(1, this.cutsceneElapsed / this.cutsceneRig.durationSec);
+        const pose = sampleCutscenePose(
+          this.cutsceneRig,
+          this.cutsceneStartCam,
+          this.cutsceneStartTarget,
+          p,
+        );
+        this.camera.position.set(...pose.camPos);
+        this.controls.target.set(...pose.target);
+        this.camera.lookAt(...pose.target);
+
+        if (this.cutsceneRig.creepingCage && !physics.isSpinning) {
+          this.cutsceneCreepAngle += renderDt * 0.85;
+          this.cageGroup.rotation.y = cageAngle + this.cutsceneCreepAngle;
+        } else {
+          this.cageGroup.rotation.y = cageAngle;
+        }
+        this.syncBearingBallSpin(this.cageGroup.rotation.y);
+
+        if (this.cutsceneLight) {
+          this.cutsceneLight.position.set(
+            (pose.camPos[0] + pose.target[0]) * 0.5,
+            pose.target[1] + 0.92,
+            (pose.camPos[2] + pose.target[2]) * 0.5,
+          );
+          // Subtle non-HDR specular graze so Cinematic bloom never washes the part out
+          this.cutsceneLight.intensity = pose.highlightIntensity * 1.45;
+        }
+
+        if (p >= 1) {
+          this.finishCutscene();
+        }
+      }
     } else {
       // Actual physics-driven rotation
       this.rotorGroup.rotation.y = physics.angle;
-      // Ball bearing cage orbits at ~40% of rotor speed (real epicyclic kinematics!)
-      this.cageGroup.rotation.y = physics.angle * 0.4;
+      // Exact outer-race-rotating epicyclic kinematics (FTF ≈ 0.614×, BSF ≈ 2.08× relative to cage)
+      this.cageGroup.rotation.y = physics.angle * this.bearingKinematics.cageRatio;
+      this.syncBearingBallSpin(this.cageGroup.rotation.y);
 
       // Subtle mechanical wobble/precession scaled directly by physics vibration & imbalance
       if (physics.isSpinning && this.resolvedConfig.decorativeAnimations) {
