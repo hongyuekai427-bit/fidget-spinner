@@ -252,6 +252,14 @@ pub fn decode_save_payload(json: &str) -> Result<SaveDataV1, SaveDecodeError> {
     save.currencies.materials = nonnegative(save.currencies.materials);
     save.currencies.revolutions = nonnegative(save.currencies.revolutions);
     save.currencies.prestige_tokens = nonnegative(save.currencies.prestige_tokens);
+    // TypeScript safeNum uses the field default for negative/non-finite
+    // values before applying the physical bounds; do not clamp negatives up.
+    if !save.bearing_condition.is_finite() || save.bearing_condition < 0.0 {
+        save.bearing_condition = default_bearing_condition();
+    }
+    if !save.mechanical_condition.is_finite() || save.mechanical_condition < 0.0 {
+        save.mechanical_condition = default_mechanical_condition();
+    }
     save.bearing_condition = save.bearing_condition.clamp(12.0, 100.0);
     save.mechanical_condition = save.mechanical_condition.clamp(20.0, 100.0);
     save.prestige_count = nonnegative(save.prestige_count);
