@@ -33,5 +33,8 @@ jobs:
       - name: Run Rust tests
         run: cargo test --workspace
 
+      - name: Compare TypeScript and Rust physics behavior
+        run: bun run test:rust-parity
+
       - name: Check Rust workspace
         run: cargo check --workspace
