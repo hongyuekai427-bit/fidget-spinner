@@ -27,6 +27,10 @@ const catalog = {
   tunings: EXPERIMENTAL_TUNINGS.map(({ id, effect }) => ({ id, effect })),
 };
 
-const output = new URL('../crates/spinner-core/data/effective_stats_catalog.json', import.meta.url);\nawait mkdir(new URL('../crates/spinner-core/data/', import.meta.url), { recursive: true });\nawait writeFile(output,
-  JSON.stringify(catalog, null, 2) + '\n');
+const output = new URL('../crates/spinner-core/data/effective_stats_catalog.json', import.meta.url);
+const outputDirectory = new URL('../crates/spinner-core/data/', import.meta.url);
+
+await mkdir(outputDirectory, { recursive: true });
+await writeFile(output, JSON.stringify(catalog, null, 2) + '\n');
+
 console.log('Exported canonical effective-stat catalog from TypeScript definitions.');
