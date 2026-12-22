@@ -205,14 +205,10 @@ pub fn encode_save_data_json(value: &SaveDataV1) -> String {
     out
 }
 
-/// Decode a V1 payload or a valid-shape envelope. Checksum verification is
-/// deliberately delegated to the persistence adapter.
-pub fn decode_save_payload(json: &str) -> Result<SaveDataV1, SaveDecodeError> {
-    decode_save_payload_at(json, 0.0)
-}
-
-/// Host-supplied now_ms is used when savedAt is missing or invalid.
-pub fn decode_save_payload_at(json: &str, now_ms: f64) -> Result<SaveDataV1, SaveDecodeError> {
+/// Decode a V1 payload or a valid-shape envelope. The host must supply its
+/// current timestamp for TypeScript-compatible savedAt fallback behavior.
+/// Checksum verification is deliberately delegated to the persistence adapter.
+pub fn decode_save_payload(json: &str, now_ms: f64) -> Result<SaveDataV1, SaveDecodeError> {
     let protected = protect_unpaired_surrogates(json);
     let root: Value = serde_json::from_str(&protected).map_err(|e| SaveDecodeError::InvalidJson(e.to_string()))?;
     let payload = if root.get("magic").and_then(Value::as_str) == Some("INFINITE_SPIN_SAVE")
@@ -324,16 +320,17 @@ pub fn decode_save_payload_at(json: &str, now_ms: f64) -> Result<SaveDataV1, Sav
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn decode(json: &str) -> Result<SaveDataV1, SaveDecodeError> { decode_save_payload(json, 0.0) }
     #[test]
     fn host_timestamp_and_defaults() {
-        let s = decode_save_payload_at(r#"{"version":1,"currencies":{}}"#, 1700000000000.0).unwrap();
+        let s = decode(r#"{"version":1,"currencies":{}}"#, 1700000000000.0).unwrap();
         assert_eq!(s["savedAt"], 1700000000000.0);
         assert_eq!(s["mechanicalCondition"], 88.0);
         assert_eq!(s["audio"]["masterVolume"], 0.72);
     }
     #[test]
     fn malformed_optional_fields_are_repaired() {
-        let s = decode_save_payload(r#"{"version":1,"savedAt":5,"currencies":[],"research":["a",1,null],
+        let s = decode(r#"{"version":1,"savedAt":5,"currencies":[],"research":["a",1,null],
           "bearingUpgrades":null,"equipped":{"bearing":5},"evolutionHistory":[{"id":"a"}],
           "stats":{"totalSpins":"3","spinHistory":[{"timestamp":1}]},"audio":null,
           "graphics":{"bloomEnabled":"no","customSetting":7}}"#).unwrap();
@@ -348,7 +345,7 @@ mod tests {
     }
     #[test]
     fn preserves_settings_and_history_extras() {
-        let s = decode_save_payload(r#"{"version":1,"savedAt":5,"currencies":{},
+        let s = decode(r#"{"version":1,"savedAt":5,"currencies":{},
           "audio":{"customAudioFlag":true},"graphics":{"customGraphicsFlag":"x"},
           "evolutionHistory":[{"id":"a","custom":3}],"stats":{"spinHistory":[{"timestamp":1,"custom":4}]}}"#).unwrap();
         assert_eq!(s["audio"]["customAudioFlag"], true);
@@ -358,19 +355,19 @@ mod tests {
     }
     #[test]
     fn tier_ids_are_deduplicated_and_ordered() {
-        let s = decode_save_payload(r#"{"version":1,"savedAt":5,"currencies":{},
+        let s = decode(r#"{"version":1,"savedAt":5,"currencies":{},
           "unlockedTierIds":["a","a"],"bearingUpgrades":{"z":1,"a":1}}"#).unwrap();
         assert_eq!(s["unlockedTierIds"], serde_json::json!(["a","z"]));
     }
     #[test]
     fn version_and_currency_validation_matches_js_shapes() {
-        assert!(decode_save_payload(r#"{"version":1.0,"savedAt":5,"currencies":[]}"#).is_ok());
-        assert_eq!(decode_save_payload(r#"{"version":2,"currencies":{}}"#).unwrap_err(), SaveDecodeError::UnsupportedVersion(2));
-        assert_eq!(decode_save_payload(r#"{"version":1}"#).unwrap_err(), SaveDecodeError::MissingCurrencies);
+        assert!(decode(r#"{"version":1.0,"savedAt":5,"currencies":[]}"#).is_ok());
+        assert_eq!(decode(r#"{"version":2,"currencies":{}}"#).unwrap_err(), SaveDecodeError::UnsupportedVersion(2));
+        assert_eq!(decode(r#"{"version":1}"#).unwrap_err(), SaveDecodeError::MissingCurrencies);
     }
     #[test]
     fn safe_bounds_match_typescript() {
-        let s = decode_save_payload(r#"{"version":1,"savedAt":1234,"currencies":{},"bearingCondition":120,
+        let s = decode(r#"{"version":1,"savedAt":1234,"currencies":{},"bearingCondition":120,
           "mechanicalCondition":-5,"stats":{"fractionalRevolutions":4.5}}"#).unwrap();
         assert_eq!(s["bearingCondition"], 100.0);
         assert_eq!(s["mechanicalCondition"], 88.0);
