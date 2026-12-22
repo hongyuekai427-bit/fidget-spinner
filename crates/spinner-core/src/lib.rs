@@ -11,6 +11,7 @@ pub mod effective_stats;
 pub mod catalog_runtime;
 pub mod physics_sim;
 pub mod save_data;
+pub mod economy;
 
 /// Currency identifiers mirrored from the existing TypeScript game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
