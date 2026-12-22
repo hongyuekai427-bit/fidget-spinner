@@ -187,11 +187,11 @@ const canonicalInputs = [
 const canonicalRun = spawnSync(
   'cargo',
   ['run', '--quiet', '-p', 'spinner-core', '--example', 'save_parity_runner'],
-  { input: canonicalInputs.map((raw) => '__SPINNER_CANONICAL_JSON__' + raw).join('\\n') + '\\n', encoding: 'utf8' },
+  { input: canonicalInputs.map((raw) => '__SPINNER_CANONICAL_JSON__' + raw).join('\n') + '\n', encoding: 'utf8' },
 );
 if (canonicalRun.error) throw canonicalRun.error;
 if (canonicalRun.status !== 0) throw new Error('Rust canonical JSON runner failed: ' + canonicalRun.stderr);
-const canonicalLines = canonicalRun.stdout.trim().split(/\\r?\\n/);
+const canonicalLines = canonicalRun.stdout.trim().split(/\r?\n/);
 assert.equal(canonicalLines.length, canonicalInputs.length);
 for (let index = 0; index < canonicalInputs.length; index += 1) {
   const expectedCanonical = JSON.stringify(JSON.parse(canonicalInputs[index]));
@@ -221,11 +221,11 @@ const envelopeInputs = [
 const envelopeRun = spawnSync(
   'cargo',
   ['run', '--quiet', '-p', 'spinner-core', '--example', 'save_parity_runner'],
-  { input: envelopeInputs.join('\\n') + '\\n', encoding: 'utf8' },
+  { input: envelopeInputs.join('\n') + '\n', encoding: 'utf8' },
 );
 if (envelopeRun.error) throw envelopeRun.error;
 if (envelopeRun.status !== 0) throw new Error('Rust envelope parity runner failed: ' + envelopeRun.stderr);
-const envelopeLines = envelopeRun.stdout.trim().split(/\\r?\\n/);
+const envelopeLines = envelopeRun.stdout.trim().split(/\r?\n/);
 assert.equal(envelopeLines.length, envelopeInputs.length);
 for (let index = 0; index < envelopeInputs.length; index += 1) {
   const expected = deserializeSave(envelopeInputs[index]);
