@@ -125,6 +125,10 @@ cases.push(...generatedCases);
 const rawJsonCases = [
   '{"version":1,"savedAt":1e400,"currencies":{}}',
   '{"version":1,"savedAt":5,"currencies":{},"activeTechnique":"\\ud800"}',
+  '{"version":1,"savedAt":5,"currencies":{},"activeTechnique":"\\udfff"}',
+  '{"version":1,"savedAt":5,"currencies":{},"activeTechnique":"\\ud83d\\ude00"}',
+  '{"version":1,"savedAt":5,"currencies":{},"activeTechnique":"__SPINNER_UTF16_UNIT_D800__"}',
+  '{"version":1,"savedAt":5,"currencies":{},"bearingUpgrades":{"overflow":1e400}}',
 ];
 const allCases = [...cases, ...rawJsonCases.map((raw) => JSON.parse(raw))];
 const requests = [...cases.map((payload) => JSON.stringify(payload)), ...rawJsonCases];
