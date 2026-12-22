@@ -125,6 +125,22 @@ mod tests {
     }
 
     #[test]
+    fn runtime_loads_the_exported_game_catalog() {
+        let json = include_str!("../data/effective_stats_catalog.json");
+        let runtime = EffectiveStatsRuntime::from_catalog_json(json)
+            .expect("exported TypeScript catalog should deserialize");
+        assert!(!runtime.catalog().materials.is_empty());
+
+        let result = runtime
+            .compute_json(r#"{"selectedMaterialId":"__unknown_material__"}"#)
+            .expect("default-like save should compute");
+        let decoded: Option<EffectiveStats> =
+            serde_json::from_str(&result).expect("result should be valid JSON");
+        let stats = decoded.expect("exported catalog should contain materials");
+        assert_eq!(stats.body_material.id, runtime.catalog().materials[0].id);
+    }
+
+    #[test]
     fn runtime_reports_invalid_catalog_and_save_separately() {
         assert!(matches!(
             EffectiveStatsRuntime::from_catalog_json("{"),
