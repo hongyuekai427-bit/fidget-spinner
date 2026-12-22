@@ -15,7 +15,7 @@ pub struct ChallengeNode {
     pub reward_materials: f64,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneNode {
     pub id: String,
