@@ -257,7 +257,7 @@ try {
 const serializationInputs: SaveDataV1[] = [
   base,
   { ...base, savedAt: 1234 },
-  { ...base, bearingUpgrades: { '10': 2, '2': 1, custom: 3 }, audio: { masterVolume: 0.1, custom: true } } as SaveDataV1,
+  { ...base, bearingUpgrades: { '10': 2, '2': 1, custom: 3 }, audio: { masterVolume: 0.1, custom: true } } as unknown as SaveDataV1,
 ];
 const serializationOriginalNow = Date.now;
 Date.now = () => 1700000000000;
