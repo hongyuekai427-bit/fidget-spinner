@@ -122,7 +122,7 @@ pub fn can_unlock_upgrade(
             return UpgradeUnlockResult {
                 unlocked: false,
                 reason: Some(format!(
-                    "Unlock Tier {} ({})",
+                    "Unlock Tier {} ({} REV)",
                     node.tier,
                     format_game_number(rev_unlock_cost)
                 )),
