@@ -1,0 +1,97 @@
+import { spawnSync } from 'node:child_process';
+import { BEARING_UPGRADES } from '../src/game/data/bearings';
+import { BODY_UPGRADES } from '../src/game/data/bodyWeights';
+import { canUnlockUpgrade, createDefaultSave, getUpgradeCost, isTierNodeUnlocked } from '../src/game/physics';
+import type { UpgradeNodeDef } from '../src/game/types';
+
+const nodes = [...BEARING_UPGRADES, ...BODY_UPGRADES];
+const allNodes = new Map(nodes.map((node) => [node.id, node]));
+const knownNames = Object.fromEntries(nodes.map((node) => [node.id, node.name]));
+const costLevels = [0, 1, 2, 5, 12];
+const requests: Array<{
+  node: UpgradeNodeDef;
+  levelsMap: Record<string, number>;
+  save: { prestigeTier: number; unlockedTierIds: string[] };
+  knownNames: Record<string, string>;
+  costLevels: number[];
+}> = [];
+
+for (const node of nodes) {
+  const prerequisiteLevels = Object.fromEntries(node.prerequisites.map((id) => [id, 1]));
+  const scenarios = [
+    { prestigeTier: 0, unlockedTierIds: [] as string[], levelsMap: {} as Record<string, number> },
+    { prestigeTier: node.minPrestige ?? 0, unlockedTierIds: [], levelsMap: prerequisiteLevels },
+    { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [node.id], levelsMap: prerequisiteLevels },
+    { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [], levelsMap: { ...prerequisiteLevels, [node.id]: 1 } },
+  ];
+  for (const scenario of scenarios) {
+    requests.push({
+      node,
+      levelsMap: scenario.levelsMap,
+      save: { prestigeTier: scenario.prestigeTier, unlockedTierIds: scenario.unlockedTierIds },
+      knownNames,
+      costLevels,
+    });
+  }
+}
+
+// Explicit cross-family prerequisite and precedence cases.
+const crossFamily = nodes.find((node) => node.prerequisites.length > 0)!;
+requests.push({
+  node: { ...crossFamily, prerequisites: ['missing_prerequisite', ...crossFamily.prerequisites] },
+  levelsMap: {},
+  save: { prestigeTier: 0, unlockedTierIds: [] },
+  knownNames,
+  costLevels,
+});
+
+const rust = spawnSync(
+  'cargo',
+  ['run', '--quiet', '-p', 'spinner-core', '--example', 'upgrade_rules_parity_runner'],
+  { input: requests.map((request) => JSON.stringify(request)).join('\n') + '\n', encoding: 'utf8' },
+);
+if (rust.error) throw rust.error;
+if (rust.status !== 0) throw new Error('Rust upgrade-rules runner failed: ' + rust.stderr);
+const rustLines = rust.stdout.trim().split(/\r?\n/);
+if (rustLines.length !== requests.length) {
+  throw new Error(`Expected ${requests.length} Rust responses, received ${rustLines.length}. stderr: ${rust.stderr}`);
+}
+
+function compare(path: string, expected: unknown, actual: unknown): void {
+  if (typeof expected === 'number' && typeof actual === 'number') {
+    const delta = Math.abs(expected - actual);
+    if (delta > 1e-10 * Math.max(1, Math.abs(expected), Math.abs(actual))) {
+      throw new Error(`${path}: TypeScript=${expected}, Rust=${actual}, delta=${delta}`);
+    }
+    return;
+  }
+  if (expected && actual && typeof expected === 'object' && typeof actual === 'object') {
+    const a = expected as Record<string, unknown>;
+    const b = actual as Record<string, unknown>;
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) compare(`${path}.${key}`, a[key], b[key]);
+    return;
+  }
+  if (expected !== actual) throw new Error(`${path}: TypeScript=${String(expected)}, Rust=${String(actual)}`);
+}
+
+for (let index = 0; index < requests.length; index += 1) {
+  const request = requests[index];
+  const save = createDefaultSave();
+  save.prestigeTier = request.save.prestigeTier;
+  save.unlockedTierIds = request.save.unlockedTierIds;
+  const tsEligibility = canUnlockUpgrade(request.node, request.levelsMap, save);
+  const tsTierUnlocked = isTierNodeUnlocked(request.node, request.levelsMap, save);
+  const expected = {
+    costs: costLevels.map((level) => getUpgradeCost(request.node, level)),
+    tierNodeUnlocked: tsTierUnlocked,
+    eligibility: tsEligibility,
+    tierUnlockCost: request.node.tier <= 1 ? 0 : (
+      request.node.tier <= 10
+        ? [0, 0, 15, 45, 120, 280, 650, 1500, 3500, 8000, 18000][request.node.tier]
+        : Math.round(18000 * Math.pow(2.2, request.node.tier - 10))
+    ),
+  };
+  compare(`case[${index}]`, expected, JSON.parse(rustLines[index]));
+}
+
+console.log(`Rust/TypeScript upgrade rules parity passed: ${requests.length} cases across ${nodes.length} canonical upgrade nodes.`);
