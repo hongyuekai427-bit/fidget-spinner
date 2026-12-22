@@ -51,13 +51,13 @@ const requests = cases.map((testCase) => ({
 const rust = spawnSync(
   'cargo',
   ['run', '--quiet', '-p', 'spinner-core', '--example', 'physics_parity_runner'],
-  { input: requests.map((request) => JSON.stringify(request)).join('\\n') + '\\n', encoding: 'utf8' },
+  { input: requests.map((request) => JSON.stringify(request)).join('\n') + '\n', encoding: 'utf8' },
 );
 if (rust.error) throw rust.error;
 if (rust.status !== 0) {
   throw new Error('Rust parity runner failed: ' + rust.stderr);
 }
-const rustLines = rust.stdout.trim().split(/\\r?\\n/);
+const rustLines = rust.stdout.trim().split(/\r?\n/);
 if (rustLines.length !== cases.length) {
   throw new Error(`Expected ${cases.length} Rust responses, received ${rustLines.length}. stderr: ${rust.stderr}`);
 }
