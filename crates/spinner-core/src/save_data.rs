@@ -278,6 +278,22 @@ fn js_stringify_value(value: &Value) -> String {
     out
 }
 
+/// Build the same timestamped JSON save envelope as TypeScript serializeSave.
+pub fn encode_save_envelope(save: &SaveDataV1, now_ms: f64) -> Option<String> {
+    let mut stamped = save.as_object()?.clone();
+    stamped.insert("savedAt".into(), serde_json::json!(now_ms));
+    let payload = Value::Object(stamped);
+    let payload_json = js_stringify_value(&payload);
+    let checksum = compute_save_checksum(&payload_json);
+
+    let mut envelope = Map::new();
+    envelope.insert("magic".into(), Value::String("INFINITE_SPIN_SAVE".into()));
+    envelope.insert("version".into(), serde_json::json!(1));
+    envelope.insert("checksum".into(), Value::String(checksum));
+    envelope.insert("payload".into(), payload);
+    Some(js_stringify_value(&Value::Object(envelope)))
+}
+
 /// FNV-1a over JavaScript UTF-16 code units (String.charCodeAt semantics).
 pub fn compute_save_checksum(json: &str) -> String {
     let mut hash: u32 = 0x811c9dc5;
