@@ -134,6 +134,19 @@ pub fn apply_manual_spin(
     state.mechanical_condition = (state.mechanical_condition - launch_wear * 0.45).max(20.0);
 }
 
+/// Applies the same emergency brake impulse as the TypeScript reference.
+/// Returns the pre-brake RPM for the caller's feedback/effects layer.
+pub fn apply_brake_stop(state: &mut PhysicsState) -> f64 {
+    let previous_rpm = state.rpm;
+    state.angular_velocity *= 0.08;
+    if state.angular_velocity.abs() < STOP_OMEGA_THRESHOLD * 2.0 {
+        state.angular_velocity = 0.0;
+    }
+    state.rpm = state.angular_velocity.abs() * 60.0 / (std::f64::consts::PI * 2.0);
+    state.temperature_c = (state.temperature_c + previous_rpm * 0.0005).min(92.0);
+    previous_rpm
+}
+
 /// Advances the physical simulation by one bounded time step.
 /// The caller owns the state and receives economy deltas without applying them.
 pub fn step_physics(
@@ -381,6 +394,27 @@ mod tests {
         apply_manual_spin(&mut state, &effective, SpinTechniqueId::Burst, 100.0, None);
         let max_omega = effective.max_rpm as f64 * std::f64::consts::PI * 2.0 / 60.0;
         assert!(state.angular_velocity.abs() <= max_omega);
+    }
+
+    #[test]
+    fn brake_stop_matches_reference_damping_threshold_and_heat() {
+        let mut state = PhysicsState {
+            angular_velocity: -100.0,
+            rpm: 100.0 * 60.0 / (std::f64::consts::PI * 2.0),
+            temperature_c: 40.0,
+            ..Default::default()
+        };
+        let previous_rpm = apply_brake_stop(&mut state);
+        assert!((previous_rpm - 100.0 * 60.0 / (std::f64::consts::PI * 2.0)).abs() < 1e-12);
+        assert!((state.angular_velocity + 8.0).abs() < 1e-12);
+        assert!((state.rpm - 8.0 * 60.0 / (std::f64::consts::PI * 2.0)).abs() < 1e-12);
+        assert!((state.temperature_c - (40.0 + previous_rpm * 0.0005)).abs() < 1e-12);
+
+        state.angular_velocity = 1.0;
+        state.rpm = 1.0;
+        apply_brake_stop(&mut state);
+        assert_eq!(state.angular_velocity, 0.0);
+        assert_eq!(state.rpm, 0.0);
     }
 
     #[test]
