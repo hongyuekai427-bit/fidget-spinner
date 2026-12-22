@@ -107,7 +107,15 @@ fn protect_unpaired_surrogates(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut i = 0usize;
     let mut in_string = false;
+    const MARKER_PREFIX: &str = "__SPINNER_UTF16_UNIT_";
+    let marker_chars: Vec<char> = MARKER_PREFIX.chars().collect();
     while i < chars.len() {
+        if in_string && chars[i..].starts_with(&marker_chars) {
+            out.extend(marker_chars.iter());
+            out.extend(marker_chars.iter());
+            i += marker_chars.len();
+            continue;
+        }
         if in_string && chars[i] == '\\' {
             if i + 5 < chars.len() && chars[i + 1] == 'u' {
                 if let Some(unit) = hex4(&chars[i + 2..i + 6]) {
@@ -155,6 +163,12 @@ fn json_string_for_js(value: &str) -> String {
     while let Some(relative) = escaped[cursor..].find(PREFIX) {
         let start = cursor + relative;
         let code_start = start + PREFIX.len();
+        if escaped[code_start..].starts_with(PREFIX) {
+            out.push_str(&escaped[cursor..start]);
+            out.push_str(PREFIX);
+            cursor = code_start + PREFIX.len();
+            continue;
+        }
         if code_start + 6 <= escaped.len() && &escaped[code_start + 4..code_start + 6] == "__" {
             if let Ok(unit) = u16::from_str_radix(&escaped[code_start..code_start + 4], 16) {
                 out.push_str(&escaped[cursor..start]);
