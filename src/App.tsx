@@ -30,6 +30,7 @@ import { EQUIPMENT_MAP } from './game/data/equipment';
 import { EVOLUTION_MAP } from './game/data/evolutions';
 import { MATERIALS } from './game/data/materials';
 import { purchasePrestigeUpgrade } from './game/prestigeRules';
+import { purchaseEquipmentUpgrade } from './game/equipmentRules';
 import { PRESTIGE_UPGRADES, RESEARCH_NODES, SPIN_TECHNIQUES } from './game/data/researchAndPrestige';
 import {
   applyBrakeStop,
@@ -532,12 +533,14 @@ export default function App() {
     const item = EQUIPMENT_MAP[id];
     const s = saveRef.current;
     if (!item || !s.unlockedEquipment.includes(id)) return;
-    const lvl = s.equipmentLevels[id] ?? 0;
-    if (lvl >= item.maxUpgradeLevel) return;
-    const cost = getEquipmentUpgradeCost(item.upgradeBaseCost, lvl);
-    if (s.currencies.spinPoints < cost) return;
-    s.currencies.spinPoints -= cost;
-    s.equipmentLevels[id] = lvl + 1;
+    const result = purchaseEquipmentUpgrade(item, {
+      spinPoints: s.currencies.spinPoints,
+      unlockedEquipment: s.unlockedEquipment,
+      equipmentLevels: s.equipmentLevels,
+    });
+    if (!result.purchased) return;
+    s.currencies.spinPoints = result.spinPoints;
+    s.equipmentLevels = result.equipmentLevels;
     audioRef.current?.playUpgradeChime(5);
     recalcStats();
     performSave(false);
