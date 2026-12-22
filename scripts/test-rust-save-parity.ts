@@ -227,12 +227,18 @@ if (envelopeRun.error) throw envelopeRun.error;
 if (envelopeRun.status !== 0) throw new Error('Rust envelope parity runner failed: ' + envelopeRun.stderr);
 const envelopeLines = envelopeRun.stdout.trim().split(/\r?\n/);
 assert.equal(envelopeLines.length, envelopeInputs.length);
-for (let index = 0; index < envelopeInputs.length; index += 1) {
-  const expected = deserializeSave(envelopeInputs[index]);
-  const actual = JSON.parse(envelopeLines[index]) as { ok: boolean; data?: unknown; error?: string };
-  assert.equal(actual.ok, expected.ok, `envelope case[${index}] acceptance mismatch: TS=${expected.ok}, Rust=${actual.ok}; ${actual.error ?? ''}`);
-  if (expected.ok && actual.data) {
-    assert.deepEqual(normalize(actual.data), normalize(expected.data), `envelope case[${index}] payload mismatch`);
+const envelopeOriginalNow = Date.now;
+Date.now = () => 1700000000000;
+try {
+  for (let index = 0; index < envelopeInputs.length; index += 1) {
+    const expected = deserializeSave(envelopeInputs[index]);
+    const actual = JSON.parse(envelopeLines[index]) as { ok: boolean; data?: unknown; error?: string };
+    assert.equal(actual.ok, expected.ok, `envelope case[${index}] acceptance mismatch: TS=${expected.ok}, Rust=${actual.ok}; ${actual.error ?? ''}`);
+    if (expected.ok && actual.data) {
+      assert.deepEqual(normalize(actual.data), normalize(expected.data), `envelope case[${index}] payload mismatch`);
+    }
   }
+} finally {
+  Date.now = envelopeOriginalNow;
 }
 console.log(`Rust/TypeScript checksum and envelope parity passed: ${canonicalInputs.length} canonicalization cases, ${envelopeInputs.length} envelope cases.`);
