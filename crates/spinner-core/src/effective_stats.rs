@@ -309,6 +309,13 @@ fn equipped_id(save: &EffectiveStatsSave, slot: &str, fallback: &str) -> String 
     save.equipped.get(slot).and_then(|v| v.as_deref()).unwrap_or(fallback).to_owned()
 }
 
+/// Parse the canonical catalog JSON exported from the TypeScript data files.
+pub fn parse_effective_stats_catalog(
+    json: &str,
+) -> Result<EffectiveStatsCatalog, serde_json::Error> {
+    serde_json::from_str(json)
+}
+
 /// Reproduces the TypeScript computeEffectiveStats aggregation and physical
 /// derivation. The catalog is intentionally passed in rather than re-created:
 /// callers must provide the game's canonical data definitions.
@@ -473,6 +480,26 @@ mod tests {
                 effect: StatEffect { spin_point_mul: Some(1.5), ..Default::default() } }],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn parses_exported_catalog_json_shape() {
+        let json = r#"{
+            "materials": [],
+            "bearingUpgrades": {},
+            "bodyUpgrades": {},
+            "equipment": [],
+            "evolutions": [],
+            "research": [],
+            "prestigeTiers": [],
+            "prestigeUpgrades": [],
+            "calibrations": [],
+            "tunings": []
+        }"#;
+        let parsed = parse_effective_stats_catalog(json).expect("parse catalog");
+        assert!(parsed.materials.is_empty());
+        assert!(parsed.bearing_upgrades.is_empty());
+        assert!(parsed.equipment.is_empty());
     }
 
     #[test]
