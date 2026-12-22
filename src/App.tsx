@@ -29,6 +29,7 @@ import {
 import { EQUIPMENT_MAP } from './game/data/equipment';
 import { EVOLUTION_MAP } from './game/data/evolutions';
 import { MATERIALS } from './game/data/materials';
+import { purchasePrestigeUpgrade } from './game/prestigeRules';
 import { PRESTIGE_UPGRADES, RESEARCH_NODES, SPIN_TECHNIQUES } from './game/data/researchAndPrestige';
 import {
   applyBrakeStop,
@@ -667,12 +668,14 @@ export default function App() {
     const pu = PRESTIGE_UPGRADES.find((p) => p.id === id);
     const s = saveRef.current;
     if (!pu || s.prestigeTier < pu.minPrestigeTier) return;
-    const lvl = s.prestigeUpgrades[id] ?? 0;
-    if (lvl >= pu.maxLevel) return;
-    const cost = Math.round(pu.baseCost * Math.pow(pu.costGrowth, lvl));
-    if (s.currencies.prestigeTokens < cost) return;
-    s.currencies.prestigeTokens -= cost;
-    s.prestigeUpgrades[id] = lvl + 1;
+    const result = purchasePrestigeUpgrade(pu, {
+      prestigeTier: s.prestigeTier,
+      prestigeTokens: s.currencies.prestigeTokens,
+      prestigeUpgrades: s.prestigeUpgrades,
+    });
+    if (!result.purchased) return;
+    s.currencies.prestigeTokens = result.prestigeTokens;
+    s.prestigeUpgrades = result.prestigeUpgrades;
     audioRef.current?.playEvolutionChord();
     recalcStats();
     performSave(false);
