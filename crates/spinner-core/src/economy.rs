@@ -62,7 +62,7 @@ mod tests {
         assert_eq!(apply_fixed_revolution_reward(&mut data, 0.4), 0.0);
         assert_eq!(apply_fixed_revolution_reward(&mut data, 0.5), 0.0);
         assert_eq!(apply_fixed_revolution_reward(&mut data, 0.3), 1.0);
-        assert_eq!(data["stats"]["fractionalRevolutions"], json!(0.2));
+        assert!((data["stats"]["fractionalRevolutions"].as_f64().unwrap() - 0.2).abs() < 1e-12);
         assert_eq!(data["stats"]["totalRevolutions"], json!(1.0));
         assert_eq!(data["currencies"]["revolutions"], json!(1.0));
         assert_eq!(data["currencies"]["spinPoints"], json!(17.0));
