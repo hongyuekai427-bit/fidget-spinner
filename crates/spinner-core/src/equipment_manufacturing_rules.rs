@@ -12,6 +12,7 @@ pub struct EquipmentManufacturingNode {
     pub name: String,
     pub slot: String,
     pub rarity: String,
+    pub quality: f64,
     pub unlock_cost: f64,
     pub cost_currency: CurrencyKey,
     pub min_prestige: Option<u32>,
@@ -58,6 +59,19 @@ pub struct EquipmentManufacturingPurchase {
     pub unlocked_equipment: Vec<String>,
     pub equipped: BTreeMap<String, String>,
     pub eligibility: EquipmentManufacturingEligibility,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkEquipmentManufacturingResult {
+    pub purchases: usize,
+    pub highest_tier: f64,
+    pub top_name: Option<String>,
+    pub top_id: Option<String>,
+    pub top_family_id: Option<String>,
+    pub currencies: Currencies,
+    pub unlocked_equipment: Vec<String>,
+    pub equipped: BTreeMap<String, String>,
 }
 
 pub fn get_equipment_manufacturing_requirements(
@@ -167,6 +181,64 @@ pub fn manufacture_equipment(
     }
 }
 
+
+/// Purchases all eligible equipment in descending quality, then descending unlock-cost order.
+/// Shared balances are consumed after each item; existing higher-quality slot equipment is protected.
+pub fn buy_all_equipment_highest_tier_first(
+    nodes: &[EquipmentManufacturingNode],
+    save: &EquipmentManufacturingSave,
+) -> BulkEquipmentManufacturingResult {
+    let mut ordered = nodes.to_vec();
+    ordered.sort_by(|a, b| {
+        b.quality.total_cmp(&a.quality)
+            .then_with(|| b.unlock_cost.total_cmp(&a.unlock_cost))
+    });
+
+    let mut state = save.clone();
+    let mut purchases = 0usize;
+    let mut highest_tier = 0.0f64;
+    let mut top_name = None;
+    let mut top_id = None;
+    let mut top_family_id = None;
+
+    for node in ordered {
+        let purchase = manufacture_equipment(&node, &state);
+        if !purchase.purchased {
+            continue;
+        }
+        state.currencies = purchase.currencies;
+        state.unlocked_equipment = purchase.unlocked_equipment;
+
+        let current_id = state.equipped.get(&node.slot);
+        let current_quality = current_id
+            .and_then(|id| nodes.iter().find(|candidate| &candidate.id == id))
+            .map(|item| item.quality)
+            .unwrap_or(0.0);
+        if node.quality >= current_quality {
+            state.equipped.insert(node.slot.clone(), node.id.clone());
+        }
+
+        purchases += 1;
+        if node.quality >= highest_tier {
+            highest_tier = node.quality;
+            top_name = Some(node.name.clone());
+            top_id = Some(node.id.clone());
+            top_family_id = Some(node.slot.clone());
+        }
+    }
+
+    BulkEquipmentManufacturingResult {
+        purchases,
+        highest_tier,
+        top_name,
+        top_id,
+        top_family_id,
+        currencies: state.currencies,
+        unlocked_equipment: state.unlocked_equipment,
+        equipped: state.equipped,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,7 +246,7 @@ mod tests {
     fn node(rarity: &str, slot: &str) -> EquipmentManufacturingNode {
         EquipmentManufacturingNode {
             id: "eq_test".into(), name: "Test".into(), slot: slot.into(),
-            rarity: rarity.into(), unlock_cost: 100.0, cost_currency: CurrencyKey::Materials,
+            rarity: rarity.into(), quality: 50.0, unlock_cost: 100.0, cost_currency: CurrencyKey::Materials,
             min_prestige: None,
         }
     }
@@ -218,6 +290,28 @@ mod tests {
         assert!(!result.prestige_allowed);
         assert!(!result.research_allowed);
         assert!(!result.can_manufacture);
+    }
+
+
+    #[test]
+    fn bulk_purchase_uses_shared_balances_and_preserves_better_equipment() {
+        let nodes = vec![
+            EquipmentManufacturingNode { id: "low".into(), name: "Low".into(), slot: "bearing".into(), rarity: "standard".into(), quality: 40.0, unlock_cost: 30.0, cost_currency: CurrencyKey::SpinPoints, min_prestige: None },
+            EquipmentManufacturingNode { id: "high".into(), name: "High".into(), slot: "bearing".into(), rarity: "standard".into(), quality: 80.0, unlock_cost: 60.0, cost_currency: CurrencyKey::SpinPoints, min_prestige: None },
+            EquipmentManufacturingNode { id: "blocked".into(), name: "Blocked".into(), slot: "body".into(), rarity: "standard".into(), quality: 90.0, unlock_cost: 20.0, cost_currency: CurrencyKey::SpinPoints, min_prestige: None },
+        ];
+        let mut currencies = Currencies::default();
+        currencies.spin_points = 90.0;
+        let mut equipped = BTreeMap::new();
+        equipped.insert("bearing".into(), "existing_better".into());
+        let save = EquipmentManufacturingSave { currencies, equipped, ..Default::default() };
+        let result = buy_all_equipment_highest_tier_first(&nodes, &save);
+        assert_eq!(result.purchases, 2);
+        assert_eq!(result.unlocked_equipment, vec!["high", "low"]);
+        assert_eq!(result.equipped.get("bearing").map(String::as_str), Some("existing_better"));
+        assert_eq!(result.top_name.as_deref(), Some("High"));
+        assert_eq!(result.currencies.spin_points, 0.0);
+        assert!(save.unlocked_equipment.is_empty());
     }
 
     #[test]
