@@ -299,15 +299,16 @@ mod tests {
             EquipmentManufacturingNode { id: "low".into(), name: "Low".into(), slot: "bearing".into(), rarity: "standard".into(), quality: 40.0, unlock_cost: 30.0, cost_currency: CurrencyKey::SpinPoints, min_prestige: None },
             EquipmentManufacturingNode { id: "high".into(), name: "High".into(), slot: "bearing".into(), rarity: "standard".into(), quality: 80.0, unlock_cost: 60.0, cost_currency: CurrencyKey::SpinPoints, min_prestige: None },
             EquipmentManufacturingNode { id: "blocked".into(), name: "Blocked".into(), slot: "body".into(), rarity: "standard".into(), quality: 90.0, unlock_cost: 200.0, cost_currency: CurrencyKey::SpinPoints, min_prestige: None },
+            EquipmentManufacturingNode { id: "existing_better".into(), name: "Existing Better".into(), slot: "bearing".into(), rarity: "standard".into(), quality: 95.0, unlock_cost: 0.0, cost_currency: CurrencyKey::SpinPoints, min_prestige: None },
         ];
         let mut currencies = Currencies::default();
         currencies.spin_points = 90.0;
         let mut equipped = BTreeMap::new();
         equipped.insert("bearing".into(), "existing_better".into());
-        let save = EquipmentManufacturingSave { currencies, equipped, ..Default::default() };
+        let save = EquipmentManufacturingSave { currencies, unlocked_equipment: vec!["existing_better".into()], equipped, ..Default::default() };
         let result = buy_all_equipment_highest_tier_first(&nodes, &save);
         assert_eq!(result.purchases, 2);
-        assert_eq!(result.unlocked_equipment, vec!["high", "low"]);
+        assert_eq!(result.unlocked_equipment, vec!["existing_better", "high", "low"]);
         assert_eq!(result.equipped.get("bearing").map(String::as_str), Some("existing_better"));
         assert_eq!(result.top_name.as_deref(), Some("High"));
         assert_eq!(result.currencies.spin_points, 0.0);
