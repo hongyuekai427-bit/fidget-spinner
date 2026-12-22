@@ -1,4 +1,5 @@
-use spinner_core::economy::apply_fixed_revolution_reward;\nuse spinner_core::save_data::{canonicalize_save_json, compute_save_checksum, decode_save_payload, encode_save_data_json, encode_save_envelope};
+use spinner_core::economy::apply_fixed_revolution_reward;
+use spinner_core::save_data::{canonicalize_save_json, compute_save_checksum, decode_save_payload, encode_save_data_json, encode_save_envelope};
 use std::io::{self, BufRead};
 fn main() {
     for line in io::stdin().lock().lines() {
