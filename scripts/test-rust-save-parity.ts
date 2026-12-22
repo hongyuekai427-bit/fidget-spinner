@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { applyFixedRevolutionReward, createDefaultSave } from '../src/game/physics';
 import { computeChecksum, deserializeSave, serializeSave, validateSavePayload } from '../src/game/save';
+import type { SaveDataV1 } from '../src/game/types';
 
 const base = createDefaultSave();
 const cases: unknown[] = [
@@ -253,10 +254,10 @@ try {
 }
 
 // Verify Rust emits the exact same timestamped envelope bytes as serializeSave.
-const serializationInputs = [
+const serializationInputs: SaveDataV1[] = [
   base,
   { ...base, savedAt: 1234 },
-  { ...base, bearingUpgrades: { '10': 2, '2': 1, custom: 3 }, audio: { masterVolume: 0.1, custom: true } },
+  { ...base, bearingUpgrades: { '10': 2, '2': 1, custom: 3 }, audio: { masterVolume: 0.1, custom: true } } as SaveDataV1,
 ];
 const serializationOriginalNow = Date.now;
 Date.now = () => 1700000000000;
