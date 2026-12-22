@@ -14,6 +14,7 @@ pub mod save_data;
 pub mod economy;
 pub mod upgrade_rules;
 pub mod research_rules;
+pub mod prestige_rules;
 
 /// Currency identifiers mirrored from the existing TypeScript game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
