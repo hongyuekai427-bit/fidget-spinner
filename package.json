@@ -18,6 +18,7 @@
     "test:rust-challenge-rules-parity": "tsx scripts/test-rust-challenge-rules-parity.ts",
     "test:rust-equipment-rules-parity": "tsx scripts/test-rust-equipment-rules-parity.ts",
     "test:rust-equipment-manufacturing-parity": "tsx scripts/test-rust-equipment-manufacturing-parity.ts",
+    "test:rust-equipment-bulk-parity": "tsx scripts/test-rust-equipment-bulk-parity.ts",
     "test:rust-material-manufacturing-parity": "tsx scripts/test-rust-material-manufacturing-parity.ts",
     "test:rust-material-bulk-parity": "tsx scripts/test-rust-material-bulk-parity.ts"
   },
