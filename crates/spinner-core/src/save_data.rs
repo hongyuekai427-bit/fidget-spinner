@@ -5,7 +5,7 @@
 
 use crate::Currencies;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn default_version() -> u32 { 1 }
 fn default_active_tuning() -> String { "tune_balanced".into() }
@@ -215,16 +215,34 @@ pub fn decode_save_payload(json: &str) -> Result<SaveDataV1, SaveDecodeError> {
     let mut save: SaveDataV1 = serde_json::from_value(payload.clone())
         .map_err(|e| SaveDecodeError::InvalidPayload(e.to_string()))?;
     save.version = 1;
+    // Match the TypeScript validator's recovery defaults for empty unlock lists.
+    if save.unlocked_materials.is_empty() { save.unlocked_materials = default_unlocked_materials(); }
+    if save.unlocked_equipment.is_empty() { save.unlocked_equipment = default_unlocked_equipment(); }
+    if save.unlocked_tunings.is_empty() { save.unlocked_tunings = default_unlocked_tunings(); }
+    if !save.unlocked_tunings.iter().any(|id| id == "tune_balanced") {
+        save.unlocked_tunings.insert(0, "tune_balanced".into());
+    }
+    let mut seen_tunings = BTreeSet::new();
+    save.unlocked_tunings.retain(|id| seen_tunings.insert(id.clone()));
+    let defaults = default_equipped();
+    for (slot, id) in defaults { save.equipped.entry(slot).or_insert(id); }
+    for (id, level) in &save.bearing_upgrades {
+        if *level > 0.0 && !save.unlocked_tier_ids.contains(id) { save.unlocked_tier_ids.push(id.clone()); }
+    }
+    for (id, level) in &save.body_upgrades {
+        if *level > 0.0 && !save.unlocked_tier_ids.contains(id) { save.unlocked_tier_ids.push(id.clone()); }
+    }
+    let nonnegative = |value: f64| if value.is_finite() && value >= 0.0 { value } else { 0.0 };
+    save.currencies.spin_points = nonnegative(save.currencies.spin_points);
+    save.currencies.research_data = nonnegative(save.currencies.research_data);
+    save.currencies.materials = nonnegative(save.currencies.materials);
+    save.currencies.revolutions = nonnegative(save.currencies.revolutions);
+    save.currencies.prestige_tokens = nonnegative(save.currencies.prestige_tokens);
     save.bearing_condition = save.bearing_condition.clamp(12.0, 100.0);
     save.mechanical_condition = save.mechanical_condition.clamp(20.0, 100.0);
     save.stats.fractional_revolutions = save.stats.fractional_revolutions.clamp(-0.999999, 0.999999);
     save.stats.spin_history.truncate(40);
     save.evolution_history.truncate(120);
-    if !save.unlocked_tunings.contains(&"tune_balanced".to_string()) {
-        save.unlocked_tunings.insert(0, "tune_balanced".into());
-    }
-    save.unlocked_tunings.sort();
-    save.unlocked_tunings.dedup();
     Ok(save)
 }
 
