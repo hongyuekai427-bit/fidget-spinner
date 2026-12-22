@@ -13,7 +13,8 @@
     "test:rust-parity": "tsx scripts/test-rust-physics-parity.ts",
     "test:rust-save-parity": "tsx scripts/test-rust-save-parity.ts",
     "test:rust-upgrade-rules-parity": "tsx scripts/test-rust-upgrade-rules-parity.ts",
-    "test:rust-research-rules-parity": "tsx scripts/test-rust-research-rules-parity.ts"
+    "test:rust-research-rules-parity": "tsx scripts/test-rust-research-rules-parity.ts",
+    "test:rust-prestige-rules-parity": "tsx scripts/test-rust-prestige-rules-parity.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
