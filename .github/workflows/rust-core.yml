@@ -38,5 +38,8 @@ jobs:
 
       - name: Compare TypeScript and Rust save normalization
         run: bun run test:rust-save-parity
+      - name: Compare TypeScript and Rust upgrade rules
+        run: bun run test:rust-upgrade-rules-parity
+
       - name: Check Rust workspace
         run: cargo check --workspace
