@@ -323,7 +323,7 @@ mod tests {
     fn decode(json: &str) -> Result<SaveDataV1, SaveDecodeError> { decode_save_payload(json, 0.0) }
     #[test]
     fn host_timestamp_and_defaults() {
-        let s = decode(r#"{"version":1,"currencies":{}}"#, 1700000000000.0).unwrap();
+        let s = decode_save_payload(r#"{"version":1,"currencies":{}}"#, 1700000000000.0).unwrap();
         assert_eq!(s["savedAt"], 1700000000000.0);
         assert_eq!(s["mechanicalCondition"], 88.0);
         assert_eq!(s["audio"]["masterVolume"], 0.72);
