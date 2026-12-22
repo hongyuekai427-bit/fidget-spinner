@@ -207,12 +207,25 @@ pub fn decode_save_payload(json: &str) -> Result<SaveDataV1, SaveDecodeError> {
         value.get("payload").ok_or(SaveDecodeError::MissingCurrencies)?
     } else { &value };
 
-    let version = payload.get("version").and_then(|v| v.as_u64()).unwrap_or(1);
-    if version != 1 { return Err(SaveDecodeError::UnsupportedVersion(version)); }
+    let version = payload.get("version").and_then(|v| v.as_u64());
+    if version != Some(1) {
+        return Err(SaveDecodeError::UnsupportedVersion(version.unwrap_or(0)));
+    }
     if !payload.get("currencies").map(|v| v.is_object()).unwrap_or(false) {
         return Err(SaveDecodeError::MissingCurrencies);
     }
-    let mut save: SaveDataV1 = serde_json::from_value(payload.clone())
+    let mut normalized_payload = payload.clone();
+    let stats_value = normalized_payload.get("stats").filter(|v| v.is_object()).cloned().unwrap_or_else(|| serde_json::json!({}));
+    let total_revolutions = stats_value.get("totalRevolutions").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    if let Some(currencies) = normalized_payload.get_mut("currencies").and_then(|v| v.as_object_mut()) {
+        for key in ["spinPoints", "researchData", "materials", "revolutions", "prestigeTokens"] {
+            let fallback = if key == "revolutions" { total_revolutions.floor().max(0.0) } else { 0.0 };
+            let safe = currencies.get(key).and_then(|v| v.as_f64())
+                .filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(fallback);
+            currencies.insert(key.to_owned(), serde_json::json!(safe));
+        }
+    }
+    let mut save: SaveDataV1 = serde_json::from_value(normalized_payload)
         .map_err(|e| SaveDecodeError::InvalidPayload(e.to_string()))?;
     save.version = 1;
     // Match the TypeScript validator's recovery defaults for empty unlock lists.
@@ -240,6 +253,18 @@ pub fn decode_save_payload(json: &str) -> Result<SaveDataV1, SaveDecodeError> {
     save.currencies.prestige_tokens = nonnegative(save.currencies.prestige_tokens);
     save.bearing_condition = save.bearing_condition.clamp(12.0, 100.0);
     save.mechanical_condition = save.mechanical_condition.clamp(20.0, 100.0);
+    save.prestige_count = nonnegative(save.prestige_count);
+    save.prestige_tier = nonnegative(save.prestige_tier);
+    save.stats.total_spins = nonnegative(save.stats.total_spins);
+    save.stats.total_revolutions = nonnegative(save.stats.total_revolutions);
+    save.stats.total_spin_time_sec = nonnegative(save.stats.total_spin_time_sec);
+    save.stats.longest_spin_sec = nonnegative(save.stats.longest_spin_sec);
+    save.stats.peak_rpm_ever = nonnegative(save.stats.peak_rpm_ever);
+    save.stats.lifetime_spin_points = nonnegative(save.stats.lifetime_spin_points);
+    save.stats.lifetime_research_data = nonnegative(save.stats.lifetime_research_data);
+    save.stats.lifetime_materials = nonnegative(save.stats.lifetime_materials);
+    save.stats.best_stability_at_high_rpm = nonnegative(save.stats.best_stability_at_high_rpm);
+    save.stats.total_maintenance_count = nonnegative(save.stats.total_maintenance_count);
     save.stats.fractional_revolutions = save.stats.fractional_revolutions.clamp(-0.999999, 0.999999);
     save.stats.spin_history.truncate(40);
     save.evolution_history.truncate(120);
