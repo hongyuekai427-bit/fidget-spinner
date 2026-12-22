@@ -56,5 +56,8 @@ jobs:
       - name: Compare TypeScript and Rust equipment upgrade rules
         run: bun run test:rust-equipment-rules-parity
 
+      - name: Compare TypeScript and Rust equipment manufacturing rules
+        run: bun run test:rust-equipment-manufacturing-parity
+
       - name: Check Rust workspace
         run: cargo check --workspace
