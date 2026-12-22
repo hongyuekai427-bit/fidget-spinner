@@ -31,6 +31,7 @@ import { EVOLUTION_MAP } from './game/data/evolutions';
 import { MATERIALS } from './game/data/materials';
 import { purchasePrestigeUpgrade } from './game/prestigeRules';
 import { purchaseEquipmentUpgrade } from './game/equipmentRules';
+import { manufactureEquipment } from './game/equipmentManufacturingRules';
 import { PRESTIGE_UPGRADES, RESEARCH_NODES, SPIN_TECHNIQUES } from './game/data/researchAndPrestige';
 import {
   applyBrakeStop,
@@ -505,16 +506,12 @@ export default function App() {
   const handleUnlockEquipment = useCallback((id: string) => {
     const item = EQUIPMENT_MAP[id];
     const s = saveRef.current;
-    if (!item || s.unlockedEquipment.includes(id)) return;
-    if (item.minPrestige && s.prestigeTier < item.minPrestige) return;
-    const reqs = getEquipmentManufacturingReqs(item);
-    if (reqs.researchId && !s.research.includes(reqs.researchId)) return;
-    if (s.currencies[item.costCurrency] < item.unlockCost) return;
-    if (s.currencies.revolutions < reqs.revCost) return;
-    s.currencies[item.costCurrency] -= item.unlockCost;
-    s.currencies.revolutions -= reqs.revCost;
-    s.unlockedEquipment.push(id);
-    s.equipped[item.slot] = id;
+    if (!item) return;
+    const result = manufactureEquipment(item, s);
+    if (!result.purchased) return;
+    s.currencies = result.currencies;
+    s.unlockedEquipment = result.unlockedEquipment;
+    s.equipped = result.equipped;
     audioRef.current?.playUpgradeChime(4);
     showToast(`Manufactured & equipped: ${item.name}`);
     recalcStats();
