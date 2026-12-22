@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(result.equipped.get("bearing").map(String::as_str), Some("existing_better"));
         assert_eq!(result.top_name.as_deref(), Some("High"));
         assert_eq!(result.currencies.spin_points, 0.0);
-        assert!(save.unlocked_equipment.is_empty());
+        assert_eq!(save.unlocked_equipment, vec!["existing_better"]);
     }
 
     #[test]
