@@ -22,7 +22,6 @@ import {
   CALIBRATION_MAP,
   EXPERIMENTAL_TUNING_MAP,
   getCalibrationCostRev,
-  getMaterialManufacturingReqs,
   getTierUnlockRevCost,
 } from './game/data/engineering';
 import { EQUIPMENT_MAP } from './game/data/equipment';
@@ -31,6 +30,7 @@ import { MATERIALS } from './game/data/materials';
 import { purchasePrestigeUpgrade } from './game/prestigeRules';
 import { purchaseEquipmentUpgrade } from './game/equipmentRules';
 import { manufactureEquipment } from './game/equipmentManufacturingRules';
+import { manufactureMaterial } from './game/materialManufacturingRules';
 import { PRESTIGE_UPGRADES, RESEARCH_NODES, SPIN_TECHNIQUES } from './game/data/researchAndPrestige';
 import {
   applyBrakeStop,
@@ -480,15 +480,12 @@ export default function App() {
   const handleUnlockMaterial = useCallback((matId: string) => {
     const mat = MATERIALS.find((m) => m.id === matId);
     const s = saveRef.current;
-    if (!mat || s.unlockedMaterials.includes(matId)) return;
-    const reqs = getMaterialManufacturingReqs(mat);
-    if (reqs.researchId && !s.research.includes(reqs.researchId)) return;
-    if (s.currencies[mat.costCurrency] < mat.unlockCost) return;
-    if (s.currencies.revolutions < reqs.revCost) return;
-    s.currencies[mat.costCurrency] -= mat.unlockCost;
-    s.currencies.revolutions -= reqs.revCost;
-    s.unlockedMaterials.push(matId);
-    s.selectedMaterialId = matId;
+    if (!mat) return;
+    const result = manufactureMaterial(mat, s);
+    if (!result.purchased) return;
+    s.currencies = result.currencies;
+    s.unlockedMaterials = result.unlockedMaterials;
+    s.selectedMaterialId = result.selectedMaterialId;
     audioRef.current?.playUpgradeChime(mat.tier);
     showToast(`Material unlocked: ${mat.name}`);
     recalcStats();
