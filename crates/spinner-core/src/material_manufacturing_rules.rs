@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct MaterialManufacturingNode {
     pub id: String,
+    pub name: String,
     pub tier: u32,
     pub unlock_cost: f64,
     pub cost_currency: CurrencyKey,
@@ -51,6 +52,18 @@ pub struct MaterialManufacturingPurchase {
     pub unlocked_materials: Vec<String>,
     pub selected_material_id: String,
     pub eligibility: MaterialManufacturingEligibility,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkMaterialManufacturingResult {
+    pub purchases: usize,
+    pub highest_tier: u32,
+    pub top_name: Option<String>,
+    pub top_id: Option<String>,
+    pub currencies: Currencies,
+    pub unlocked_materials: Vec<String>,
+    pub selected_material_id: String,
 }
 
 pub fn get_material_manufacturing_requirements(tier: u32) -> MaterialManufacturingRequirements {
@@ -137,13 +150,56 @@ pub fn manufacture_material(
     }
 }
 
+
+/// Buys every eligible material in descending tier, then descending unlock-cost order.
+/// Each successful purchase consumes the shared balances before the next candidate is checked.
+pub fn buy_all_materials_highest_tier_first(
+    nodes: &[MaterialManufacturingNode],
+    save: &MaterialManufacturingSave,
+) -> BulkMaterialManufacturingResult {
+    let mut ordered = nodes.to_vec();
+    ordered.sort_by(|a, b| b.tier.cmp(&a.tier).then_with(|| b.unlock_cost.total_cmp(&a.unlock_cost)));
+
+    let mut state = save.clone();
+    let mut purchases = 0usize;
+    let mut highest_tier = 0u32;
+    let mut top_name = None;
+    let mut top_id = None;
+
+    for node in ordered {
+        let purchase = manufacture_material(&node, &state);
+        if !purchase.purchased {
+            continue;
+        }
+        state.currencies = purchase.currencies;
+        state.unlocked_materials = purchase.unlocked_materials;
+        purchases += 1;
+        if node.tier > highest_tier {
+            highest_tier = node.tier;
+            top_name = Some(node.name.clone());
+            top_id = Some(node.id.clone());
+            state.selected_material_id = node.id;
+        }
+    }
+
+    BulkMaterialManufacturingResult {
+        purchases,
+        highest_tier,
+        top_name,
+        top_id,
+        currencies: state.currencies,
+        unlocked_materials: state.unlocked_materials,
+        selected_material_id: state.selected_material_id,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn node(tier: u32) -> MaterialManufacturingNode {
         MaterialManufacturingNode {
-            id: format!("mat_t{tier}"), tier, unlock_cost: 100.0,
+            id: format!("mat_t{tier}"), name: format!("Material Tier {tier}"), tier, unlock_cost: 100.0,
             cost_currency: CurrencyKey::SpinPoints,
         }
     }
@@ -204,6 +260,28 @@ mod tests {
         assert!(!result.affordable_currency);
         assert!(!result.affordable_revolutions);
         assert!(!manufacture_material(&n, &save).purchased);
+    }
+
+
+    #[test]
+    fn bulk_purchase_spends_shared_balances_and_selects_highest_tier() {
+        let nodes = vec![
+            MaterialManufacturingNode { id: "low".into(), name: "Low".into(), tier: 4, unlock_cost: 40.0, cost_currency: CurrencyKey::SpinPoints },
+            MaterialManufacturingNode { id: "high".into(), name: "High".into(), tier: 5, unlock_cost: 70.0, cost_currency: CurrencyKey::SpinPoints },
+            MaterialManufacturingNode { id: "blocked".into(), name: "Blocked".into(), tier: 6, unlock_cost: 20.0, cost_currency: CurrencyKey::SpinPoints },
+        ];
+        let mut currencies = Currencies::default();
+        currencies.spin_points = 100.0;
+        currencies.revolutions = 130.0;
+        let save = MaterialManufacturingSave { currencies, ..Default::default() };
+        let result = buy_all_materials_highest_tier_first(&nodes, &save);
+        assert_eq!(result.purchases, 2);
+        assert_eq!(result.unlocked_materials, vec!["high", "low"]);
+        assert_eq!(result.selected_material_id, "high");
+        assert_eq!(result.top_name.as_deref(), Some("High"));
+        assert_eq!(result.currencies.spin_points, 0.0);
+        assert_eq!(result.currencies.revolutions, 0.0);
+        assert_eq!(save.unlocked_materials.len(), 0);
     }
 
     #[test]
