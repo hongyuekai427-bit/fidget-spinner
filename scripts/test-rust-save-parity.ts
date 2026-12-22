@@ -69,6 +69,7 @@ const cases: unknown[] = [
 
 const rawJsonCases = [
   '{"version":1,"savedAt":1e400,"currencies":{}}',
+  '{"version":1,"savedAt":5,"currencies":{},"activeTechnique":"\\ud800"}',
 ];
 const allCases = [...cases, ...rawJsonCases.map((raw) => JSON.parse(raw))];
 const requests = [...cases.map((payload) => JSON.stringify(payload)), ...rawJsonCases];
