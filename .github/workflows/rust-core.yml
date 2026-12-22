@@ -62,5 +62,8 @@ jobs:
       - name: Compare TypeScript and Rust material manufacturing rules
         run: bun run test:rust-material-manufacturing-parity
 
+      - name: Compare TypeScript and Rust bulk material purchasing
+        run: bun run test:rust-material-bulk-parity
+
       - name: Check Rust workspace
         run: cargo check --workspace
