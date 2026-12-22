@@ -67,7 +67,11 @@ const cases: unknown[] = [
   { version: 1, savedAt: '5', currencies: {} },
 ];
 
-const requests = cases.map((payload) => JSON.stringify(payload));
+const rawJsonCases = [
+  '{"version":1,"savedAt":1e400,"currencies":{}}',
+];
+const allCases = [...cases, ...rawJsonCases.map((raw) => JSON.parse(raw))];
+const requests = [...cases.map((payload) => JSON.stringify(payload)), ...rawJsonCases];
 const rust = spawnSync(
   'cargo',
   ['run', '--quiet', '-p', 'spinner-core', '--example', 'save_parity_runner'],
@@ -76,7 +80,7 @@ const rust = spawnSync(
 if (rust.error) throw rust.error;
 if (rust.status !== 0) throw new Error('Rust save parity runner failed: ' + rust.stderr);
 const lines = rust.stdout.trim().split(/\r?\n/);
-assert.equal(lines.length, cases.length, `Expected ${cases.length} Rust responses, received ${lines.length}. ${rust.stderr}`);
+assert.equal(lines.length, allCases.length, `Expected ${cases.length} Rust responses, received ${lines.length}. ${rust.stderr}`);
 
 function normalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalize);
@@ -93,8 +97,8 @@ function normalize(value: unknown): unknown {
 const originalNow = Date.now;
 Date.now = () => 1700000000000;
 try {
-  for (let index = 0; index < cases.length; index += 1) {
-    const expected = validateSavePayload(cases[index]);
+  for (let index = 0; index < allCases.length; index += 1) {
+    const expected = validateSavePayload(allCases[index]);
     const actual = JSON.parse(lines[index]) as { ok: boolean; data?: unknown; error?: string };
     assert.equal(actual.ok, expected !== null,
       `case[${index}] acceptance mismatch: TS=${expected !== null}, Rust=${actual.ok}; ${actual.error ?? ''}`);
@@ -105,4 +109,4 @@ try {
 } finally {
   Date.now = originalNow;
 }
-console.log(`Rust/TypeScript save normalization parity passed: ${cases.length} cases.`);
+console.log(`Rust/TypeScript save normalization parity passed: ${allCases.length} cases.`);
