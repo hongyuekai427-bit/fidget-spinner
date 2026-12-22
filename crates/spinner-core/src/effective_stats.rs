@@ -38,9 +38,28 @@ pub struct StatEffect {
 #[serde(rename_all = "camelCase")]
 pub struct MaterialStats {
     pub id: String,
+    pub name: String,
+    pub tier: u32,
+    pub density: f64,
+    pub stiffness: f64,
+    pub roughness: f64,
+    pub metalness: f64,
+    pub color_hex: u32,
     pub accent_hex: u32,
     #[serde(default)]
     pub emissive_hex: Option<u32>,
+    #[serde(default)]
+    pub emissive_intensity: Option<f64>,
+    #[serde(default)]
+    pub clearcoat: Option<f64>,
+    #[serde(default)]
+    pub anisotropy: Option<f64>,
+    pub acoustic_pitch: f64,
+    pub acoustic_damping: f64,
+    pub unlock_cost: f64,
+    pub cost_currency: String,
+    pub description: String,
+    pub tradeoff: String,
     #[serde(default)]
     pub stats: StatEffect,
 }
@@ -431,7 +450,12 @@ mod tests {
 
     fn catalog() -> EffectiveStatsCatalog {
         EffectiveStatsCatalog {
-            materials: vec![MaterialStats { id: "plastic_abs".into(), accent_hex: 0x123456, emissive_hex: None,
+            materials: vec![MaterialStats { id: "plastic_abs".into(), name: "ABS".into(), tier: 1,
+                density: 1.04, stiffness: 0.25, roughness: 0.56, metalness: 0.06,
+                color_hex: 0x3b414b, accent_hex: 0x123456, emissive_hex: None,
+                emissive_intensity: None, clearcoat: None, anisotropy: None,
+                acoustic_pitch: 0.62, acoustic_damping: 0.78, unlock_cost: 0.0,
+                cost_currency: "spinPoints".into(), description: "test".into(), tradeoff: "test".into(),
                 stats: StatEffect { friction_mul: Some(0.9), ..Default::default() } }],
             bearing_upgrades: BTreeMap::from([("br_ball_mat_3".into(), StatEffect {
                 friction_mul: Some(0.8), mass_add: Some(2.0), ..Default::default()
