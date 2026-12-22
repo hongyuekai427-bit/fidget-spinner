@@ -59,6 +59,9 @@ jobs:
       - name: Compare TypeScript and Rust equipment manufacturing rules
         run: bun run test:rust-equipment-manufacturing-parity
 
+      - name: Compare TypeScript and Rust bulk equipment purchasing
+        run: bun run test:rust-equipment-bulk-parity
+
       - name: Compare TypeScript and Rust material manufacturing rules
         run: bun run test:rust-material-manufacturing-parity
 
