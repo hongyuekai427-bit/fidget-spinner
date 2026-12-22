@@ -7,52 +7,64 @@ const base = createDefaultSave();
 const cases: unknown[] = [
   { ...base, savedAt: 1234 },
   {
-    version: 1,
-    savedAt: 5678,
+    version: 1, savedAt: 5678,
     currencies: { spinPoints: 12, researchData: 3, materials: 4, prestigeTokens: 2 },
-    bearingUpgrades: { bearing_tier_2: 1 },
-    bodyUpgrades: { body_tier_3: 2 },
-    unlockedTierIds: ['existing_tier'],
-    unlockedTunings: ['tune_precision', 'tune_precision'],
-    activeTuningId: '',
-    unlockedMaterials: [],
-    unlockedEquipment: [],
+    bearingUpgrades: { bearing_tier_2: 1 }, bodyUpgrades: { body_tier_3: 2 },
+    unlockedTierIds: ['existing_tier'], unlockedTunings: ['tune_precision', 'tune_precision'],
+    activeTuningId: '', unlockedMaterials: [], unlockedEquipment: [],
     equipped: { bearing: 'eq_br_precision' },
     stats: { totalRevolutions: 9.8, totalSpins: -4, fractionalRevolutions: 2.5 },
-    bearingCondition: 120,
-    mechanicalCondition: -5,
-    prestigeCount: -1,
-    prestigeTier: 3,
-    audio: { muted: true },
-    graphics: { preset: 'LOW' },
-    activeTechnique: 'reverse',
+    bearingCondition: 120, mechanicalCondition: -5, prestigeCount: -1, prestigeTier: 3,
+    audio: { muted: true }, graphics: { preset: 'LOW' }, activeTechnique: 'reverse',
   },
   {
-    version: 1,
-    savedAt: 99,
+    version: 1, savedAt: 99,
     currencies: { spinPoints: -5, researchData: 2, materials: 1, revolutions: -3, prestigeTokens: 0 },
-    stats: {
-      totalSpins: 8,
-      totalRevolutions: 12,
-      fractionalRevolutions: -3.2,
-      totalSpinTimeSec: -10,
-      longestSpinSec: 4,
-      peakRpmEver: -1,
-      lifetimeSpinPoints: 50,
-      lifetimeResearchData: 2,
-      lifetimeMaterials: 1,
-      bestStabilityAtHighRpm: -2,
-      totalMaintenanceCount: 6,
-      spinHistory: [],
-    },
+    stats: { totalSpins: 8, totalRevolutions: 12, fractionalRevolutions: -3.2,
+      totalSpinTimeSec: -10, longestSpinSec: 4, peakRpmEver: -1, lifetimeSpinPoints: 50,
+      lifetimeResearchData: 2, lifetimeMaterials: 1, bestStabilityAtHighRpm: -2,
+      totalMaintenanceCount: 6, spinHistory: [] },
     unlockedTunings: ['tune_balanced', 'tune_balanced', 'tune_reverse'],
-    unlockedMaterials: ['plastic_abs'],
-    unlockedEquipment: ['eq_br_rusted'],
+    unlockedMaterials: ['plastic_abs'], unlockedEquipment: ['eq_br_rusted'],
   },
-  { version: 1, savedAt: 7, currencies: {} },
+  // Mixed-type lists are filtered instead of rejecting the whole save.
+  { version: 1, savedAt: 5, currencies: {}, research: ['a', 1, null],
+    unlockedTierIds: ['a', 'a', 7], unlockedTunings: ['tune_x', 4, 'tune_x'],
+    unlockedMaterials: [1], unlockedEquipment: ['eq_br_rusted', null],
+    completedChallenges: ['c', false], claimedMilestones: ['m', {}] },
+  { version: 1, savedAt: 5, currencies: {}, research: null,
+    unlockedTierIds: null, unlockedTunings: null, unlockedMaterials: null,
+    unlockedEquipment: null, completedChallenges: null, claimedMilestones: null },
+  // Maps are accepted only as plain objects; their values are preserved verbatim.
+  { version: 1, savedAt: 5, currencies: {}, bearingUpgrades: null, bodyUpgrades: [],
+    calibrationLevels: 'bad', equipmentLevels: { a: '2' }, evolutions: { b: null },
+    prestigeUpgrades: { c: { level: 2 } } },
+  { version: 1, savedAt: 5, currencies: {}, equipped: null },
+  { version: 1, savedAt: 5, currencies: {}, equipped: { bearing: 5, customSlot: null } },
+  { version: 1, savedAt: 5, currencies: {}, evolutionHistory: [{ id: 'a' }, null, 3] },
+  { version: 1, savedAt: 5, currencies: {}, stats: null },
+  { version: 1, savedAt: 5, currencies: {}, stats: { totalSpins: '3', spinHistory: [{ timestamp: 1 }] } },
+  { version: 1, savedAt: 5, currencies: {}, stats: { spinHistory: Array.from({ length: 41 }, (_, i) => ({ timestamp: i })) } },
+  { version: 1, savedAt: 5, currencies: {}, prestigeCount: null, prestigeTier: '3',
+    bearingCondition: '90', mechanicalCondition: null, activeTechnique: null,
+    activeTuningId: null, selectedMaterialId: null },
+  { version: 1, savedAt: 5, currencies: {}, audio: null, graphics: null },
+  { version: 1, savedAt: 5, currencies: {}, audio: { customAudioFlag: true, masterVolume: 'loud' },
+    graphics: { bloomEnabled: 'no', customGraphicsFlag: 'x' } },
+  { version: 1, savedAt: 5, currencies: {}, evolutionHistory: [{ id: 'a', custom: 3 }],
+    stats: { spinHistory: [{ timestamp: 1, custom: 4 }] } },
+  { version: 1, savedAt: 5, currencies: [], stats: { totalRevolutions: 9.8 } },
+  { version: 1, savedAt: 5, currencies: {}, unlockedTierIds: ['a', 'a'],
+    bearingUpgrades: { z: 1, a: 1 } },
+  { magic: 'INFINITE_SPIN_SAVE', version: 1, savedAt: 5, currencies: {} },
+  { version: 1, currencies: {} },
   { version: 2, savedAt: 7, currencies: {} },
   { savedAt: 7, currencies: {} },
   { version: '1', savedAt: 7, currencies: {} },
+  // Missing/invalid savedAt must use the exact host-provided clock in both runtimes.
+  { version: 1, currencies: {} },
+  { version: 1, savedAt: -1, currencies: {} },
+  { version: 1, savedAt: '5', currencies: {} },
 ];
 
 const requests = cases.map((payload) => JSON.stringify(payload));
@@ -64,7 +76,7 @@ const rust = spawnSync(
 if (rust.error) throw rust.error;
 if (rust.status !== 0) throw new Error('Rust save parity runner failed: ' + rust.stderr);
 const lines = rust.stdout.trim().split(/\r?\n/);
-assert.equal(lines.length, cases.length, `Expected ${cases.length} Rust responses, received ${lines.length}. ${rust.stderr}`);
+assert.equal(lines.length, cases.length, \`Expected \${cases.length} Rust responses, received \${lines.length}. \${rust.stderr}\`);
 
 function normalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalize);
@@ -78,13 +90,19 @@ function normalize(value: unknown): unknown {
   return value;
 }
 
-for (let index = 0; index < cases.length; index += 1) {
-  const expected = validateSavePayload(cases[index]);
-  const actual = JSON.parse(lines[index]) as { ok: boolean; data?: unknown; error?: string };
-  assert.equal(actual.ok, expected !== null, `case[${index}] acceptance mismatch: TS=${expected !== null}, Rust=${actual.ok}; ${actual.error ?? ''}`);
-  if (expected !== null) {
-    assert.deepEqual(normalize(actual.data), normalize(expected), `case[${index}] normalized save mismatch`);
+const originalNow = Date.now;
+Date.now = () => 1700000000000;
+try {
+  for (let index = 0; index < cases.length; index += 1) {
+    const expected = validateSavePayload(cases[index]);
+    const actual = JSON.parse(lines[index]) as { ok: boolean; data?: unknown; error?: string };
+    assert.equal(actual.ok, expected !== null,
+      \`case[\${index}] acceptance mismatch: TS=\${expected !== null}, Rust=\${actual.ok}; \${actual.error ?? ''}\`);
+    if (expected !== null) {
+      assert.deepEqual(normalize(actual.data), normalize(expected), \`case[\${index}] normalized save mismatch\`);
+    }
   }
+} finally {
+  Date.now = originalNow;
 }
-
-console.log(`Rust/TypeScript save normalization parity passed: ${cases.length} cases.`);
+console.log(\`Rust/TypeScript save normalization parity passed: \${cases.length} cases.\`);
