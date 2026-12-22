@@ -1,4 +1,42 @@
-  # 2. Zero-Setup Android APK (Built 100% in the Cloud)
+name: Build Web, APK, EXE & Release
+
+on:
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  # 1. Existing GitHub Pages Deployment
+  build-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
+  deploy-pages:
+    needs: build-web
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wait for artifact indexing
+        run: sleep 5
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  # 2. Zero-Setup Android APK
   build-apk:
     runs-on: ubuntu-latest
     steps:
@@ -26,3 +64,66 @@
         with:
           name: android-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  # 3. Zero-Setup Windows EXE
+  build-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Build Web App
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Auto-Generate Electron Wrapper & EXE
+        shell: pwsh
+        run: |
+          bun add -d electron electron-builder
+          @'
+          const { app, BrowserWindow } = require('electron');
+          const path = require('path');
+          app.whenReady().then(() => {
+            const win = new BrowserWindow({ width: 800, height: 600 });
+            win.loadFile(path.join(__dirname, 'dist', 'index.html'));
+          });
+          app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+          '@ | Set-Content -Path electron.js
+          bun -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            pkg.main = "electron.js";
+            pkg.description = pkg.description || "Fidget Spinner App";
+            pkg.author = pkg.author || "Developer";
+            pkg.build = {
+              appId: "com.example.fidgetspinner",
+              productName: "Fidget Spinner",
+              directories: { output: "release" },
+              files: ["dist/**/*", "electron.js"],
+              win: { target: "nsis" }
+            };
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
+          '
+          bunx electron-builder --win --x64 --publish never
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: release/*.exe
+
+  # 4. Publish Both Installers to GitHub Releases
+  publish-release:
+    needs: [build-apk, build-exe]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Built Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ./artifacts
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Release v1.0.${{ github.run_number }}
+          files: |
+            ./artifacts/android-apk/*.apk
+            ./artifacts/windows-exe/*.exe
