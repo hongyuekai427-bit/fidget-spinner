@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { createDefaultSave } from '../src/game/physics';
+import { applyFixedRevolutionReward, createDefaultSave } from '../src/game/physics';
 import { computeChecksum, deserializeSave, serializeSave, validateSavePayload } from '../src/game/save';
 
 const base = createDefaultSave();
@@ -280,4 +280,39 @@ for (let index = 0; index < serializationInputs.length; index += 1) {
   assert.equal(actual.ok, true, `envelope serialization case[${index}] failed`);
   assert.equal(actual.serialized, expectedSerialized[index], `serialized envelope mismatch in case[${index}]`);
 }
-console.log(`Rust/TypeScript checksum and envelope parity passed: ${canonicalInputs.length} canonicalization cases, ${envelopeInputs.length} decode cases, ${serializationInputs.length} serialization cases.`);
+
+const revolutionSequences = [
+  [0.4, 0.5, 0.3, 10.9],
+  Array.from({ length: 20 }, () => [0.25, -0.25]).flat(),
+  [-1.35, -0.65],
+  [0.6, -1.4, 0.8, 0.2],
+  [0.9999999995, 0.0000000005],
+  [2.75, -0.5, -1.25, 0.125],
+];
+const revolutionRequests: Array<{ save: unknown; signedRevolutionsDelta: number }> = [];
+const revolutionExpected: Array<{ earned: number; save: unknown }> = [];
+for (const sequence of revolutionSequences) {
+  const working = structuredClone(base);
+  for (const delta of sequence) {
+    const before = structuredClone(working);
+    const earned = applyFixedRevolutionReward(working, delta);
+    revolutionRequests.push({ save: before, signedRevolutionsDelta: delta });
+    revolutionExpected.push({ earned, save: structuredClone(working) });
+  }
+}
+const revolutionRun = spawnSync(
+  'cargo',
+  ['run', '--quiet', '-p', 'spinner-core', '--example', 'save_parity_runner'],
+  { input: revolutionRequests.map((request) => '__SPINNER_REV_REWARD__' + JSON.stringify(request)).join('\\n') + '\\n', encoding: 'utf8' },
+);
+if (revolutionRun.error) throw revolutionRun.error;
+if (revolutionRun.status !== 0) throw new Error('Rust REV reward parity runner failed: ' + revolutionRun.stderr);
+const revolutionLines = revolutionRun.stdout.trim().split(/\\r?\\n/);
+assert.equal(revolutionLines.length, revolutionRequests.length);
+for (let index = 0; index < revolutionRequests.length; index += 1) {
+  const actual = JSON.parse(revolutionLines[index]) as { earned: number; save: unknown };
+  assert.equal(actual.earned, revolutionExpected[index].earned, `REV reward mismatch in case[${index}]`);
+  assert.deepEqual(normalize(actual.save), normalize(revolutionExpected[index].save), `REV save mutation mismatch in case[${index}]`);
+}
+console.log(`Rust/TypeScript fixed REV reward parity passed: ${revolutionRequests.length} sequential mutation cases.`);
+\nconsole.log(`Rust/TypeScript checksum and envelope parity passed: ${canonicalInputs.length} canonicalization cases, ${envelopeInputs.length} decode cases, ${serializationInputs.length} serialization cases.`);
