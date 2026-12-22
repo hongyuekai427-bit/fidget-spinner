@@ -315,4 +315,5 @@ for (let index = 0; index < revolutionRequests.length; index += 1) {
   assert.deepEqual(normalize(actual.save), normalize(revolutionExpected[index].save), `REV save mutation mismatch in case[${index}]`);
 }
 console.log(`Rust/TypeScript fixed REV reward parity passed: ${revolutionRequests.length} sequential mutation cases.`);
-\nconsole.log(`Rust/TypeScript checksum and envelope parity passed: ${canonicalInputs.length} canonicalization cases, ${envelopeInputs.length} decode cases, ${serializationInputs.length} serialization cases.`);
+
+console.log(`Rust/TypeScript checksum and envelope parity passed: ${canonicalInputs.length} canonicalization cases, ${envelopeInputs.length} decode cases, ${serializationInputs.length} serialization cases.`);
