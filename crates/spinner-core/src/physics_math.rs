@@ -125,9 +125,9 @@ mod tests {
     #[test]
     fn quality_thresholds_and_low_rpm_gate_match_typescript() {
         assert_eq!(spin_quality_grade(100.0, 29.99), SpinQuality::D);
-        assert_eq!(spin_quality_grade(100.0, 180.0), SpinQuality::SPlusPlus);
-        assert_eq!(spin_quality_grade(0.0, 180.0), SpinQuality::C);
-        assert_eq!(spin_quality_grade(50.0, 180.0), SpinQuality::B);
+        assert_eq!(spin_quality_grade(99.9, 100_000.0), SpinQuality::SPlusPlus);
+        assert_eq!(spin_quality_grade(60.0, 180.0), SpinQuality::C);
+        assert_eq!(spin_quality_grade(75.0, 180.0), SpinQuality::B);
     }
 
     #[test]
