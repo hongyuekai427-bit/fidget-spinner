@@ -303,11 +303,11 @@ for (const sequence of revolutionSequences) {
 const revolutionRun = spawnSync(
   'cargo',
   ['run', '--quiet', '-p', 'spinner-core', '--example', 'save_parity_runner'],
-  { input: revolutionRequests.map((request) => '__SPINNER_REV_REWARD__' + JSON.stringify(request)).join('\\n') + '\\n', encoding: 'utf8' },
+  { input: revolutionRequests.map((request) => '__SPINNER_REV_REWARD__' + JSON.stringify(request)).join('\n') + '\n', encoding: 'utf8' },
 );
 if (revolutionRun.error) throw revolutionRun.error;
 if (revolutionRun.status !== 0) throw new Error('Rust REV reward parity runner failed: ' + revolutionRun.stderr);
-const revolutionLines = revolutionRun.stdout.trim().split(/\\r?\\n/);
+const revolutionLines = revolutionRun.stdout.trim().split(/\r?\n/);
 assert.equal(revolutionLines.length, revolutionRequests.length);
 for (let index = 0; index < revolutionRequests.length; index += 1) {
   const actual = JSON.parse(revolutionLines[index]) as { earned: number; save: unknown };
