@@ -6,10 +6,10 @@ fn main() {
             Err(error) => { println!("{{\"ok\":false,\"error\":{}}}", serde_json::to_string(&error.to_string()).unwrap()); continue; } };
         if let Some(json) = line.strip_prefix("__SPINNER_CANONICAL_JSON__") {
             match canonicalize_save_json(json) {
-                Ok(canonical) => println!("{{\\"ok\\":true,\\"canonical\\":{},\\"checksum\\":{}}}",
+                Ok(canonical) => println!("{{\"ok\":true,\"canonical\":{},\"checksum\":{}}}",
                     serde_json::to_string(&canonical).unwrap(),
                     serde_json::to_string(&compute_save_checksum(&canonical)).unwrap()),
-                Err(error) => println!("{{\\"ok\\":false,\\"error\\":{}}}", serde_json::to_string(&error.to_string()).unwrap()),
+                Err(error) => println!("{{\"ok\":false,\"error\":{}}}", serde_json::to_string(&error.to_string()).unwrap()),
             }
             continue;
         }
