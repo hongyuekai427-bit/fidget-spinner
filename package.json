@@ -11,7 +11,8 @@
     "lint": "tsc --noEmit",
     "export:rust-catalog": "tsx scripts/export-rust-catalog.ts",
     "test:rust-parity": "tsx scripts/test-rust-physics-parity.ts",
-    "test:rust-save-parity": "tsx scripts/test-rust-save-parity.ts"
+    "test:rust-save-parity": "tsx scripts/test-rust-save-parity.ts",
+    "test:rust-upgrade-rules-parity": "tsx scripts/test-rust-upgrade-rules-parity.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
