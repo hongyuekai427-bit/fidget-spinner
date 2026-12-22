@@ -1,4 +1,4 @@
-use spinner_core::save_data::{canonicalize_save_json, compute_save_checksum, decode_save_payload, encode_save_data_json, encode_save_envelope};
+use spinner_core::economy::apply_fixed_revolution_reward;\nuse spinner_core::save_data::{canonicalize_save_json, compute_save_checksum, decode_save_payload, encode_save_data_json, encode_save_envelope};
 use std::io::{self, BufRead};
 fn main() {
     for line in io::stdin().lock().lines() {
@@ -26,6 +26,17 @@ fn main() {
             match result {
                 Some(serialized) => println!(r#"{{"ok":true,"serialized":{}}}"#, serde_json::to_string(&serialized).unwrap()),
                 None => println!(r#"{{"ok":false}}"#),
+            }
+            continue;
+        }
+        if let Some(json) = line.strip_prefix("__SPINNER_REV_REWARD__") {
+            match serde_json::from_str::<serde_json::Value>(json) {
+                Ok(mut request) => {
+                    let delta = request.get("signedRevolutionsDelta").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                    let earned = apply_fixed_revolution_reward(&mut request["save"], delta);
+                    println!(r#"{{"earned":{},"save":{}}}"#, earned, encode_save_data_json(&request["save"]));
+                }
+                Err(error) => println!(r#"{{"error":{}}}"#, serde_json::to_string(&error.to_string()).unwrap()),
             }
             continue;
         }
