@@ -6,7 +6,7 @@ import {
   getCurrencyLabel,
   getUpgradeCost,
 } from '../game/physics';
-import { getMaterialManufacturingReqs } from '../game/data/engineering';
+import { canManufactureMaterial } from '../game/materialManufacturingRules';
 import { MATERIALS } from '../game/data/materials';
 import { RESEARCH_NODES } from '../game/data/researchAndPrestige';
 import { BearingFamilyDef, SaveDataV1, UpgradeNodeDef } from '../game/types';
@@ -158,10 +158,11 @@ export function UpgradeLabPanel({
               {MATERIALS.map((mat) => {
                 const unlocked = save.unlockedMaterials.includes(mat.id);
                 const selected = save.selectedMaterialId === mat.id;
-                const reqs = getMaterialManufacturingReqs(mat);
-                const researchOk = !reqs.researchId || save.research.includes(reqs.researchId);
+                const manufacturingEligibility = canManufactureMaterial(mat, save);
+                const reqs = manufacturingEligibility.requirements;
+                const researchOk = manufacturingEligibility.researchAllowed;
                 const researchName = reqs.researchId ? RESEARCH_NODES.find((r) => r.id === reqs.researchId)?.name ?? reqs.researchId : undefined;
-                const canAfford = researchOk && save.currencies[mat.costCurrency] >= mat.unlockCost && save.currencies.revolutions >= reqs.revCost;
+                const canAfford = manufacturingEligibility.canManufacture;
                 const effects = formatEffectSummary(mat.stats);
                 return (
                   <div
