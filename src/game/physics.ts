@@ -9,6 +9,7 @@ import {
   getTierUnlockRevCost,
 } from './data/engineering';
 import { EQUIPMENT_ITEMS, EQUIPMENT_MAP } from './data/equipment';
+import { getEquipmentUpgradeCost as getEquipmentUpgradeCostRule } from './equipmentRules';
 import { EVOLUTIONS, EVOLUTION_MAP } from './data/evolutions';
 import { getMaterialById, MATERIALS } from './data/materials';
 import {
@@ -776,7 +777,7 @@ export function canUnlockEvolution(evo: EvolutionPathDef, save: SaveDataV1): { u
 }
 
 export function getEquipmentUpgradeCost(baseCost: number, currentLevel: number): number {
-  return Math.round(baseCost * Math.pow(1.85, currentLevel));
+  return getEquipmentUpgradeCostRule(baseCost, currentLevel);
 }
 
 export function getNextPrestigeTier(save: SaveDataV1) {
