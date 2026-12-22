@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { createDefaultSave } from '../src/game/physics';
-import { computeChecksum, deserializeSave, validateSavePayload } from '../src/game/save';
+import { computeChecksum, deserializeSave, serializeSave, validateSavePayload } from '../src/game/save';
 
 const base = createDefaultSave();
 const cases: unknown[] = [
@@ -184,6 +184,16 @@ const canonicalInputs = [
   '{"lone":"\\ud800","low":"\\udfff","pair":"\\ud83d\\ude00"}',
   '{"marker":"__SPINNER_UTF16_UNIT_D800__"}',
 ];
+// Deterministic raw IEEE-754 samples exercise shortest-roundtrip formatting.
+const numberBuffer = new ArrayBuffer(8);
+const numberView = new DataView(numberBuffer);
+let numberSeed = 0x6a09e667f3bcc909n;
+for (let index = 0; index < 256; index += 1) {
+  numberSeed = BigInt.asUintN(64, numberSeed * 6364136223846793005n + 1442695040888963407n);
+  numberView.setBigUint64(0, numberSeed, false);
+  const value = numberView.getFloat64(0, false);
+  if (Number.isFinite(value)) canonicalInputs.push(JSON.stringify({ value }));
+}
 const canonicalRun = spawnSync(
   'cargo',
   ['run', '--quiet', '-p', 'spinner-core', '--example', 'save_parity_runner'],
@@ -241,4 +251,33 @@ try {
 } finally {
   Date.now = envelopeOriginalNow;
 }
-console.log(`Rust/TypeScript checksum and envelope parity passed: ${canonicalInputs.length} canonicalization cases, ${envelopeInputs.length} envelope cases.`);
+
+// Verify Rust emits the exact same timestamped envelope bytes as serializeSave.
+const serializationInputs = [
+  base,
+  { ...base, savedAt: 1234 },
+  { ...base, bearingUpgrades: { '10': 2, '2': 1, custom: 3 }, audio: { masterVolume: 0.1, custom: true } },
+];
+const serializationOriginalNow = Date.now;
+Date.now = () => 1700000000000;
+let expectedSerialized: string[];
+try {
+  expectedSerialized = serializationInputs.map((save) => serializeSave(save));
+} finally {
+  Date.now = serializationOriginalNow;
+}
+const serializationRun = spawnSync(
+  'cargo',
+  ['run', '--quiet', '-p', 'spinner-core', '--example', 'save_parity_runner'],
+  { input: serializationInputs.map((save) => '__SPINNER_ENCODE_ENVELOPE__' + JSON.stringify(save)).join('\\n') + '\\n', encoding: 'utf8' },
+);
+if (serializationRun.error) throw serializationRun.error;
+if (serializationRun.status !== 0) throw new Error('Rust envelope serialization runner failed: ' + serializationRun.stderr);
+const serializationLines = serializationRun.stdout.trim().split(/\\r?\\n/);
+assert.equal(serializationLines.length, serializationInputs.length);
+for (let index = 0; index < serializationInputs.length; index += 1) {
+  const actual = JSON.parse(serializationLines[index]) as { ok: boolean; serialized?: string };
+  assert.equal(actual.ok, true, `envelope serialization case[${index}] failed`);
+  assert.equal(actual.serialized, expectedSerialized[index], `serialized envelope mismatch in case[${index}]`);
+}
+console.log(`Rust/TypeScript checksum and envelope parity passed: ${canonicalInputs.length} canonicalization cases, ${envelopeInputs.length} decode cases, ${serializationInputs.length} serialization cases.`);
