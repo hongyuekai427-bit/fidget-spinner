@@ -225,20 +225,21 @@ fn is_js_array_index(key: &str) -> Option<u32> {
     Some(value)
 }
 
-fn write_js_json(value: &Value, out: &mut String) {
+fn write_js_json(value: &Value, out: &mut String, json_stringify: bool) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
         Value::Number(v) => {
             let number = v.as_f64().or_else(|| v.to_string().parse::<f64>().ok()).unwrap_or(f64::NAN);
-            out.push_str(&js_number_to_string(number));
+            if !json_stringify && !number.is_finite() { out.push_str(&v.to_string()); }
+            else { out.push_str(&js_number_to_string(number)); }
         }
         Value::String(v) => out.push_str(&json_string_for_js(v)),
         Value::Array(items) => {
             out.push('[');
             for (index, item) in items.iter().enumerate() {
                 if index > 0 { out.push(','); }
-                write_js_json(item, out);
+                write_js_json(item, out, json_stringify);
             }
             out.push(']');
         }
@@ -256,7 +257,7 @@ fn write_js_json(value: &Value, out: &mut String) {
                 if index > 0 { out.push(','); }
                 out.push_str(&json_string_for_js(key));
                 out.push(':');
-                write_js_json(&items[key], out);
+                write_js_json(&items[key], out, json_stringify);
             }
             out.push('}');
         }
@@ -267,7 +268,13 @@ fn write_js_json(value: &Value, out: &mut String) {
 /// string values as legal JSON UTF-16 escape sequences.
 pub fn encode_save_data_json(value: &SaveDataV1) -> String {
     let mut out = String::new();
-    write_js_json(value, &mut out);
+    write_js_json(value, &mut out, false);
+    out
+}
+
+fn js_stringify_value(value: &Value) -> String {
+    let mut out = String::new();
+    write_js_json(value, &mut out, true);
     out
 }
 
@@ -287,7 +294,7 @@ pub fn canonicalize_save_json(json: &str) -> Result<String, SaveDecodeError> {
     let protected = protect_unpaired_surrogates(json);
     let value: Value = serde_json::from_str(&protected)
         .map_err(|e| SaveDecodeError::InvalidJson(e.to_string()))?;
-    Ok(encode_save_data_json(&value))
+    Ok(js_stringify_value(&value))
 }
 
 fn js_truthy(value: &Value) -> bool {
@@ -310,7 +317,7 @@ pub fn decode_save_payload(json: &str, now_ms: f64) -> Result<SaveDataV1, SaveDe
         && root.get("payload").map(js_truthy).unwrap_or(false);
     let payload = if is_envelope {
         let payload = root.get("payload").expect("checked payload");
-        let expected = compute_save_checksum(&encode_save_data_json(payload));
+        let expected = compute_save_checksum(&js_stringify_value(payload));
         if root.get("checksum").and_then(Value::as_str) != Some(expected.as_str()) {
             return Err(SaveDecodeError::ChecksumMismatch);
         }
