@@ -12,6 +12,7 @@ import { buyAllEquipmentHighestTierFirst as buyAllEquipmentHighestTierFirstRule 
 import { EVOLUTIONS, EVOLUTION_MAP } from './data/evolutions';
 import { getMaterialById } from './data/materials';
 import { buyAllMaterialsHighestTierFirst as buyAllMaterialsHighestTierFirstRule } from './materialManufacturingRules';
+import { buyAllEvolutionsHighestTierFirst as buyAllEvolutionsHighestTierFirstRule } from './evolutionManufacturingRules';
 import {
   CHALLENGES,
   MILESTONES,
@@ -1113,62 +1114,11 @@ export function buyAllEquipmentHighestTierFirst(
   return { purchases, highestTier, topName };
 }
 
-function evolutionTierScore(evo: EvolutionPathDef): number {
-  return evo.costSpinPoints + evo.costResearch * 10 + evo.costMaterials * 25 + (evo.costPrestige ?? 0) * 50000;
-}
-
 export function buyAllEvolutionsHighestTierFirst(
   save: SaveDataV1,
   action: 'buy' | 'upgrade',
 ): BulkActionResult {
-  let purchases = 0;
-  let highestTier = 0;
-  let topName: string | null = null;
-  let topId: string | null = null;
-  let topFamilyId: string | null = null;
-
-  for (let iter = 0; iter < 1000; iter++) {
-    let best: { evo: EvolutionPathDef; stage: number; score: number; cost: ReturnType<typeof getEvolutionCost> } | null = null;
-    for (const evo of EVOLUTIONS) {
-      const stage = save.evolutions[evo.id] ?? 0;
-      if (action === 'buy' && stage !== 0) continue;
-      if (action === 'upgrade' && stage === 0) continue;
-      if (stage >= evo.stages) continue;
-      if (!canUnlockEvolution(evo, save).unlocked) continue;
-      const cost = getEvolutionCost(evo, stage);
-      if (
-        save.currencies.spinPoints < cost.spinPoints ||
-        save.currencies.researchData < cost.researchData ||
-        save.currencies.materials < cost.materials ||
-        save.currencies.revolutions < cost.revolutions ||
-        save.currencies.prestigeTokens < cost.prestigeTokens
-      ) {
-        continue;
-      }
-      const score = evolutionTierScore(evo);
-      if (!best || score > best.score) {
-        best = { evo, stage, score, cost };
-      }
-    }
-
-    if (!best) break;
-    save.currencies.spinPoints -= best.cost.spinPoints;
-    save.currencies.researchData -= best.cost.researchData;
-    save.currencies.materials -= best.cost.materials;
-    save.currencies.revolutions -= best.cost.revolutions;
-    save.currencies.prestigeTokens -= best.cost.prestigeTokens;
-    save.evolutions[best.evo.id] = best.stage + 1;
-    save.evolutionHistory.unshift({ id: best.evo.id, stage: best.stage + 1, timestamp: Date.now() });
-    purchases += 1;
-    if (best.score >= highestTier) {
-      highestTier = best.score;
-      topName = best.evo.name;
-      topId = best.evo.id;
-      topFamilyId = best.evo.category;
-    }
-  }
-
-  return { purchases, highestTier, topName, topId, topFamilyId };
+  return buyAllEvolutionsHighestTierFirstRule(save, action);
 }
 
 function cloneSaveForPreview(save: SaveDataV1): SaveDataV1 {
