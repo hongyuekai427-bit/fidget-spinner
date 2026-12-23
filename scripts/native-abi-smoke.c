@@ -18,7 +18,7 @@ static void assert_error_response(const char *request, const char *expected) {
         (const uint8_t *)request, strlen(request), &length);
     assert(output != NULL && length > 0);
     char *text = copy_output(output, length);
-    assert(strstr(text, "\\\"error\\\"") != NULL);
+    assert(strstr(text, "\"error\"") != NULL);
     assert(strstr(text, expected) != NULL);
     free(text);
     spinner_core_free_buffer(output, length);
