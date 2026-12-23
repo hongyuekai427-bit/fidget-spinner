@@ -13,6 +13,7 @@ import { getMaterialById } from './data/materials';
 import { buyAllMaterialsHighestTierFirst as buyAllMaterialsHighestTierFirstRule } from './materialManufacturingRules';
 import { buyAllEvolutionsHighestTierFirst as buyAllEvolutionsHighestTierFirstRule } from './evolutionManufacturingRules';
 import { purchaseBulkUpgradeNodes } from './upgradeRules';
+import { performPrestigeReset as performPrestigeResetRule } from './prestigeRules';
 import {
   CHALLENGES,
   MILESTONES,
@@ -741,67 +742,10 @@ export function getEquipmentUpgradeCost(baseCost: number, currentLevel: number):
   return getEquipmentUpgradeCostRule(baseCost, currentLevel);
 }
 
-export function getNextPrestigeTier(save: SaveDataV1) {
-  return PRESTIGE_TIERS.find((t) => t.tier === save.prestigeTier + 1) ?? null;
-}
-
-export function computePrestigeReward(save: SaveDataV1): number {
-  const next = getNextPrestigeTier(save);
-  const base = next ? next.tokenRewardBase : Math.max(5, Math.floor(save.prestigeTier * 12));
-  const lifetimeBonus = Math.floor(Math.log10(Math.max(1000, save.stats.lifetimeSpinPoints)) - 3);
-  return Math.max(1, base + Math.max(0, lifetimeBonus));
-}
+export { getNextPrestigeTier, computePrestigeReward } from './prestigeRules';
 
 export function performPrestigeReset(save: SaveDataV1): SaveDataV1 {
-  const nextTier = getNextPrestigeTier(save);
-  const reward = computePrestigeReward(save);
-  const next: SaveDataV1 = {
-    ...save,
-    currencies: {
-      spinPoints: 0,
-      researchData: Math.floor(save.currencies.researchData * 0.25),
-      materials: Math.floor(save.currencies.materials * 0.3),
-      revolutions: save.currencies.revolutions,
-      prestigeTokens: save.currencies.prestigeTokens + reward,
-    },
-    bearingUpgrades: {},
-    bodyUpgrades: {},
-    unlockedTierIds: [],
-    unlockedMaterials: ['plastic_abs'],
-    selectedMaterialId: 'plastic_abs',
-    unlockedEquipment: [
-      'eq_br_rusted',
-      'eq_body_tri_cheap',
-      'eq_aw_none',
-      'eq_hub_plastic',
-      'eq_ow_none',
-      'eq_lube_grease',
-      'eq_coat_raw',
-      'eq_bal_none',
-      'eq_stab_none',
-      'eq_acc_none',
-    ],
-    equipmentLevels: {},
-    equipped: {
-      bearing: 'eq_br_rusted',
-      body: 'eq_body_tri_cheap',
-      armWeights: 'eq_aw_none',
-      centerHub: 'eq_hub_plastic',
-      outerWeights: 'eq_ow_none',
-      lubricant: 'eq_lube_grease',
-      coating: 'eq_coat_raw',
-      balanceSystem: 'eq_bal_none',
-      stabilizer: 'eq_stab_none',
-      accessory: 'eq_acc_none',
-    },
-    // Evolutions & Research persist partially — endgame prestige keeps momentum meaningful!
-    prestigeCount: save.prestigeCount + 1,
-    prestigeTier: nextTier ? nextTier.tier : save.prestigeTier,
-    bearingCondition: 95,
-    mechanicalCondition: 98,
-    savedAt: Date.now(),
-  };
-  return next;
+  return performPrestigeResetRule(save, Date.now());
 }
 
 export function getMaintenanceCost(save: SaveDataV1): number {
