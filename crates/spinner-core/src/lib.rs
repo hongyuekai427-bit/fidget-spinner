@@ -6,6 +6,9 @@
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(target_arch = "wasm32")]
+pub mod wasm_api;
+
 pub mod physics_math;
 pub mod effective_stats;
 pub mod catalog_runtime;
