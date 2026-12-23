@@ -3,6 +3,7 @@
 
 use crate::effective_stats::EffectiveStats;
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics, StepResult};
+use crate::save_data::{compute_save_checksum, decode_save_payload, encode_save_envelope};
 use crate::{PhysicsState, SpinTechniqueId};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -82,6 +83,30 @@ pub fn apply_brake_stop_json(request_json: &str) -> Result<String, JsValue> {
     let mut state = request.state;
     let previous_rpm = apply_brake_stop(&mut state);
     encode(&json!({ "state": state, "previousRpm": previous_rpm }))
+}
+
+/// Normalize a V1 save payload or verify and normalize a checksummed envelope.
+/// The browser host supplies its current timestamp for deterministic fallback behavior.
+#[wasm_bindgen]
+pub fn normalize_save_json(save_json: &str, now_ms: f64) -> Result<String, JsValue> {
+    let save = decode_save_payload(save_json, now_ms)
+        .map_err(|error| js_error("Could not normalize save", error))?;
+    encode(&save)
+}
+
+/// Create a TypeScript-compatible timestamped V1 save envelope from a JSON payload.
+#[wasm_bindgen]
+pub fn encode_save_envelope_json(save_json: &str, now_ms: f64) -> Result<String, JsValue> {
+    let save: Value = serde_json::from_str(save_json)
+        .map_err(|error| js_error("Invalid save payload JSON", error))?;
+    encode_save_envelope(&save, now_ms)
+        .ok_or_else(|| JsValue::from_str("Save payload must be a JSON object"))
+}
+
+/// Compute the TypeScript-compatible FNV-1a checksum for an exact JSON string.
+#[wasm_bindgen]
+pub fn compute_save_checksum_json(json_text: &str) -> String {
+    compute_save_checksum(json_text)
 }
 
 /// Identifies the ABI version independently of the JavaScript package version.
