@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { RESEARCH_NODES } from '../src/game/data/researchAndPrestige';
-import { createDefaultSave } from '../src/game/physics';
+import { canUnlockResearch, purchaseResearch } from '../src/game/researchRules';
 import type { ResearchNodeDef } from '../src/game/types';
 
 type Save = { research: string[]; prestigeTier: number; researchData: number };
@@ -39,22 +39,13 @@ function same(path: string, a: unknown, b: unknown): void {
   }
   if (a !== b) throw new Error(`${path}: TS=${String(a)}, Rust=${String(b)}`);
 }
-function tsEligibility(node: ResearchNodeDef, save: Save) {
-  if (save.research.includes(node.id)) return { unlocked:false, researched:true, affordable:false, reason:"Already researched" };
-  if (node.minPrestige && save.prestigeTier < node.minPrestige) return { unlocked:false, researched:false, affordable:false, reason:`Requires Prestige Tier ${node.minPrestige}` };
-  if (!node.prerequisites.every(p => save.research.includes(p))) return { unlocked:false, researched:false, affordable:false, reason:"Requires prior branch research" };
-  const affordable=save.researchData>=node.cost;
-  return { unlocked:true, researched:false, affordable, ...(affordable?{}:{reason:"Insufficient Research Data"}) };
-}
-function tsPurchase(node: ResearchNodeDef, save: Save) {
-  const eligibility=tsEligibility(node,save);
-  if (!eligibility.unlocked || !eligibility.affordable) return { purchased:false, save, eligibility };
-  return { purchased:true, save:{...save,researchData:save.researchData-node.cost,research:[...save.research,node.id]}, eligibility:{unlocked:false,researched:true,affordable:false,reason:"Already researched"} };
-}
 for(let i=0;i<requests.length;i++){
  const {node,save}=requests[i], rustResult=JSON.parse(lines[i]);
- const expectedEligibility=tsEligibility(node,save), expectedPurchase=tsPurchase(node,save);
- same(`case[${i}].eligibility`,expectedEligibility,rustResult.eligibility);
+ const tsSave={research:save.research,currencies:{researchData:save.researchData},prestigeTier:save.prestigeTier};
+ const eligibility=canUnlockResearch(node,tsSave);
+ const purchase=purchaseResearch(node,tsSave);
+ const expectedPurchase={purchased:purchase.purchased,save:{research:purchase.research,prestigeTier:save.prestigeTier,researchData:purchase.researchData},eligibility:purchase.eligibility};
+ same(`case[${i}].eligibility`,eligibility,rustResult.eligibility);
  same(`case[${i}].purchase`,expectedPurchase,rustResult.purchase);
 }
-console.log(`Rust/TypeScript research rules parity passed: ${requests.length} cases across ${RESEARCH_NODES.length} canonical research nodes.`);
+console.log(`Rust/TypeScript research rules parity passed: ${requests.length} cases across ${RESEARCH_NODES.length} canonical research nodes using the production TypeScript helpers.`);
