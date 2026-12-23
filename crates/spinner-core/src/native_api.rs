@@ -15,8 +15,9 @@ struct NativeRequest {
     state: PhysicsState,
     #[serde(default)] stats: Option<EffectiveStats>,
     #[serde(default)] dt: f64,
-    #[serde(default)] technique: Option<SpinTechniqueId>,
-    #[serde(default)] strength: f64,
+    #[serde(default)] active_technique_id: Option<SpinTechniqueId>,
+    #[serde(default)] technique_id: Option<SpinTechniqueId>,
+    #[serde(default)] strength: Option<f64>,
     #[serde(default)] override_direction: Option<i8>,
 }
 fn execute(json_text: &str) -> Result<Value, String> {
@@ -27,19 +28,19 @@ fn execute(json_text: &str) -> Result<Value, String> {
         "step" => {
             let stats = request.stats.ok_or("Missing stats for step operation")?;
             let result = step_physics(&mut state, &stats, request.dt,
-                request.technique.unwrap_or(SpinTechniqueId::Precision));
+                request.active_technique_id.unwrap_or(SpinTechniqueId::Precision));
             Ok(json!({"state":state,"result":result}))
         }
         "manualSpin" => {
             let stats = request.stats.ok_or("Missing stats for manualSpin operation")?;
             apply_manual_spin(&mut state, &stats,
-                request.technique.unwrap_or(SpinTechniqueId::Precision),
-                request.strength, request.override_direction);
-            Ok(json!({"state":state,"result":Value::Null}))
+                request.technique_id.unwrap_or(SpinTechniqueId::Precision),
+                request.strength.unwrap_or(1.0), request.override_direction);
+            Ok(json!({"state":state}))
         }
         "brake" => {
-            let result = apply_brake_stop(&mut state);
-            Ok(json!({"state":state,"result":result}))
+            let previous_rpm = apply_brake_stop(&mut state);
+            Ok(json!({"state":state,"previousRpm":previous_rpm}))
         }
         other => Err(format!("Unknown operation: {other}")),
     }
@@ -57,8 +58,8 @@ fn into_buffer(bytes: Vec<u8>, output_len: *mut usize) -> *mut u8 {
     ptr
 }
 
-/// Process one UTF-8 JSON request. Free the returned buffer with
-/// spinner_core_free_buffer, passing the exact pointer and length.
+/// Process one UTF-8 JSON request. The operation and payload fields match the
+/// WebAssembly JSON boundary. Free the returned buffer with spinner_core_free_buffer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn spinner_core_process_json(
     input_ptr: *const u8, input_len: usize, output_len: *mut usize
