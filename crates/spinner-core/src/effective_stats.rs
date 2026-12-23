@@ -81,6 +81,12 @@ pub struct EquipmentCatalogItem {
     pub id: String,
     pub slot: String,
     #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub quality: f64,
+    #[serde(default)]
+    pub unlock_cost: f64,
+    #[serde(default)]
     pub base_effect: StatEffect,
     #[serde(default)]
     pub effect_per_level: StatEffect,
