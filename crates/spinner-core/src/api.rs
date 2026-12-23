@@ -3,6 +3,7 @@
 //! Keeping request decoding and operation routing here prevents the two host
 //! adapters from drifting in accepted inputs, defaults, and error responses.
 
+use crate::catalog_runtime::EffectiveStatsRuntime;
 use crate::effective_stats::EffectiveStats;
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics};
 use crate::save_data::{compute_save_checksum, decode_save_payload, encode_save_envelope};
@@ -53,6 +54,15 @@ struct SaveRequest {
 struct ChecksumRequest {
     #[serde(default)]
     json: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EffectiveStatsRequest {
+    #[serde(default)]
+    catalog_json: Option<String>,
+    #[serde(default)]
+    save_json: Option<String>,
 }
 
 fn decode_request<T: DeserializeOwned>(request: &Value, operation: &str) -> Result<T, String> {
@@ -115,6 +125,19 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
                 .ok_or_else(|| "Save payload must be a JSON object".to_owned())?;
             Ok(json!({ "json": envelope }))
         }
+        "computeEffectiveStats" => {
+            let request: EffectiveStatsRequest = decode_request(&request, operation)?;
+            let catalog_json = request.catalog_json.ok_or_else(||
+                "Missing catalogJson for computeEffectiveStats operation".to_owned())?;
+            let save_json = request.save_json.ok_or_else(||
+                "Missing saveJson for computeEffectiveStats operation".to_owned())?;
+            let runtime = EffectiveStatsRuntime::from_catalog_json(&catalog_json)
+                .map_err(|error| format!("Could not load effective-stats catalog: {error}"))?;
+            let result = runtime.compute_json(&save_json)
+                .map_err(|error| error.to_string())?;
+            serde_json::from_str(&result)
+                .map_err(|error| format!("Could not decode effective-stats result: {error}"))
+        }
         "checksum" => {
             let request: ChecksumRequest = decode_request(&request, operation)?;
             let json_text = request.json.ok_or_else(||
@@ -140,6 +163,46 @@ mod tests {
         assert_eq!(
             process_json(r#"{"operation":"notAnOperation","state":17}"#).unwrap_err(),
             "Unknown operation: notAnOperation"
+        );
+    }
+
+    const TEST_CATALOG: &str = r#"{
+      "materials": [{
+        "id": "test_material", "name": "Test material", "tier": 1,
+        "density": 1.0, "stiffness": 1.0, "roughness": 0.5, "metalness": 0.0,
+        "colorHex": 16777215, "accentHex": 16777215, "acousticPitch": 1.0,
+        "acousticDamping": 1.0, "unlockCost": 0.0, "costCurrency": "spinPoints",
+        "description": "", "tradeoff": "", "stats": {}
+      }],
+      "bearingUpgrades": {}, "bodyUpgrades": {}, "equipment": [], "evolutions": [],
+      "research": [], "prestigeTiers": [], "prestigeUpgrades": [], "calibrations": [], "tunings": []
+    }"#;
+
+    #[test]
+    fn effective_stats_dispatch_uses_canonical_catalog_runtime() {
+        let request = json!({
+            "operation": "computeEffectiveStats",
+            "catalogJson": TEST_CATALOG,
+            "saveJson": r#"{"selectedMaterialId":"test_material"}"#
+        });
+        let result = process_json(&request.to_string()).expect("effective stats should compute");
+        assert_eq!(result["bodyMaterial"]["id"], "test_material");
+        assert_eq!(result["massGrams"], 22.0);
+    }
+
+    #[test]
+    fn effective_stats_dispatch_validates_required_inputs() {
+        assert_eq!(
+            process_json(r#"{"operation":"computeEffectiveStats"}"#).unwrap_err(),
+            "Missing catalogJson for computeEffectiveStats operation"
+        );
+        let missing_save = json!({
+            "operation": "computeEffectiveStats",
+            "catalogJson": TEST_CATALOG
+        });
+        assert_eq!(
+            process_json(&missing_save.to_string()).unwrap_err(),
+            "Missing saveJson for computeEffectiveStats operation"
         );
     }
 
