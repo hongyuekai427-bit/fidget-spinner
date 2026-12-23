@@ -17,7 +17,7 @@ const requests: Array<{
   costLevels: number[];
   purchaseBalance: number;
   bulkNodes?: UpgradeNodeDef[];
-  bulkBalances?: Record<string, number>;
+  bulkBalances?: typeof bulkDefaults.currencies;
   bulkAction?: 'buy' | 'upgrade';
 }> = [];
 
@@ -46,7 +46,7 @@ for (const node of nodes) {
 const bulkDefaults = createDefaultSave();
 const bulkBalances = Object.fromEntries(
   Object.keys(bulkDefaults.currencies).map((currency) => [currency, 1_000_000_000_000]),
-) as Record<string, number>;
+) as typeof bulkDefaults.currencies;
 for (const familyNodes of [BEARING_UPGRADES, BODY_UPGRADES]) {
   for (const action of ['buy', 'upgrade'] as const) {
     const levelsMap = action === 'buy'
