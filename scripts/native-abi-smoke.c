@@ -42,8 +42,8 @@ int main(void) {
         (const uint8_t *)save_request, strlen(save_request), &length);
     assert(output != NULL && length > 0);
     text = copy_output(output, length);
-    assert(strstr(text, "\\\"savedAt\\\":1700000000000") != NULL);
-    assert(strstr(text, "\\\"spinPoints\\\":0") != NULL);
+    assert(strstr(text, "\"savedAt\":1700000000000") != NULL);
+    assert(strstr(text, "\"spinPoints\":0") != NULL);
     free(text);
     spinner_core_free_buffer(output, length);
 
