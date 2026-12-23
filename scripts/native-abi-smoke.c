@@ -1,6 +1,7 @@
 #include "spinner_core.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 int main(void) {
  const char *request = "{\"operation\":\"brake\",\"state\":{\"angularVelocity\":0,\"angularAcceleration\":0,\"angle\":0,\"rpm\":0,\"direction\":0,\"angularMomentum\":0,\"temperatureC\":24,\"vibration\":0,\"stability\":45,\"spinQuality\":\"D\",\"isSpinning\":false,\"currentSpinTime\":0,\"lastSpinTime\":0,\"currentSpinPeakRpm\":0,\"lastSpinPeakRpm\":0,\"bearingCondition\":82,\"mechanicalCondition\":88,\"lastTorqueFriction\":0,\"lastTorqueAero\":0,\"estimatedRemainingSec\":0}}";
