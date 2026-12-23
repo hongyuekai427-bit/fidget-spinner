@@ -30,7 +30,7 @@ int main(void) {
         (const uint8_t *)request, strlen(request), &length);
     assert(output != NULL && length > 0);
     char *text = copy_output(output, length);
-    assert(strstr(text, "\"result\":0") != NULL);
+    assert(strstr(text, "\"previousRpm\":0") != NULL);
     assert(strstr(text, "\"isSpinning\":false") != NULL);
     free(text);
     spinner_core_free_buffer(output, length);
