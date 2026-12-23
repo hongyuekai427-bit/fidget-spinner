@@ -24,6 +24,7 @@ for (const node of nodes) {
     { prestigeTier: node.minPrestige ?? 0, unlockedTierIds: [], revolutions: 100000, levelsMap: prerequisiteLevels },
     { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [node.id], revolutions: 100000, levelsMap: prerequisiteLevels },
     { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [], revolutions: 100000, levelsMap: { ...prerequisiteLevels, [node.id]: 1 } },
+    { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [], revolutions: 0, levelsMap: prerequisiteLevels },
   ];
   for (const scenario of scenarios) {
     requests.push({
