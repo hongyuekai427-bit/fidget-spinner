@@ -1,6 +1,7 @@
 //! Stable JSON-in/JSON-out C ABI for native desktop hosts.
 use crate::effective_stats::EffectiveStats;
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics};
+use crate::save_data::{compute_save_checksum, decode_save_payload, encode_save_envelope};
 use crate::{PhysicsState, SpinTechniqueId};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -12,7 +13,10 @@ const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 #[serde(rename_all = "camelCase")]
 struct NativeRequest {
     operation: String,
-    state: PhysicsState,
+    #[serde(default)] state: Option<PhysicsState>,
+    #[serde(default)] save_json: Option<String>,
+    #[serde(default)] json: Option<String>,
+    #[serde(default)] now_ms: Option<f64>,
     #[serde(default)] stats: Option<EffectiveStats>,
     #[serde(default)] dt: f64,
     #[serde(default)] active_technique_id: Option<SpinTechniqueId>,
@@ -23,8 +27,27 @@ struct NativeRequest {
 fn execute(json_text: &str) -> Result<Value, String> {
     let request: NativeRequest = serde_json::from_str(json_text)
         .map_err(|e| format!("Invalid request JSON: {e}"))?;
-    let mut state = request.state;
     match request.operation.as_str() {
+        "normalizeSave" => {
+            let json_text = request.save_json.as_deref().ok_or("Missing saveJson for normalizeSave operation")?;
+            let save = decode_save_payload(json_text, request.now_ms.unwrap_or(0.0))
+                .map_err(|e| e.to_string())?;
+            Ok(json!({"save":save}))
+        }
+        "encodeSave" => {
+            let json_text = request.save_json.as_deref().ok_or("Missing saveJson for encodeSave operation")?;
+            let save: Value = serde_json::from_str(json_text).map_err(|e| format!("Invalid save JSON: {e}"))?;
+            let envelope = encode_save_envelope(&save, request.now_ms.unwrap_or(0.0))
+                .ok_or("Save payload must be a JSON object")?;
+            Ok(json!({"json":envelope}))
+        }
+        "checksum" => {
+            let json_text = request.json.as_deref().ok_or("Missing json for checksum operation")?;
+            Ok(json!({"checksum":compute_save_checksum(json_text)}))
+        }
+        _ => {
+            let mut state = request.state.ok_or("Missing state for physics operation")?;
+            match request.operation.as_str() {
         "step" => {
             let stats = request.stats.ok_or("Missing stats for step operation")?;
             let result = step_physics(&mut state, &stats, request.dt,
@@ -43,6 +66,8 @@ fn execute(json_text: &str) -> Result<Value, String> {
             Ok(json!({"state":state,"previousRpm":previous_rpm}))
         }
         other => Err(format!("Unknown operation: {other}")),
+            }
+        }
     }
 }
 fn error_json(message: impl Into<String>) -> Vec<u8> {
