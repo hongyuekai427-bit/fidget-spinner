@@ -81,6 +81,32 @@ fn cost(node: &EvolutionManufacturingNode, stage: u32) -> EvolutionCost {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct EvolutionPurchaseEvaluation { cost: EvolutionCost, eligible: bool, affordable: bool }
+
+fn can_afford(currencies: &Currencies, cost: EvolutionCost) -> bool {
+    currencies.spin_points >= cost.spin_points
+        && currencies.research_data >= cost.research_data
+        && currencies.materials >= cost.materials
+        && currencies.revolutions >= cost.revolutions
+        && currencies.prestige_tokens >= cost.prestige_tokens
+}
+
+fn evaluate_purchase(node: &EvolutionManufacturingNode, save: &EvolutionManufacturingSave, stage: u32) -> EvolutionPurchaseEvaluation {
+    let purchase_cost = cost(node, stage);
+    EvolutionPurchaseEvaluation { cost: purchase_cost, eligible: stage < node.stages && eligible(node, save), affordable: can_afford(&save.currencies, purchase_cost) }
+}
+
+fn apply_purchase(state: &mut EvolutionManufacturingSave, node: &EvolutionManufacturingNode, stage: u32, purchase_cost: EvolutionCost, now_ms: f64) {
+    state.currencies.spin_points -= purchase_cost.spin_points;
+    state.currencies.research_data -= purchase_cost.research_data;
+    state.currencies.materials -= purchase_cost.materials;
+    state.currencies.revolutions -= purchase_cost.revolutions;
+    state.currencies.prestige_tokens -= purchase_cost.prestige_tokens;
+    state.evolutions.insert(node.id.clone(), stage + 1);
+    state.evolution_history.insert(0, EvolutionRecord { id: node.id.clone(), stage: stage + 1, timestamp: now_ms });
+}
+
 fn total_levels(levels: &BTreeMap<String, f64>) -> f64 { levels.values().sum() }
 
 fn eligible(node: &EvolutionManufacturingNode, save: &EvolutionManufacturingSave) -> bool {
@@ -111,24 +137,17 @@ pub fn buy_all_evolutions_highest_tier_first(
         let mut best: Option<(&EvolutionManufacturingNode, u32, f64, EvolutionCost)> = None;
         for node in nodes {
             let stage = state.evolutions.get(&node.id).copied().unwrap_or(0);
-            if (action == "buy" && stage != 0) || (action == "upgrade" && stage == 0) || stage >= node.stages || !eligible(node, &state) { continue; }
-            let c = cost(node, stage);
-            let funds = &state.currencies;
-            if funds.spin_points < c.spin_points || funds.research_data < c.research_data || funds.materials < c.materials
-                || funds.revolutions < c.revolutions || funds.prestige_tokens < c.prestige_tokens { continue; }
+            if (action == "buy" && stage != 0) || (action == "upgrade" && stage == 0) { continue; }
+            let evaluation = evaluate_purchase(node, &state, stage);
+            if !evaluation.eligible || !evaluation.affordable { continue; }
+            let c = evaluation.cost;
             let candidate_score = score(node);
             if best.as_ref().map(|(_, _, current, _)| candidate_score > *current).unwrap_or(true) {
                 best = Some((node, stage, candidate_score, c));
             }
         }
         let Some((node, stage, candidate_score, c)) = best else { break; };
-        state.currencies.spin_points -= c.spin_points;
-        state.currencies.research_data -= c.research_data;
-        state.currencies.materials -= c.materials;
-        state.currencies.revolutions -= c.revolutions;
-        state.currencies.prestige_tokens -= c.prestige_tokens;
-        state.evolutions.insert(node.id.clone(), stage + 1);
-        state.evolution_history.insert(0, EvolutionRecord { id: node.id.clone(), stage: stage + 1, timestamp: now_ms });
+        apply_purchase(&mut state, node, stage, c, now_ms);
         purchases += 1;
         if candidate_score >= highest_tier {
             highest_tier = candidate_score;
@@ -174,22 +193,16 @@ pub fn purchase_evolution(
         return EvolutionPurchaseResult { purchased:false, stage:0, cost:None, currencies:state.currencies, evolutions:state.evolutions, evolution_history:state.evolution_history };
     };
     let stage = state.evolutions.get(evo_id).copied().unwrap_or(0);
-    if stage >= node.stages || !eligible(node, &state) {
+    let evaluation = evaluate_purchase(node, &state, stage);
+    if !evaluation.eligible {
         return EvolutionPurchaseResult { purchased:false, stage, cost:None, currencies:state.currencies, evolutions:state.evolutions, evolution_history:state.evolution_history };
     }
-    let c = cost(node, stage);
+    let c = evaluation.cost;
     let reported_cost = EvolutionPurchaseCost { spin_points:c.spin_points, research_data:c.research_data, materials:c.materials, revolutions:c.revolutions, prestige_tokens:c.prestige_tokens };
-    if state.currencies.spin_points < c.spin_points || state.currencies.research_data < c.research_data || state.currencies.materials < c.materials
-        || state.currencies.revolutions < c.revolutions || state.currencies.prestige_tokens < c.prestige_tokens {
+    if !evaluation.affordable {
         return EvolutionPurchaseResult { purchased:false, stage, cost:Some(reported_cost), currencies:state.currencies, evolutions:state.evolutions, evolution_history:state.evolution_history };
     }
-    state.currencies.spin_points -= c.spin_points;
-    state.currencies.research_data -= c.research_data;
-    state.currencies.materials -= c.materials;
-    state.currencies.revolutions -= c.revolutions;
-    state.currencies.prestige_tokens -= c.prestige_tokens;
-    state.evolutions.insert(evo_id.to_string(), stage + 1);
-    state.evolution_history.insert(0, EvolutionRecord { id:evo_id.to_string(), stage:stage+1, timestamp:now_ms });
+    apply_purchase(&mut state, node, stage, c, now_ms);
     EvolutionPurchaseResult { purchased:true, stage:stage+1, cost:Some(reported_cost), currencies:state.currencies, evolutions:state.evolutions, evolution_history:state.evolution_history }
 }
 
