@@ -481,7 +481,7 @@ mod tests {
         assert_eq!(maintenance["purchased"], true);
         assert_eq!(maintenance["save"]["bearingCondition"], 100.0);
         assert_eq!(maintenance["save"]["mechanicalCondition"], 100.0);
-        assert_eq!(maintenance["save"]["stats"]["totalMaintenanceCount"], 1);
+        assert_eq!(maintenance["save"]["stats"]["totalMaintenanceCount"], 1.0);
     }
 
 }
