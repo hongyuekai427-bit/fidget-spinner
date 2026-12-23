@@ -23,7 +23,8 @@
     "test:rust-material-bulk-parity": "tsx scripts/test-rust-material-bulk-parity.ts",
     "test:rust-evolution-bulk-parity": "tsx scripts/test-rust-evolution-bulk-parity.ts",
     "test:rust-evolution-purchase-parity": "tsx scripts/test-rust-evolution-purchase-parity.ts",
-    "test:rust-effective-stats-parity": "tsx scripts/test-rust-effective-stats-parity.ts"
+    "test:rust-effective-stats-parity": "tsx scripts/test-rust-effective-stats-parity.ts",
+    "test:rust-maintenance-parity": "tsx scripts/test-rust-maintenance-parity.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
