@@ -20,7 +20,7 @@ const requests: Array<{
 
 for (const node of nodes) {
   const prerequisiteLevels = Object.fromEntries(node.prerequisites.map((id) => [id, 1]));
-  const scenarios = [
+  const scenarios: Array<{ prestigeTier: number; unlockedTierIds: string[]; revolutions: number; purchaseBalance: number; levelsMap: Record<string, number> }> = [
     { prestigeTier: 0, unlockedTierIds: [] as string[], revolutions: 100000, purchaseBalance: 1_000_000_000, levelsMap: {} as Record<string, number> },
     { prestigeTier: node.minPrestige ?? 0, unlockedTierIds: [], revolutions: 100000, purchaseBalance: 1_000_000_000, levelsMap: prerequisiteLevels },
     { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [node.id], revolutions: 100000, purchaseBalance: 1_000_000_000, levelsMap: prerequisiteLevels },
