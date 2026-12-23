@@ -21,6 +21,7 @@ pub mod equipment_manufacturing_rules;
 pub mod material_manufacturing_rules;
 pub mod evolution_manufacturing_rules;
 pub mod maintenance_rules;
+pub mod engineering_rules;
 
 /// Currency identifiers mirrored from the existing TypeScript game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
