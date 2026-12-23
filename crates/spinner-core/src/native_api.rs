@@ -8,7 +8,7 @@ const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 
 fn error_json(message: impl Into<String>) -> Vec<u8> {
     serde_json::to_vec(&json!({"error":message.into()}))
-        .unwrap_or_else(|_| b"{\\"error\\":\\"Native core error\\"}".to_vec())
+        .unwrap_or_else(|_| br#"{"error":"Native core error"}"#.to_vec())
 }
 
 fn into_buffer(bytes: Vec<u8>, output_len: *mut usize) -> *mut u8 {
