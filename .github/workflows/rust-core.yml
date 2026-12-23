@@ -94,3 +94,9 @@ jobs:
 
       - name: Check Rust workspace
         run: cargo check --workspace
+
+      - name: Install WebAssembly compilation target
+        run: rustup target add wasm32-unknown-unknown
+
+      - name: Build shared core for WebAssembly
+        run: cargo build -p spinner-core --release --target wasm32-unknown-unknown
