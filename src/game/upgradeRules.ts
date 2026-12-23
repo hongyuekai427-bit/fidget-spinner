@@ -57,4 +57,38 @@ export function canUnlockUpgrade(
   return { unlocked: true };
 }
 
+export interface UpgradeTierUnlockResult {
+  purchased: boolean;
+  cost: number;
+  revolutions: number;
+  unlockedTierIds: string[];
+  reason?: string;
+}
 
+/** Pure transaction for the explicit REV tier-unlock action. */
+export function purchaseUpgradeTierUnlock(
+  node: UpgradeNodeDef,
+  levelsMap: Record<string, number>,
+  save: SaveDataV1,
+): UpgradeTierUnlockResult {
+  const unlockedTierIds = [...(save.unlockedTierIds ?? [])];
+  const revolutions = save.currencies.revolutions;
+  const eligibility = canUnlockUpgrade(node, levelsMap, save);
+  const cost = eligibility.revUnlockCost ?? getTierUnlockRevCost(node.tier);
+  if (eligibility.unlocked) {
+    return { purchased: false, cost, revolutions, unlockedTierIds, reason: 'Already unlocked' };
+  }
+  if (eligibility.requiresTierUnlock !== true) {
+    return { purchased: false, cost, revolutions, unlockedTierIds, reason: eligibility.reason };
+  }
+  if (revolutions < cost) {
+    return { purchased: false, cost, revolutions, unlockedTierIds, reason: 'Insufficient Revolutions' };
+  }
+  if (!unlockedTierIds.includes(node.id)) unlockedTierIds.push(node.id);
+  return {
+    purchased: true,
+    cost,
+    revolutions: revolutions - cost,
+    unlockedTierIds,
+  };
+}
