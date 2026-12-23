@@ -5,6 +5,22 @@
 
 use crate::catalog_runtime::EffectiveStatsRuntime;
 use crate::effective_stats::{EffectiveStats, EffectiveStatsCatalog, EffectiveStatsSave};
+use crate::equipment_rules::{
+    can_upgrade_equipment, get_equipment_upgrade_cost, purchase_equipment_upgrade,
+    EquipmentUpgradeNode, EquipmentUpgradeSave,
+};
+use crate::prestige_rules::{
+    can_purchase_prestige_upgrade, get_prestige_upgrade_cost, purchase_prestige_upgrade,
+    PrestigeUpgradeNode, PrestigeUpgradeSave,
+};
+use crate::research_rules::{
+    can_unlock_research, purchase_research, ResearchNode, ResearchSave,
+};
+use crate::engineering_rules::{
+    calibration_cost, purchase_calibration, select_tuning, unlock_tuning,
+};
+use crate::maintenance_rules::{maintenance_cost, purchase_maintenance};
+use crate::economy::apply_fixed_revolution_reward;
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics};
 use crate::progression_helpers::{equip_best_loadout, unlock_all_content, unlock_category_content};
 use crate::save_data::{compute_save_checksum, decode_save_payload, encode_save_envelope};
@@ -82,6 +98,17 @@ struct ProgressionRequest {
 fn decode_request<T: DeserializeOwned>(request: &Value, operation: &str) -> Result<T, String> {
     serde_json::from_value(request.clone())
         .map_err(|error| format!("Invalid {operation} request: {error}"))
+}
+
+fn decode_field<T: DeserializeOwned>(
+    request: &Value,
+    field: &str,
+    operation: &str,
+) -> Result<T, String> {
+    let value = request.get(field).cloned()
+        .ok_or_else(|| format!("Missing {field} for {operation} operation"))?;
+    serde_json::from_value(value)
+        .map_err(|error| format!("Invalid {field} for {operation} operation: {error}"))
 }
 
 /// Process one JSON request and return either its result object or a stable error.
@@ -187,6 +214,99 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
                 "topName": result.top_name,
                 "topEquipmentSlot": result.top_equipment_slot
             }}))
+        }
+        "equipmentUpgradeCost" => {
+            let base_cost: f64 = decode_field(&request, "baseCost", operation)?;
+            let current_level: f64 = decode_field(&request, "currentLevel", operation)?;
+            Ok(json!({ "cost": get_equipment_upgrade_cost(base_cost, current_level) }))
+        }
+        "canUpgradeEquipment" => {
+            let node: EquipmentUpgradeNode = decode_field(&request, "node", operation)?;
+            let save: EquipmentUpgradeSave = decode_field(&request, "save", operation)?;
+            let result = can_upgrade_equipment(&node, &save);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode equipment eligibility: {error}"))
+        }
+        "purchaseEquipmentUpgrade" => {
+            let node: EquipmentUpgradeNode = decode_field(&request, "node", operation)?;
+            let save: EquipmentUpgradeSave = decode_field(&request, "save", operation)?;
+            let result = purchase_equipment_upgrade(&node, &save);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode equipment purchase: {error}"))
+        }
+        "canUnlockResearch" => {
+            let node: ResearchNode = decode_field(&request, "node", operation)?;
+            let save: ResearchSave = decode_field(&request, "save", operation)?;
+            let result = can_unlock_research(&node, &save);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode research eligibility: {error}"))
+        }
+        "purchaseResearch" => {
+            let node: ResearchNode = decode_field(&request, "node", operation)?;
+            let save: ResearchSave = decode_field(&request, "save", operation)?;
+            let result = purchase_research(&node, &save);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode research purchase: {error}"))
+        }
+        "prestigeUpgradeCost" => {
+            let node: PrestigeUpgradeNode = decode_field(&request, "node", operation)?;
+            let current_level: f64 = decode_field(&request, "currentLevel", operation)?;
+            Ok(json!({ "cost": get_prestige_upgrade_cost(&node, current_level) }))
+        }
+        "canPurchasePrestigeUpgrade" => {
+            let node: PrestigeUpgradeNode = decode_field(&request, "node", operation)?;
+            let save: PrestigeUpgradeSave = decode_field(&request, "save", operation)?;
+            let result = can_purchase_prestige_upgrade(&node, &save);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode prestige eligibility: {error}"))
+        }
+        "purchasePrestigeUpgrade" => {
+            let node: PrestigeUpgradeNode = decode_field(&request, "node", operation)?;
+            let save: PrestigeUpgradeSave = decode_field(&request, "save", operation)?;
+            let result = purchase_prestige_upgrade(&node, &save);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode prestige purchase: {error}"))
+        }
+        "calibrationCost" => {
+            let base_cost_rev: f64 = decode_field(&request, "baseCostRev", operation)?;
+            let cost_growth: f64 = decode_field(&request, "costGrowth", operation)?;
+            let current_level: f64 = decode_field(&request, "currentLevel", operation)?;
+            Ok(json!({ "cost": calibration_cost(base_cost_rev, cost_growth, current_level) }))
+        }
+        "purchaseCalibration" => {
+            let mut save: Value = decode_field(&request, "save", operation)?;
+            let id: String = decode_field(&request, "id", operation)?;
+            let base_cost_rev: f64 = decode_field(&request, "baseCostRev", operation)?;
+            let cost_growth: f64 = decode_field(&request, "costGrowth", operation)?;
+            let max_level: f64 = decode_field(&request, "maxLevel", operation)?;
+            let (purchased, cost, level) = purchase_calibration(
+                &mut save, &id, base_cost_rev, cost_growth, max_level
+            );
+            Ok(json!({ "save": save, "purchased": purchased, "cost": cost, "level": level }))
+        }
+        "unlockTuning" => {
+            let mut save: Value = decode_field(&request, "save", operation)?;
+            let id: String = decode_field(&request, "id", operation)?;
+            let cost: f64 = decode_field(&request, "cost", operation)?;
+            let research_id: Option<String> = request.get("researchId")
+                .and_then(Value::as_str).map(str::to_owned);
+            let (purchased, cost) = unlock_tuning(&mut save, &id, cost, research_id.as_deref());
+            Ok(json!({ "save": save, "purchased": purchased, "cost": cost }))
+        }
+        "selectTuning" => {
+            let mut save: Value = decode_field(&request, "save", operation)?;
+            let id: String = decode_field(&request, "id", operation)?;
+            let selected = select_tuning(&mut save, &id);
+            Ok(json!({ "save": save, "selected": selected }))
+        }
+        "maintenanceCost" => {
+            let save: Value = decode_field(&request, "save", operation)?;
+            Ok(json!({ "cost": maintenance_cost(&save) }))
+        }
+        "purchaseMaintenance" => {
+            let mut save: Value = decode_field(&request, "save", operation)?;
+            let (purchased, cost) = purchase_maintenance(&mut save);
+            Ok(json!({ "save": save, "purchased": purchased, "cost": cost }))
+        }
+        "applyFixedRevolutionReward" => {
+            let mut save: Value = decode_field(&request, "save", operation)?;
+            let signed_revolutions_delta: f64 = decode_field(&request, "signedRevolutionsDelta", operation)?;
+            let earned = apply_fixed_revolution_reward(&mut save, signed_revolutions_delta);
+            Ok(json!({ "save": save, "earned": earned }))
         }
         "checksum" => {
             let request: ChecksumRequest = decode_request(&request, operation)?;
