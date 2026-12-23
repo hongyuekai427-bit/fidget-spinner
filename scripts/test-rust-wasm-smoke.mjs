@@ -51,6 +51,25 @@ const dispatchedSave = JSON.parse(wasm.process_json(JSON.stringify({
 assert.equal(dispatchedSave.save.savedAt, 1700000000000);
 assert.equal(dispatchedSave.save.currencies.spinPoints, 0);
 
+const dispatchedEnvelope = JSON.parse(wasm.process_json(JSON.stringify({
+  operation: 'encodeSave',
+  saveJson: JSON.stringify(normalizedSave),
+  nowMs: 1700000000001,
+})));
+assert.equal(dispatchedEnvelope.json.magic, 'INFINITE_SPIN_SAVE');
+
+const dispatchedChecksum = JSON.parse(wasm.process_json(JSON.stringify({
+  operation: 'checksum',
+  json: '{}',
+})));
+assert.equal(typeof dispatchedChecksum.checksum, 'string');
+assert.ok(dispatchedChecksum.checksum.length > 0);
+
+const unknownOperation = JSON.parse(wasm.process_json(JSON.stringify({ operation: 'notAnOperation' })));
+assert.match(unknownOperation.error, /Unknown operation/);
+const malformedDispatch = JSON.parse(wasm.process_json('{invalid-json'));
+assert.equal(typeof malformedDispatch.error, 'string');
+
 const normalizedSave = JSON.parse(wasm.normalize_save_json('{"version":1,"currencies":{}}', 1700000000000));
 assert.equal(normalizedSave.savedAt, 1700000000000);
 assert.equal(normalizedSave.currencies.spinPoints, 0);
@@ -70,4 +89,4 @@ assert.throws(
   'malformed JSON should be rejected at the WASM boundary',
 );
 
-console.log('Rust WASM JavaScript smoke test passed: physics and save exports, envelope round-trip, checksum, and invalid-input handling.');
+console.log('Rust WASM JavaScript smoke test passed: physics and save exports, dispatcher defaults, envelope round-trip, checksum, and JSON error handling.');
