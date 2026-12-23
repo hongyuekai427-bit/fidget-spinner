@@ -1,4 +1,13 @@
 [workspace]
-members = ["crates/spinner-game", "crates/spinner-app"]
-default-members = ["crates/spinner-game", "crates/spinner-app"]
 resolver = "3"
+members = ["crates/spinner-core", "crates/spinner-game", "crates/spinner-app"]
+default-members = ["crates/spinner-game", "crates/spinner-app"]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-3.0-only"
+rust-version = "1.85"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }

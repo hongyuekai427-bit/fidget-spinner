@@ -21,14 +21,19 @@ import { BODY_FAMILIES, BODY_UPGRADES, BODY_UPGRADE_MAP } from './game/data/body
 import {
   CALIBRATION_MAP,
   EXPERIMENTAL_TUNING_MAP,
-  getCalibrationCostRev,
-  getEquipmentManufacturingReqs,
-  getMaterialManufacturingReqs,
-  getTierUnlockRevCost,
 } from './game/data/engineering';
 import { EQUIPMENT_MAP } from './game/data/equipment';
 import { EVOLUTION_MAP } from './game/data/evolutions';
 import { MATERIALS } from './game/data/materials';
+import { purchasePrestigeUpgrade } from './game/prestigeRules';
+import { purchaseUpgradeLevel, purchaseUpgradeTierUnlock } from './game/upgradeRules';
+import { purchaseEquipmentUpgrade } from './game/equipmentRules';
+import { manufactureEquipment } from './game/equipmentManufacturingRules';
+import { manufactureMaterial } from './game/materialManufacturingRules';
+import { purchaseEvolution } from './game/evolutionManufacturingRules';
+import { getMaintenanceCost, purchaseMaintenance } from './game/maintenanceRules';
+import { purchaseCalibration, selectExperimentalTuning, unlockExperimentalTuning } from './game/engineeringRules';
+import { purchaseResearch } from './game/researchRules';
 import { PRESTIGE_UPGRADES, RESEARCH_NODES, SPIN_TECHNIQUES } from './game/data/researchAndPrestige';
 import {
   applyBrakeStop,
@@ -39,7 +44,6 @@ import {
   buyAllMaterialsHighestTierFirst,
   buyAllNodesHighestTierFirst,
   canUnlockEvolution,
-  canUnlockUpgrade,
   computeEffectiveStats,
   createDefaultSave,
   createInitialPhysics,
@@ -48,9 +52,6 @@ import {
   formatNum,
   getEquipmentUpgradeCost,
   getEvolutionCost,
-  getMaintenanceCost,
-  getUpgradeCost,
-  isTierNodeUnlocked,
   performPrestigeReset,
   previewBulkCounts,
   stepPhysics,
@@ -379,17 +380,14 @@ export default function App() {
     const node = BEARING_UPGRADE_MAP[nodeId];
     if (!node) return;
     const s = saveRef.current;
-    const lvl = s.bearingUpgrades[nodeId] ?? 0;
-    if (node.maxLevel > 0 && lvl >= node.maxLevel) return;
-    if (!canUnlockUpgrade(node, s.bearingUpgrades, s).unlocked) return;
-    const cost = getUpgradeCost(node, lvl);
-    if (s.currencies[node.costCurrency] < cost) return;
-    s.currencies[node.costCurrency] -= cost;
-    s.bearingUpgrades[nodeId] = lvl + 1;
+    const result = purchaseUpgradeLevel(node, s.bearingUpgrades, s);
+    if (!result.purchased) return;
+    s.currencies[node.costCurrency] = result.balance;
+    s.bearingUpgrades = result.levelsMap;
     audioRef.current?.playUpgradeChime(node.tier);
     recalcStats();
     performSave(false);
-    if (lvl === 0) {
+    if (result.level === 1) {
       triggerInstallCutscene(resolveCutscenePartFromBearingFamily(node.familyId));
     }
   }, [recalcStats, performSave, triggerInstallCutscene]);
@@ -398,17 +396,14 @@ export default function App() {
     const node = BODY_UPGRADE_MAP[nodeId];
     if (!node) return;
     const s = saveRef.current;
-    const lvl = s.bodyUpgrades[nodeId] ?? 0;
-    if (node.maxLevel > 0 && lvl >= node.maxLevel) return;
-    if (!canUnlockUpgrade(node, s.bodyUpgrades, s).unlocked) return;
-    const cost = getUpgradeCost(node, lvl);
-    if (s.currencies[node.costCurrency] < cost) return;
-    s.currencies[node.costCurrency] -= cost;
-    s.bodyUpgrades[nodeId] = lvl + 1;
+    const result = purchaseUpgradeLevel(node, s.bodyUpgrades, s);
+    if (!result.purchased) return;
+    s.currencies[node.costCurrency] = result.balance;
+    s.bodyUpgrades = result.levelsMap;
     audioRef.current?.playUpgradeChime(node.tier);
     recalcStats();
     performSave(false);
-    if (lvl === 0) {
+    if (result.level === 1) {
       triggerInstallCutscene(resolveCutscenePartFromBodyFamily(node.familyId));
     }
   }, [recalcStats, performSave, triggerInstallCutscene]);
@@ -418,14 +413,11 @@ export default function App() {
     if (!node) return;
     const s = saveRef.current;
     const levelsMap = mode === 'bearings' ? s.bearingUpgrades : s.bodyUpgrades;
-    if (isTierNodeUnlocked(node, levelsMap, s)) return;
-    if (node.minPrestige && s.prestigeTier < node.minPrestige) return;
-    if (!node.prerequisites.every((p) => (levelsMap[p] ?? 0) > 0)) return;
-    const revCost = getTierUnlockRevCost(node.tier);
-    if (s.currencies.revolutions < revCost) return;
-    s.currencies.revolutions -= revCost;
-    if (!s.unlockedTierIds) s.unlockedTierIds = [];
-    if (!s.unlockedTierIds.includes(nodeId)) s.unlockedTierIds.push(nodeId);
+    const result = purchaseUpgradeTierUnlock(node, levelsMap, s);
+    if (!result.purchased) return;
+    s.currencies.revolutions = result.revolutions;
+    s.unlockedTierIds = result.unlockedTierIds;
+    const revCost = result.cost;
     audioRef.current?.playUpgradeChime(Math.min(6, node.tier));
     showToast(`Tier ${node.tier} unlocked: ${node.name} (-${formatNum(revCost)} REV)`);
     syncUi(true);
@@ -436,15 +428,10 @@ export default function App() {
     const cal = CALIBRATION_MAP[calId];
     if (!cal) return;
     const s = saveRef.current;
-    if (!s.calibrationLevels) s.calibrationLevels = {};
-    const lvl = s.calibrationLevels[calId] ?? 0;
-    if (lvl >= cal.maxLevel) return;
-    const cost = getCalibrationCostRev(cal, lvl);
-    if (s.currencies.revolutions < cost) return;
-    s.currencies.revolutions -= cost;
-    s.calibrationLevels[calId] = lvl + 1;
+    const result = purchaseCalibration(s, calId, cal.baseCostRev, cal.costGrowth, cal.maxLevel);
+    if (!result.purchased) return;
     audioRef.current?.playUpgradeChime(4);
-    showToast(`Calibrated ${cal.name} to Lv ${lvl + 1}`);
+    showToast(`Calibrated ${cal.name} to Lv ${result.level}`);
     recalcStats();
     performSave(false);
   }, [recalcStats, performSave, showToast]);
@@ -453,13 +440,8 @@ export default function App() {
     const tune = EXPERIMENTAL_TUNING_MAP[tuningId];
     if (!tune) return;
     const s = saveRef.current;
-    if (!s.unlockedTunings) s.unlockedTunings = ['tune_balanced'];
-    if (s.unlockedTunings.includes(tuningId)) return;
-    if (tune.requiresResearchId && !s.research.includes(tune.requiresResearchId)) return;
-    if (s.currencies.revolutions < tune.unlockCostRev) return;
-    s.currencies.revolutions -= tune.unlockCostRev;
-    s.unlockedTunings.push(tuningId);
-    s.activeTuningId = tuningId;
+    const result = unlockExperimentalTuning(s, tuningId, tune.unlockCostRev, tune.requiresResearchId);
+    if (!result.purchased) return;
     audioRef.current?.playEvolutionChord();
     showToast(`Experimental tuning unlocked & active: ${tune.name}`);
     recalcStats();
@@ -468,8 +450,7 @@ export default function App() {
 
   const handleSelectTuning = useCallback((tuningId: string) => {
     const s = saveRef.current;
-    if (tuningId !== 'tune_balanced' && !(s.unlockedTunings?.includes(tuningId))) return;
-    s.activeTuningId = tuningId;
+    if (!selectExperimentalTuning(s, tuningId)) return;
     audioRef.current?.playUpgradeChime(2);
     recalcStats();
     performSave(false);
@@ -478,15 +459,12 @@ export default function App() {
   const handleUnlockMaterial = useCallback((matId: string) => {
     const mat = MATERIALS.find((m) => m.id === matId);
     const s = saveRef.current;
-    if (!mat || s.unlockedMaterials.includes(matId)) return;
-    const reqs = getMaterialManufacturingReqs(mat);
-    if (reqs.researchId && !s.research.includes(reqs.researchId)) return;
-    if (s.currencies[mat.costCurrency] < mat.unlockCost) return;
-    if (s.currencies.revolutions < reqs.revCost) return;
-    s.currencies[mat.costCurrency] -= mat.unlockCost;
-    s.currencies.revolutions -= reqs.revCost;
-    s.unlockedMaterials.push(matId);
-    s.selectedMaterialId = matId;
+    if (!mat) return;
+    const result = manufactureMaterial(mat, s);
+    if (!result.purchased) return;
+    s.currencies = result.currencies;
+    s.unlockedMaterials = result.unlockedMaterials;
+    s.selectedMaterialId = result.selectedMaterialId;
     audioRef.current?.playUpgradeChime(mat.tier);
     showToast(`Material unlocked: ${mat.name}`);
     recalcStats();
@@ -503,16 +481,12 @@ export default function App() {
   const handleUnlockEquipment = useCallback((id: string) => {
     const item = EQUIPMENT_MAP[id];
     const s = saveRef.current;
-    if (!item || s.unlockedEquipment.includes(id)) return;
-    if (item.minPrestige && s.prestigeTier < item.minPrestige) return;
-    const reqs = getEquipmentManufacturingReqs(item);
-    if (reqs.researchId && !s.research.includes(reqs.researchId)) return;
-    if (s.currencies[item.costCurrency] < item.unlockCost) return;
-    if (s.currencies.revolutions < reqs.revCost) return;
-    s.currencies[item.costCurrency] -= item.unlockCost;
-    s.currencies.revolutions -= reqs.revCost;
-    s.unlockedEquipment.push(id);
-    s.equipped[item.slot] = id;
+    if (!item) return;
+    const result = manufactureEquipment(item, s);
+    if (!result.purchased) return;
+    s.currencies = result.currencies;
+    s.unlockedEquipment = result.unlockedEquipment;
+    s.equipped = result.equipped;
     audioRef.current?.playUpgradeChime(4);
     showToast(`Manufactured & equipped: ${item.name}`);
     recalcStats();
@@ -531,12 +505,14 @@ export default function App() {
     const item = EQUIPMENT_MAP[id];
     const s = saveRef.current;
     if (!item || !s.unlockedEquipment.includes(id)) return;
-    const lvl = s.equipmentLevels[id] ?? 0;
-    if (lvl >= item.maxUpgradeLevel) return;
-    const cost = getEquipmentUpgradeCost(item.upgradeBaseCost, lvl);
-    if (s.currencies.spinPoints < cost) return;
-    s.currencies.spinPoints -= cost;
-    s.equipmentLevels[id] = lvl + 1;
+    const result = purchaseEquipmentUpgrade(item, {
+      spinPoints: s.currencies.spinPoints,
+      unlockedEquipment: s.unlockedEquipment,
+      equipmentLevels: s.equipmentLevels,
+    });
+    if (!result.purchased) return;
+    s.currencies.spinPoints = result.spinPoints;
+    s.equipmentLevels = result.equipmentLevels;
     audioRef.current?.playUpgradeChime(5);
     recalcStats();
     performSave(false);
@@ -546,31 +522,13 @@ export default function App() {
     const evo = EVOLUTION_MAP[evoId];
     const s = saveRef.current;
     if (!evo) return;
-    const stage = s.evolutions[evoId] ?? 0;
-    if (stage >= evo.stages) return;
-    if (!canUnlockEvolution(evo, s).unlocked) return;
-    const cost = getEvolutionCost(evo, stage);
-    if (
-      s.currencies.spinPoints < cost.spinPoints ||
-      s.currencies.researchData < cost.researchData ||
-      s.currencies.materials < cost.materials ||
-      s.currencies.revolutions < cost.revolutions ||
-      s.currencies.prestigeTokens < cost.prestigeTokens
-    ) {
-      return;
-    }
-    s.currencies.spinPoints -= cost.spinPoints;
-    s.currencies.researchData -= cost.researchData;
-    s.currencies.materials -= cost.materials;
-    s.currencies.revolutions -= cost.revolutions;
-    s.currencies.prestigeTokens -= cost.prestigeTokens;
-    s.evolutions[evoId] = stage + 1;
-    s.evolutionHistory.unshift({ id: evoId, stage: stage + 1, timestamp: Date.now() });
+    const result = purchaseEvolution(s, evoId);
+    if (!result.purchased) return;
     audioRef.current?.playEvolutionChord();
-    showToast(`Evolved ${evo.name} to Stage ${stage + 1}`);
+    showToast(`Evolved ${evo.name} to Stage ${result.stage}`);
     recalcStats();
     performSave(false);
-    if (stage === 0) {
+    if (result.stage === 1) {
       triggerInstallCutscene(resolveCutscenePartFromEvolutionCategory(evo.category));
     }
   }, [recalcStats, performSave, showToast, triggerInstallCutscene]);
@@ -642,12 +600,11 @@ export default function App() {
   const handleUnlockResearch = useCallback((id: string) => {
     const node = RESEARCH_NODES.find((r) => r.id === id);
     const s = saveRef.current;
-    if (!node || s.research.includes(id)) return;
-    if (node.minPrestige && s.prestigeTier < node.minPrestige) return;
-    if (!node.prerequisites.every((p) => s.research.includes(p))) return;
-    if (s.currencies.researchData < node.cost) return;
-    s.currencies.researchData -= node.cost;
-    s.research.push(id);
+    if (!node) return;
+    const result = purchaseResearch(node, s);
+    if (!result.purchased) return;
+    s.currencies.researchData = result.researchData;
+    s.research = result.research;
     audioRef.current?.playUpgradeChime(6);
     showToast(`Research completed: ${node.name}`);
     recalcStats();
@@ -667,12 +624,14 @@ export default function App() {
     const pu = PRESTIGE_UPGRADES.find((p) => p.id === id);
     const s = saveRef.current;
     if (!pu || s.prestigeTier < pu.minPrestigeTier) return;
-    const lvl = s.prestigeUpgrades[id] ?? 0;
-    if (lvl >= pu.maxLevel) return;
-    const cost = Math.round(pu.baseCost * Math.pow(pu.costGrowth, lvl));
-    if (s.currencies.prestigeTokens < cost) return;
-    s.currencies.prestigeTokens -= cost;
-    s.prestigeUpgrades[id] = lvl + 1;
+    const result = purchasePrestigeUpgrade(pu, {
+      prestigeTier: s.prestigeTier,
+      prestigeTokens: s.currencies.prestigeTokens,
+      prestigeUpgrades: s.prestigeUpgrades,
+    });
+    if (!result.purchased) return;
+    s.currencies.prestigeTokens = result.prestigeTokens;
+    s.prestigeUpgrades = result.prestigeUpgrades;
     audioRef.current?.playEvolutionChord();
     recalcStats();
     performSave(false);
@@ -680,14 +639,10 @@ export default function App() {
 
   const handleMaintenance = useCallback(() => {
     const s = saveRef.current;
-    const cost = getMaintenanceCost(s);
-    if (s.currencies.spinPoints < cost) return;
-    s.currencies.spinPoints -= cost;
+    const result = purchaseMaintenance(s);
+    if (!result.purchased) return;
     physicsRef.current.bearingCondition = 100;
     physicsRef.current.mechanicalCondition = 100;
-    s.bearingCondition = 100;
-    s.mechanicalCondition = 100;
-    s.stats.totalMaintenanceCount += 1;
     audioRef.current?.playUpgradeChime(3);
     showToast('Bearing cleaned & re-calibrated to 100%.');
     syncUi(true);

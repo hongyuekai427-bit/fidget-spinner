@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { getEquipmentManufacturingReqs } from '../game/data/engineering';
 import { EQUIPMENT_ITEMS, EQUIPMENT_MAP, EQUIPMENT_SLOTS } from '../game/data/equipment';
 import { RESEARCH_NODES } from '../game/data/researchAndPrestige';
+import { canUpgradeEquipment } from '../game/equipmentRules';
+import { canManufactureEquipment } from '../game/equipmentManufacturingRules';
 import {
   formatEffectSummary,
   formatNum,
   getCurrencyLabel,
-  getEquipmentUpgradeCost,
 } from '../game/physics';
 import { EquipmentSlotId, Rarity, SaveDataV1 } from '../game/types';
 
@@ -101,9 +102,15 @@ export function EquipmentPanel({
               const reqs = getEquipmentManufacturingReqs(item);
               const researchOk = !reqs.researchId || save.research.includes(reqs.researchId);
               const researchName = reqs.researchId ? RESEARCH_NODES.find((r) => r.id === reqs.researchId)?.name ?? reqs.researchId : undefined;
-              const canUnlock = prestigeOk && researchOk && save.currencies[item.costCurrency] >= item.unlockCost && save.currencies.revolutions >= reqs.revCost;
-              const upgCost = getEquipmentUpgradeCost(item.upgradeBaseCost, lvl);
-              const canUpgrade = unlocked && lvl < item.maxUpgradeLevel && save.currencies.spinPoints >= upgCost;
+              const manufacturingEligibility = canManufactureEquipment(item, save);
+              const canUnlock = manufacturingEligibility.canManufacture;
+              const upgradeEligibility = canUpgradeEquipment(item, {
+                spinPoints: save.currencies.spinPoints,
+                unlockedEquipment: save.unlockedEquipment,
+                equipmentLevels: save.equipmentLevels,
+              });
+              const upgCost = upgradeEligibility.cost;
+              const canUpgrade = upgradeEligibility.unlocked && !upgradeEligibility.maxed && upgradeEligibility.affordable;
               const baseEff = formatEffectSummary(item.baseEffect);
               const lvlEff = formatEffectSummary(item.effectPerLevel);
 

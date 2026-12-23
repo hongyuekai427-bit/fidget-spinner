@@ -1,0 +1,138 @@
+name: Rust Core Validation
+
+on:
+  push:
+    branches:
+      - rust-port
+  pull_request:
+    branches:
+      - rust-port
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install JavaScript dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Type-check TypeScript application and parity harnesses
+        run: bun run lint
+
+      - name: Export canonical game catalog
+        run: bun run export:rust-catalog
+
+      - name: Run Rust tests
+        run: cargo test --workspace
+
+      - name: Compare TypeScript and Rust physics behavior
+        run: bun run test:rust-parity
+
+      - name: Compare TypeScript and Rust scalar physics helpers
+        run: bun run test:rust-physics-math-parity
+
+      - name: Compare TypeScript and Rust save normalization
+        run: bun run test:rust-save-parity
+      - name: Compare TypeScript and Rust upgrade rules
+        run: bun run test:rust-upgrade-rules-parity
+
+      - name: Compare TypeScript and Rust research rules
+        run: bun run test:rust-research-rules-parity
+
+      - name: Compare TypeScript and Rust prestige upgrade rules
+        run: bun run test:rust-prestige-rules-parity
+
+      - name: Compare TypeScript and Rust prestige reset
+        run: bun run test:rust-prestige-reset-parity
+
+      - name: Compare TypeScript and Rust revolution rewards
+        run: bun run test:rust-revolution-reward-parity
+
+      - name: Compare TypeScript and Rust challenge and milestone rewards
+        run: bun run test:rust-challenge-rules-parity
+
+      - name: Compare TypeScript and Rust equipment upgrade rules
+        run: bun run test:rust-equipment-rules-parity
+
+      - name: Compare TypeScript and Rust equipment manufacturing rules
+        run: bun run test:rust-equipment-manufacturing-parity
+
+      - name: Compare TypeScript and Rust bulk equipment purchasing
+        run: bun run test:rust-equipment-bulk-parity
+
+      - name: Compare TypeScript and Rust material manufacturing rules
+        run: bun run test:rust-material-manufacturing-parity
+
+      - name: Compare TypeScript and Rust bulk material purchasing
+        run: bun run test:rust-material-bulk-parity
+
+      - name: Compare TypeScript and Rust bulk evolution purchasing
+        run: bun run test:rust-evolution-bulk-parity
+
+      - name: Compare TypeScript and Rust individual evolution purchasing
+        run: bun run test:rust-evolution-purchase-parity
+
+      - name: Compare TypeScript and Rust effective stats
+        run: bun run test:rust-effective-stats-parity
+
+      - name: Compare TypeScript and Rust maintenance rules
+        run: bun run test:rust-maintenance-parity
+
+      - name: Compare TypeScript and Rust engineering rules
+        run: bun run test:rust-engineering-parity
+
+      - name: Check Rust workspace
+        run: cargo check --workspace
+
+      - name: Build native shared library
+        run: cargo build -p spinner-core --release
+
+      - name: Compile and run native C ABI smoke test
+        shell: bash
+        run: |
+          cc scripts/native-abi-smoke.c -I crates/spinner-core/include -L target/release -lspinner_core -Wl,-rpath,"$PWD/target/release" -o target/native-abi-smoke
+          ./target/native-abi-smoke
+
+      - name: Install WebAssembly compilation target
+        run: rustup target add wasm32-unknown-unknown
+
+      - name: Build shared core for WebAssembly
+        run: cargo build -p spinner-core --release --target wasm32-unknown-unknown
+
+      - name: Install matching wasm-bindgen CLI
+        shell: bash
+        run: |
+          WASM_BINDGEN_VERSION="$(cargo tree -p spinner-core --target wasm32-unknown-unknown -i wasm-bindgen --prefix none | sed -n '1s/^wasm-bindgen v//p')"
+          test -n "$WASM_BINDGEN_VERSION"
+          cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
+
+      - name: Generate JavaScript bindings
+        run: wasm-bindgen target/wasm32-unknown-unknown/release/spinner_core.wasm --target web --out-dir target/wasm-pkg
+
+      - name: Smoke-test generated JavaScript bindings
+        run: bun run test:rust-wasm-smoke
+
+  native-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build native Windows DLL
+        run: cargo build -p spinner-core --release --target x86_64-pc-windows-msvc

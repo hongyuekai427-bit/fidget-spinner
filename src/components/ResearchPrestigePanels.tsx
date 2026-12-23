@@ -14,6 +14,7 @@ import {
   getNextPrestigeTier,
 } from '../game/physics';
 import { ResearchNodeDef, SaveDataV1 } from '../game/types';
+import { canPurchasePrestigeUpgrade } from '../game/prestigeRules';
 
 const BRANCHES: Array<{ id: 'all' | ResearchNodeDef['branch']; label: string }> = [
   { id: 'all', label: 'All (30)' },
@@ -212,10 +213,12 @@ export function PrestigePanel({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {PRESTIGE_UPGRADES.map((pu) => {
               const lvl = save.prestigeUpgrades[pu.id] ?? 0;
-              const maxed = lvl >= pu.maxLevel;
-              const unlocked = save.prestigeTier >= pu.minPrestigeTier;
-              const cost = Math.round(pu.baseCost * Math.pow(pu.costGrowth, lvl));
-              const affordable = unlocked && save.currencies.prestigeTokens >= cost;
+              const eligibility = canPurchasePrestigeUpgrade(pu, {
+                prestigeTier: save.prestigeTier,
+                prestigeTokens: save.currencies.prestigeTokens,
+                prestigeUpgrades: save.prestigeUpgrades,
+              });
+              const { maxed, unlocked, cost, affordable } = eligibility;
               return (
                 <div key={pu.id} className="p-3.5 rounded border border-white/10 bg-[#131720]">
                   <div className="flex items-start justify-between gap-2">
