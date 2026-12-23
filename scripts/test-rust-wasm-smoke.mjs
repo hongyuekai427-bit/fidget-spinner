@@ -80,8 +80,8 @@ const effectiveStatsCatalog = JSON.stringify({
 });
 const dispatchedEffectiveStats = JSON.parse(wasm.process_json(JSON.stringify({
   operation: 'computeEffectiveStats',
-  catalogJson: effectiveStatsCatalog,
-  saveJson: JSON.stringify({ selectedMaterialId: 'test_material' }),
+  catalog: JSON.parse(effectiveStatsCatalog),
+  save: { selectedMaterialId: 'test_material' },
 })));
 assert.equal(dispatchedEffectiveStats.bodyMaterial.id, 'test_material');
 assert.equal(dispatchedEffectiveStats.massGrams, 22);
@@ -89,7 +89,7 @@ assert.equal(dispatchedEffectiveStats.massGrams, 22);
 const missingEffectiveStatsCatalog = JSON.parse(wasm.process_json(JSON.stringify({
   operation: 'computeEffectiveStats',
 })));
-assert.equal(missingEffectiveStatsCatalog.error, 'Missing catalogJson for computeEffectiveStats operation');
+assert.equal(missingEffectiveStatsCatalog.error, 'Missing catalog for computeEffectiveStats operation');
 
 const unknownOperation = JSON.parse(wasm.process_json(JSON.stringify({ operation: 'notAnOperation' })));
 assert.match(unknownOperation.error, /Unknown operation/);
