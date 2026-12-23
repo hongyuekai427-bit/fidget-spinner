@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCheck,
   ChevronDown,
   ChevronUp,
   Film,
+  Unlock,
   Volume2,
   VolumeX,
   Wrench,
@@ -11,6 +13,7 @@ import {
 import { AsmrAudioEngine } from './game/audio';
 import {
   CutsceneTargetPart,
+  PrestigeCutsceneInfo,
   resolveCutscenePartFromBearingFamily,
   resolveCutscenePartFromBodyFamily,
   resolveCutscenePartFromEquipmentSlot,
@@ -21,19 +24,14 @@ import { BODY_FAMILIES, BODY_UPGRADES, BODY_UPGRADE_MAP } from './game/data/body
 import {
   CALIBRATION_MAP,
   EXPERIMENTAL_TUNING_MAP,
+  getCalibrationCostRev,
+  getEquipmentManufacturingReqs,
+  getMaterialManufacturingReqs,
+  getTierUnlockRevCost,
 } from './game/data/engineering';
 import { EQUIPMENT_MAP } from './game/data/equipment';
 import { EVOLUTION_MAP } from './game/data/evolutions';
 import { MATERIALS } from './game/data/materials';
-import { purchasePrestigeUpgrade } from './game/prestigeRules';
-import { purchaseUpgradeLevel, purchaseUpgradeTierUnlock } from './game/upgradeRules';
-import { purchaseEquipmentUpgrade } from './game/equipmentRules';
-import { manufactureEquipment } from './game/equipmentManufacturingRules';
-import { manufactureMaterial } from './game/materialManufacturingRules';
-import { purchaseEvolution } from './game/evolutionManufacturingRules';
-import { getMaintenanceCost, purchaseMaintenance } from './game/maintenanceRules';
-import { purchaseCalibration, selectExperimentalTuning, unlockExperimentalTuning } from './game/engineeringRules';
-import { purchaseResearch } from './game/researchRules';
 import { PRESTIGE_UPGRADES, RESEARCH_NODES, SPIN_TECHNIQUES } from './game/data/researchAndPrestige';
 import {
   applyBrakeStop,
@@ -44,17 +42,26 @@ import {
   buyAllMaterialsHighestTierFirst,
   buyAllNodesHighestTierFirst,
   canUnlockEvolution,
+  canUnlockUpgrade,
   computeEffectiveStats,
+  computePrestigeReward,
   createDefaultSave,
   createInitialPhysics,
+  equipBestLoadout,
   evaluateMilestonesAndChallenges,
   formatDuration,
   formatNum,
   getEquipmentUpgradeCost,
   getEvolutionCost,
+  getMaintenanceCost,
+  getNextPrestigeTier,
+  getUpgradeCost,
+  isTierNodeUnlocked,
   performPrestigeReset,
   previewBulkCounts,
+  previewEquipBestCount,
   stepPhysics,
+  unlockCategoryContent,
 } from './game/physics';
 import {
   clearStoredSave,
@@ -134,6 +141,12 @@ export default function App() {
   const [activeNav, setActiveNav] = useState<NavSection>('spinner');
   const [upgradeTab, setUpgradeTab] = useState<UpgradeSubTab>('bearings');
   const [cutsceneActive, setCutsceneActive] = useState(false);
+  const [prestigeOverlay, setPrestigeOverlay] = useState<{
+    active: boolean;
+    flashOpacity: number;
+    titleOpacity: number;
+    info: PrestigeCutsceneInfo | null;
+  }>({ active: false, flashOpacity: 0, titleOpacity: 0, info: null });
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [saveSnapshot, setSaveSnapshot] = useState<SaveDataV1>(() => ({ ...initialLoad.data }));
   const [physicsSnapshot, setPhysicsSnapshot] = useState<PhysicsState>(() => ({ ...physicsRef.current }));
@@ -380,14 +393,17 @@ export default function App() {
     const node = BEARING_UPGRADE_MAP[nodeId];
     if (!node) return;
     const s = saveRef.current;
-    const result = purchaseUpgradeLevel(node, s.bearingUpgrades, s);
-    if (!result.purchased) return;
-    s.currencies[node.costCurrency] = result.balance;
-    s.bearingUpgrades = result.levelsMap;
+    const lvl = s.bearingUpgrades[nodeId] ?? 0;
+    if (node.maxLevel > 0 && lvl >= node.maxLevel) return;
+    if (!canUnlockUpgrade(node, s.bearingUpgrades, s).unlocked) return;
+    const cost = getUpgradeCost(node, lvl);
+    if (s.currencies[node.costCurrency] < cost) return;
+    s.currencies[node.costCurrency] -= cost;
+    s.bearingUpgrades[nodeId] = lvl + 1;
     audioRef.current?.playUpgradeChime(node.tier);
     recalcStats();
     performSave(false);
-    if (result.level === 1) {
+    if (lvl === 0) {
       triggerInstallCutscene(resolveCutscenePartFromBearingFamily(node.familyId));
     }
   }, [recalcStats, performSave, triggerInstallCutscene]);
@@ -396,14 +412,17 @@ export default function App() {
     const node = BODY_UPGRADE_MAP[nodeId];
     if (!node) return;
     const s = saveRef.current;
-    const result = purchaseUpgradeLevel(node, s.bodyUpgrades, s);
-    if (!result.purchased) return;
-    s.currencies[node.costCurrency] = result.balance;
-    s.bodyUpgrades = result.levelsMap;
+    const lvl = s.bodyUpgrades[nodeId] ?? 0;
+    if (node.maxLevel > 0 && lvl >= node.maxLevel) return;
+    if (!canUnlockUpgrade(node, s.bodyUpgrades, s).unlocked) return;
+    const cost = getUpgradeCost(node, lvl);
+    if (s.currencies[node.costCurrency] < cost) return;
+    s.currencies[node.costCurrency] -= cost;
+    s.bodyUpgrades[nodeId] = lvl + 1;
     audioRef.current?.playUpgradeChime(node.tier);
     recalcStats();
     performSave(false);
-    if (result.level === 1) {
+    if (lvl === 0) {
       triggerInstallCutscene(resolveCutscenePartFromBodyFamily(node.familyId));
     }
   }, [recalcStats, performSave, triggerInstallCutscene]);
@@ -413,11 +432,14 @@ export default function App() {
     if (!node) return;
     const s = saveRef.current;
     const levelsMap = mode === 'bearings' ? s.bearingUpgrades : s.bodyUpgrades;
-    const result = purchaseUpgradeTierUnlock(node, levelsMap, s);
-    if (!result.purchased) return;
-    s.currencies.revolutions = result.revolutions;
-    s.unlockedTierIds = result.unlockedTierIds;
-    const revCost = result.cost;
+    if (isTierNodeUnlocked(node, levelsMap, s)) return;
+    if (node.minPrestige && s.prestigeTier < node.minPrestige) return;
+    if (!node.prerequisites.every((p) => (levelsMap[p] ?? 0) > 0)) return;
+    const revCost = getTierUnlockRevCost(node.tier);
+    if (s.currencies.revolutions < revCost) return;
+    s.currencies.revolutions -= revCost;
+    if (!s.unlockedTierIds) s.unlockedTierIds = [];
+    if (!s.unlockedTierIds.includes(nodeId)) s.unlockedTierIds.push(nodeId);
     audioRef.current?.playUpgradeChime(Math.min(6, node.tier));
     showToast(`Tier ${node.tier} unlocked: ${node.name} (-${formatNum(revCost)} REV)`);
     syncUi(true);
@@ -428,10 +450,15 @@ export default function App() {
     const cal = CALIBRATION_MAP[calId];
     if (!cal) return;
     const s = saveRef.current;
-    const result = purchaseCalibration(s, calId, cal.baseCostRev, cal.costGrowth, cal.maxLevel);
-    if (!result.purchased) return;
+    if (!s.calibrationLevels) s.calibrationLevels = {};
+    const lvl = s.calibrationLevels[calId] ?? 0;
+    if (lvl >= cal.maxLevel) return;
+    const cost = getCalibrationCostRev(cal, lvl);
+    if (s.currencies.revolutions < cost) return;
+    s.currencies.revolutions -= cost;
+    s.calibrationLevels[calId] = lvl + 1;
     audioRef.current?.playUpgradeChime(4);
-    showToast(`Calibrated ${cal.name} to Lv ${result.level}`);
+    showToast(`Calibrated ${cal.name} to Lv ${lvl + 1}`);
     recalcStats();
     performSave(false);
   }, [recalcStats, performSave, showToast]);
@@ -440,8 +467,13 @@ export default function App() {
     const tune = EXPERIMENTAL_TUNING_MAP[tuningId];
     if (!tune) return;
     const s = saveRef.current;
-    const result = unlockExperimentalTuning(s, tuningId, tune.unlockCostRev, tune.requiresResearchId);
-    if (!result.purchased) return;
+    if (!s.unlockedTunings) s.unlockedTunings = ['tune_balanced'];
+    if (s.unlockedTunings.includes(tuningId)) return;
+    if (tune.requiresResearchId && !s.research.includes(tune.requiresResearchId)) return;
+    if (s.currencies.revolutions < tune.unlockCostRev) return;
+    s.currencies.revolutions -= tune.unlockCostRev;
+    s.unlockedTunings.push(tuningId);
+    s.activeTuningId = tuningId;
     audioRef.current?.playEvolutionChord();
     showToast(`Experimental tuning unlocked & active: ${tune.name}`);
     recalcStats();
@@ -450,7 +482,8 @@ export default function App() {
 
   const handleSelectTuning = useCallback((tuningId: string) => {
     const s = saveRef.current;
-    if (!selectExperimentalTuning(s, tuningId)) return;
+    if (tuningId !== 'tune_balanced' && !(s.unlockedTunings?.includes(tuningId))) return;
+    s.activeTuningId = tuningId;
     audioRef.current?.playUpgradeChime(2);
     recalcStats();
     performSave(false);
@@ -459,12 +492,15 @@ export default function App() {
   const handleUnlockMaterial = useCallback((matId: string) => {
     const mat = MATERIALS.find((m) => m.id === matId);
     const s = saveRef.current;
-    if (!mat) return;
-    const result = manufactureMaterial(mat, s);
-    if (!result.purchased) return;
-    s.currencies = result.currencies;
-    s.unlockedMaterials = result.unlockedMaterials;
-    s.selectedMaterialId = result.selectedMaterialId;
+    if (!mat || s.unlockedMaterials.includes(matId)) return;
+    const reqs = getMaterialManufacturingReqs(mat);
+    if (reqs.researchId && !s.research.includes(reqs.researchId)) return;
+    if (s.currencies[mat.costCurrency] < mat.unlockCost) return;
+    if (s.currencies.revolutions < reqs.revCost) return;
+    s.currencies[mat.costCurrency] -= mat.unlockCost;
+    s.currencies.revolutions -= reqs.revCost;
+    s.unlockedMaterials.push(matId);
+    s.selectedMaterialId = matId;
     audioRef.current?.playUpgradeChime(mat.tier);
     showToast(`Material unlocked: ${mat.name}`);
     recalcStats();
@@ -481,12 +517,16 @@ export default function App() {
   const handleUnlockEquipment = useCallback((id: string) => {
     const item = EQUIPMENT_MAP[id];
     const s = saveRef.current;
-    if (!item) return;
-    const result = manufactureEquipment(item, s);
-    if (!result.purchased) return;
-    s.currencies = result.currencies;
-    s.unlockedEquipment = result.unlockedEquipment;
-    s.equipped = result.equipped;
+    if (!item || s.unlockedEquipment.includes(id)) return;
+    if (item.minPrestige && s.prestigeTier < item.minPrestige) return;
+    const reqs = getEquipmentManufacturingReqs(item);
+    if (reqs.researchId && !s.research.includes(reqs.researchId)) return;
+    if (s.currencies[item.costCurrency] < item.unlockCost) return;
+    if (s.currencies.revolutions < reqs.revCost) return;
+    s.currencies[item.costCurrency] -= item.unlockCost;
+    s.currencies.revolutions -= reqs.revCost;
+    s.unlockedEquipment.push(id);
+    s.equipped[item.slot] = id;
     audioRef.current?.playUpgradeChime(4);
     showToast(`Manufactured & equipped: ${item.name}`);
     recalcStats();
@@ -505,14 +545,12 @@ export default function App() {
     const item = EQUIPMENT_MAP[id];
     const s = saveRef.current;
     if (!item || !s.unlockedEquipment.includes(id)) return;
-    const result = purchaseEquipmentUpgrade(item, {
-      spinPoints: s.currencies.spinPoints,
-      unlockedEquipment: s.unlockedEquipment,
-      equipmentLevels: s.equipmentLevels,
-    });
-    if (!result.purchased) return;
-    s.currencies.spinPoints = result.spinPoints;
-    s.equipmentLevels = result.equipmentLevels;
+    const lvl = s.equipmentLevels[id] ?? 0;
+    if (lvl >= item.maxUpgradeLevel) return;
+    const cost = getEquipmentUpgradeCost(item.upgradeBaseCost, lvl);
+    if (s.currencies.spinPoints < cost) return;
+    s.currencies.spinPoints -= cost;
+    s.equipmentLevels[id] = lvl + 1;
     audioRef.current?.playUpgradeChime(5);
     recalcStats();
     performSave(false);
@@ -522,13 +560,31 @@ export default function App() {
     const evo = EVOLUTION_MAP[evoId];
     const s = saveRef.current;
     if (!evo) return;
-    const result = purchaseEvolution(s, evoId);
-    if (!result.purchased) return;
+    const stage = s.evolutions[evoId] ?? 0;
+    if (stage >= evo.stages) return;
+    if (!canUnlockEvolution(evo, s).unlocked) return;
+    const cost = getEvolutionCost(evo, stage);
+    if (
+      s.currencies.spinPoints < cost.spinPoints ||
+      s.currencies.researchData < cost.researchData ||
+      s.currencies.materials < cost.materials ||
+      s.currencies.revolutions < cost.revolutions ||
+      s.currencies.prestigeTokens < cost.prestigeTokens
+    ) {
+      return;
+    }
+    s.currencies.spinPoints -= cost.spinPoints;
+    s.currencies.researchData -= cost.researchData;
+    s.currencies.materials -= cost.materials;
+    s.currencies.revolutions -= cost.revolutions;
+    s.currencies.prestigeTokens -= cost.prestigeTokens;
+    s.evolutions[evoId] = stage + 1;
+    s.evolutionHistory.unshift({ id: evoId, stage: stage + 1, timestamp: Date.now() });
     audioRef.current?.playEvolutionChord();
-    showToast(`Evolved ${evo.name} to Stage ${result.stage}`);
+    showToast(`Evolved ${evo.name} to Stage ${stage + 1}`);
     recalcStats();
     performSave(false);
-    if (result.stage === 1) {
+    if (stage === 0) {
       triggerInstallCutscene(resolveCutscenePartFromEvolutionCategory(evo.category));
     }
   }, [recalcStats, performSave, showToast, triggerInstallCutscene]);
@@ -597,14 +653,46 @@ export default function App() {
     }
   }, [upgradeTab, recalcStats, performSave, showToast, triggerInstallCutscene]);
 
+  const handleUnlockAll = useCallback(() => {
+    const res = unlockCategoryContent(saveRef.current, upgradeTab);
+    if (res.unlockedCount <= 0) {
+      showToast(`All ${res.label} items are already unlocked`);
+      return;
+    }
+    audioRef.current?.playEvolutionChord();
+    showToast(`Unlocked ${res.label} (${res.unlockedCount} unlocked)`);
+    recalcStats();
+    performSave(false);
+  }, [upgradeTab, recalcStats, performSave, showToast]);
+
+  const handleEquipBest = useCallback(() => {
+    const res = equipBestLoadout(saveRef.current);
+    if (res.changedCount <= 0) {
+      showToast('Already wearing your best unlocked gear and material');
+      return;
+    }
+    audioRef.current?.playUpgradeChime(5);
+    showToast(
+      `Equipped best loadout (${res.changedCount} changed)${res.topName ? ` · Top: ${res.topName}` : ''}`,
+    );
+    recalcStats();
+    performSave(false);
+    if (res.topEquipmentSlot) {
+      triggerInstallCutscene(resolveCutscenePartFromEquipmentSlot(res.topEquipmentSlot));
+    } else if (res.materialChanged) {
+      triggerInstallCutscene('body');
+    }
+  }, [recalcStats, performSave, showToast, triggerInstallCutscene]);
+
   const handleUnlockResearch = useCallback((id: string) => {
     const node = RESEARCH_NODES.find((r) => r.id === id);
     const s = saveRef.current;
-    if (!node) return;
-    const result = purchaseResearch(node, s);
-    if (!result.purchased) return;
-    s.currencies.researchData = result.researchData;
-    s.research = result.research;
+    if (!node || s.research.includes(id)) return;
+    if (node.minPrestige && s.prestigeTier < node.minPrestige) return;
+    if (!node.prerequisites.every((p) => s.research.includes(p))) return;
+    if (s.currencies.researchData < node.cost) return;
+    s.currencies.researchData -= node.cost;
+    s.research.push(id);
     audioRef.current?.playUpgradeChime(6);
     showToast(`Research completed: ${node.name}`);
     recalcStats();
@@ -612,26 +700,58 @@ export default function App() {
   }, [recalcStats, performSave, showToast]);
 
   const handlePrestige = useCallback(() => {
-    saveRef.current = performPrestigeReset(saveRef.current);
-    physicsRef.current = createInitialPhysics(saveRef.current);
-    audioRef.current?.playEvolutionChord();
-    showToast(`Prestige Ascension ${saveRef.current.prestigeCount} complete!`);
-    recalcStats();
-    performSave(false);
+    const curSave = saveRef.current;
+    const nextTier = getNextPrestigeTier(curSave);
+    const rewardTokens = computePrestigeReward(curSave);
+    const previewInfo: PrestigeCutsceneInfo = {
+      prestigeCount: curSave.prestigeCount + 1,
+      prestigeTier: nextTier ? Math.max(curSave.prestigeTier, nextTier.tier) : curSave.prestigeTier,
+      tierName: nextTier ? nextTier.name : `Ascension Tier ${curSave.prestigeTier}`,
+      rewardTokens,
+    };
+
+    const scene = sceneRef.current;
+    if (!scene) {
+      saveRef.current = performPrestigeReset(saveRef.current);
+      physicsRef.current = createInitialPhysics(saveRef.current);
+      audioRef.current?.playPrestigeAscension();
+      showToast(`Prestige Ascension ${saveRef.current.prestigeCount} complete!`);
+      recalcStats();
+      performSave(false);
+      return;
+    }
+
+    setCutsceneActive(true);
+    audioRef.current?.playPrestigeAscension();
+    scene.playPrestigeCutscene(
+      previewInfo,
+      () => {
+        saveRef.current = performPrestigeReset(saveRef.current);
+        physicsRef.current = createInitialPhysics(saveRef.current);
+        recalcStats();
+        performSave(false);
+      },
+      () => {
+        setCutsceneActive(false);
+        setPrestigeOverlay({ active: false, flashOpacity: 0, titleOpacity: 0, info: null });
+        showToast(`Prestige Ascension ${saveRef.current.prestigeCount} complete!`);
+      },
+      (ui) => {
+        setPrestigeOverlay(ui);
+      },
+    );
   }, [recalcStats, performSave, showToast]);
 
   const handleBuyPrestigeUpgrade = useCallback((id: string) => {
     const pu = PRESTIGE_UPGRADES.find((p) => p.id === id);
     const s = saveRef.current;
     if (!pu || s.prestigeTier < pu.minPrestigeTier) return;
-    const result = purchasePrestigeUpgrade(pu, {
-      prestigeTier: s.prestigeTier,
-      prestigeTokens: s.currencies.prestigeTokens,
-      prestigeUpgrades: s.prestigeUpgrades,
-    });
-    if (!result.purchased) return;
-    s.currencies.prestigeTokens = result.prestigeTokens;
-    s.prestigeUpgrades = result.prestigeUpgrades;
+    const lvl = s.prestigeUpgrades[id] ?? 0;
+    if (lvl >= pu.maxLevel) return;
+    const cost = Math.round(pu.baseCost * Math.pow(pu.costGrowth, lvl));
+    if (s.currencies.prestigeTokens < cost) return;
+    s.currencies.prestigeTokens -= cost;
+    s.prestigeUpgrades[id] = lvl + 1;
     audioRef.current?.playEvolutionChord();
     recalcStats();
     performSave(false);
@@ -639,10 +759,14 @@ export default function App() {
 
   const handleMaintenance = useCallback(() => {
     const s = saveRef.current;
-    const result = purchaseMaintenance(s);
-    if (!result.purchased) return;
+    const cost = getMaintenanceCost(s);
+    if (s.currencies.spinPoints < cost) return;
+    s.currencies.spinPoints -= cost;
     physicsRef.current.bearingCondition = 100;
     physicsRef.current.mechanicalCondition = 100;
+    s.bearingCondition = 100;
+    s.mechanicalCondition = 100;
+    s.stats.totalMaintenanceCount += 1;
     audioRef.current?.playUpgradeChime(3);
     showToast('Bearing cleaned & re-calibrated to 100%.');
     syncUi(true);
@@ -701,6 +825,10 @@ export default function App() {
     ),
     [activeNav, saveSnapshot, upgradeTab],
   );
+  const equipBestCount = useMemo(
+    () => (activeNav === 'upgrades' ? previewEquipBestCount(saveSnapshot) : 0),
+    [activeNav, saveSnapshot],
+  );
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#0b0e14] select-none">
@@ -747,19 +875,62 @@ export default function App() {
         </div>
       )}
 
-      {/* Silent click-to-skip catcher while all HUD/UI is hidden during install cutscene */}
+      {/* Silent click-to-skip catcher while all HUD/UI is hidden during install or prestige cutscene */}
       {phase === 'playing' && cutsceneActive && (
         <div
           className="fixed inset-0 z-50 cursor-pointer"
-          data-testid="cutscene-active-layer"
-          aria-label="Install cutscene playing"
+          data-testid={prestigeOverlay.active ? 'prestige-cutscene-layer' : 'cutscene-active-layer'}
+          aria-label={prestigeOverlay.active ? 'Prestige Ascension cutscene playing' : 'Install cutscene playing'}
           onClick={() => sceneRef.current?.skipCutscene()}
-        />
+        >
+          {/* Eye-safe radial gold-ivory climax pulse during Singularity Ascent */}
+          {prestigeOverlay.active && prestigeOverlay.flashOpacity > 0.01 && (
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                opacity: prestigeOverlay.flashOpacity,
+                background:
+                  'radial-gradient(circle at 50% 46%, rgba(255,235,180,0.88) 0%, rgba(242,188,88,0.42) 32%, rgba(92,186,255,0.14) 58%, transparent 80%)',
+              }}
+            />
+          )}
+
+          {/* Cinematic Ascension Emblem & Title Reveal */}
+          {prestigeOverlay.active && prestigeOverlay.info && prestigeOverlay.titleOpacity > 0.02 && (
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-[14%] flex flex-col items-center text-center px-6"
+              style={{ opacity: prestigeOverlay.titleOpacity }}
+              data-testid="prestige-title-card"
+            >
+              <div className="text-[11px] sm:text-xs font-semibold tracking-[0.38em] text-amber-300/95 uppercase drop-shadow">
+                Ascension {prestigeOverlay.info.prestigeCount}
+              </div>
+              <div className="mt-1.5 font-display text-3xl sm:text-5xl font-bold tracking-[0.06em] text-[#fff6df] drop-shadow-[0_4px_24px_rgba(242,180,72,0.55)]">
+                {prestigeOverlay.info.tierName}
+              </div>
+              <div className="mt-2 font-mono-num text-xs sm:text-sm tracking-[0.14em] text-sky-200/95 uppercase">
+                +{prestigeOverlay.info.rewardTokens} PT · Tier {prestigeOverlay.info.prestigeTier}
+              </div>
+            </div>
+          )}
+
+          {/* Subtle skip hint pill strictly for the long Prestige sequence */}
+          {prestigeOverlay.active && (
+            <div className="pointer-events-none absolute bottom-4 inset-x-0 flex justify-center">
+              <span className="px-3 py-1 rounded-full bg-[#050811]/70 border border-white/10 text-[11px] tracking-[0.18em] text-slate-200/80 uppercase">
+                Click or press Esc to skip
+              </span>
+            </div>
+          )}
+        </div>
       )}
 
-      {/* MAIN PLAYING HUD */}
-      {phase === 'playing' && !cutsceneActive && (
-        <>
+      {/* MAIN PLAYING HUD (kept mounted during cutscenes so sub-tabs, sub-sections & scroll persist) */}
+      {phase === 'playing' && (
+        <div
+          className={cutsceneActive ? 'invisible pointer-events-none opacity-0 fixed inset-0 overflow-hidden' : 'contents'}
+          aria-hidden={cutsceneActive}
+        >
           {/* TOP BAR (left telemetry + right currencies & utilities) */}
           <div className="pointer-events-none fixed top-0 left-0 right-0 z-20 flex flex-wrap items-start justify-between gap-3 p-3 sm:p-4">
             {/* Top-Left Primary Spin Readout */}
@@ -884,37 +1055,36 @@ export default function App() {
             >
               {activeNav === 'upgrades' && (
                 <div className="flex flex-col flex-1 min-h-0">
-                  <div
-                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-[#0a0d13] shrink-0"
-                  >
-                    <div
-                      className="flex items-center gap-1 overflow-x-auto lab-scroll"
-                      role="tablist"
-                      aria-label="Upgrade categories"
-                    >
-                      {UPGRADE_SUB_TABS.map((sub) => {
-                        const active = upgradeTab === sub.id;
-                        return (
-                          <button
-                            key={sub.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={active}
-                            data-testid={`upgrade-subtab-${sub.id}`}
-                            onClick={() => setUpgradeTab(sub.id)}
-                            className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-                              active
-                                ? 'bg-amber-500/20 text-amber-200 border border-amber-500/45'
-                                : 'text-slate-300 hover:bg-white/6 border border-transparent'
-                            }`}
-                          >
-                            {sub.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                  <div className="border-b border-white/10 bg-[#0a0d13] shrink-0">
+                    {/* Line 1: Category tabs + Cutscene toggle only */}
+                    <div className="flex items-center justify-between gap-2 px-3 py-2">
+                      <div
+                        className="flex items-center gap-1 overflow-x-auto lab-scroll min-w-0"
+                        role="tablist"
+                        aria-label="Upgrade categories"
+                      >
+                        {UPGRADE_SUB_TABS.map((sub) => {
+                          const active = upgradeTab === sub.id;
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={active}
+                              data-testid={`upgrade-subtab-${sub.id}`}
+                              onClick={() => setUpgradeTab(sub.id)}
+                              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                                active
+                                  ? 'bg-amber-500/20 text-amber-200 border border-amber-500/45'
+                                  : 'text-slate-300 hover:bg-white/6 border border-transparent'
+                              }`}
+                            >
+                              {sub.label}
+                            </button>
+                          );
+                        })}
+                      </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         data-testid="cutscene-toggle-btn"
@@ -934,6 +1104,38 @@ export default function App() {
                       >
                         <Film className="w-3.5 h-3.5" />
                         <span>Cutscene: {saveSnapshot.graphics.installCutsceneEnabled ? 'On' : 'Off'}</span>
+                      </button>
+                    </div>
+
+                    {/* Line 2: All action buttons */}
+                    <div
+                      className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-t border-white/6 bg-[#080b10]"
+                      data-testid="upgrade-actions-row"
+                    >
+                      <button
+                        type="button"
+                        data-testid="unlock-all-btn"
+                        onClick={handleUnlockAll}
+                        title={`Unlock all items and tier gates in ${UPGRADE_SUB_TABS.find((t) => t.id === upgradeTab)?.label ?? upgradeTab}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border bg-violet-500/18 border-violet-400/45 text-violet-200 hover:bg-violet-500/28 whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <Unlock className="w-3.5 h-3.5" />
+                        <span>Unlock {UPGRADE_SUB_TABS.find((t) => t.id === upgradeTab)?.label ?? 'All'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="equip-best-btn"
+                        disabled={equipBestCount <= 0}
+                        onClick={handleEquipBest}
+                        title="Equip highest-quality unlocked item in every slot and highest-tier unlocked body material"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border whitespace-nowrap shrink-0 transition-colors ${
+                          equipBestCount > 0
+                            ? 'bg-emerald-500/18 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/28'
+                            : 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
+                        }`}
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        <span>Equip Best{equipBestCount > 0 ? ` (${equipBestCount})` : ''}</span>
                       </button>
                       {upgradeTab !== 'engineering' && (
                         <>
@@ -1124,7 +1326,7 @@ export default function App() {
               })}
             </nav>
           </div>
-        </>
+        </div>
       )}
     </div>
   );
