@@ -200,8 +200,9 @@ pub fn equip_best_loadout(
     }
     let material_changed = best_material.map(|item| item.id != selected_id).unwrap_or(false);
     if material_changed {
-        save.as_object_mut().unwrap().insert("selectedMaterialId".into(),
-            json!(best_material.expect("changed material exists").id));
+        let material = best_material.expect("changed material exists");
+        save.as_object_mut().unwrap().insert("selectedMaterialId".into(), json!(material.id));
+        if top_name.is_none() { top_name = Some(material.name.clone()); }
     }
     Ok(EquipBestResult {
         changed_count: equipment_changed + usize::from(material_changed),
@@ -210,6 +211,24 @@ pub fn equip_best_loadout(
         top_name,
         top_equipment_slot: top_slot,
     })
+}
+
+/// Mirrors the compatibility helper unlockAllContent, including all research
+/// nodes and the minimum sandbox prestige tier.
+pub fn unlock_all_content(
+    save: &mut Value,
+    catalog: &EffectiveStatsCatalog,
+    now_ms: f64,
+) -> Result<(), String> {
+    for category in ["bearings", "body", "equipment", "evolution", "engineering"] {
+        unlock_category_content(save, catalog, category, now_ms)?;
+    }
+    let research = ensure_array(save, "research");
+    for item in &catalog.research { insert_unique(research, &item.id); }
+    let root = save.as_object_mut().expect("save must be a JSON object");
+    let current_tier = root.get("prestigeTier").and_then(Value::as_f64).unwrap_or(0.0);
+    if current_tier < 2.0 { root.insert("prestigeTier".into(), json!(2)); }
+    Ok(())
 }
 
 #[cfg(test)]
