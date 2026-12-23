@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { BEARING_UPGRADES } from '../src/game/data/bearings';
 import { BODY_UPGRADES } from '../src/game/data/bodyWeights';
-import { canUnlockUpgrade, createDefaultSave, getUpgradeCost, isTierNodeUnlocked } from '../src/game/physics';
+import { canUnlockUpgrade, getUpgradeCost, isTierNodeUnlocked } from '../src/game/upgradeRules';
+import { createDefaultSave } from '../src/game/physics';
 import type { UpgradeNodeDef } from '../src/game/types';
 
 const nodes = [...BEARING_UPGRADES, ...BODY_UPGRADES];
