@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { BEARING_UPGRADES } from '../src/game/data/bearings';
 import { BODY_UPGRADES } from '../src/game/data/bodyWeights';
-import { canUnlockUpgrade, getUpgradeCost, isTierNodeUnlocked } from '../src/game/upgradeRules';
+import { canUnlockUpgrade, getUpgradeCost, isTierNodeUnlocked, purchaseUpgradeTierUnlock } from '../src/game/upgradeRules';
 import { createDefaultSave } from '../src/game/physics';
 import type { UpgradeNodeDef } from '../src/game/types';
 
@@ -12,7 +12,7 @@ const costLevels = [0, 1, 2, 5, 12];
 const requests: Array<{
   node: UpgradeNodeDef;
   levelsMap: Record<string, number>;
-  save: { prestigeTier: number; unlockedTierIds: string[] };
+  save: { prestigeTier: number; unlockedTierIds: string[]; revolutions: number };
   knownNames: Record<string, string>;
   costLevels: number[];
 }> = [];
@@ -20,10 +20,10 @@ const requests: Array<{
 for (const node of nodes) {
   const prerequisiteLevels = Object.fromEntries(node.prerequisites.map((id) => [id, 1]));
   const scenarios = [
-    { prestigeTier: 0, unlockedTierIds: [] as string[], levelsMap: {} as Record<string, number> },
-    { prestigeTier: node.minPrestige ?? 0, unlockedTierIds: [], levelsMap: prerequisiteLevels },
-    { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [node.id], levelsMap: prerequisiteLevels },
-    { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [], levelsMap: { ...prerequisiteLevels, [node.id]: 1 } },
+    { prestigeTier: 0, unlockedTierIds: [] as string[], revolutions: 100000, levelsMap: {} as Record<string, number> },
+    { prestigeTier: node.minPrestige ?? 0, unlockedTierIds: [], revolutions: 100000, levelsMap: prerequisiteLevels },
+    { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [node.id], revolutions: 100000, levelsMap: prerequisiteLevels },
+    { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [], revolutions: 100000, levelsMap: { ...prerequisiteLevels, [node.id]: 1 } },
   ];
   for (const scenario of scenarios) {
     requests.push({
@@ -41,7 +41,7 @@ const crossFamily = nodes.find((node) => node.prerequisites.length > 0)!;
 requests.push({
   node: { ...crossFamily, prerequisites: ['missing_prerequisite', ...crossFamily.prerequisites] },
   levelsMap: {},
-  save: { prestigeTier: 0, unlockedTierIds: [] },
+  save: { prestigeTier: 0, unlockedTierIds: [], revolutions: 100000 },
   knownNames,
   costLevels,
 });
@@ -80,12 +80,14 @@ for (let index = 0; index < requests.length; index += 1) {
   const save = createDefaultSave();
   save.prestigeTier = request.save.prestigeTier;
   save.unlockedTierIds = request.save.unlockedTierIds;
+  save.currencies.revolutions = request.save.revolutions;
   const tsEligibility = canUnlockUpgrade(request.node, request.levelsMap, save);
   const tsTierUnlocked = isTierNodeUnlocked(request.node, request.levelsMap, save);
   const expected = {
     costs: costLevels.map((level) => getUpgradeCost(request.node, level)),
     tierNodeUnlocked: tsTierUnlocked,
     eligibility: tsEligibility,
+    tierUnlockPurchase: purchaseUpgradeTierUnlock(request.node, request.levelsMap, save),
     tierUnlockCost: request.node.tier <= 1 ? 0 : (
       request.node.tier <= 10
         ? [0, 0, 15, 45, 120, 280, 650, 1500, 3500, 8000, 18000][request.node.tier]
