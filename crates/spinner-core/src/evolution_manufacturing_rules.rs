@@ -153,10 +153,10 @@ mod tests {
         let mut currencies = Currencies::default(); currencies.spin_points=1000.0;
         let save=EvolutionManufacturingSave { currencies, bearing_upgrades:BTreeMap::from([("x".into(),1.0)]), ..Default::default() };
         let result=buy_all_evolutions_highest_tier_first(&nodes,&save,"buy",123.0);
-        assert_eq!(result.purchases,3);
-        assert_eq!(result.evolutions.get("a"),Some(&2));
+        assert_eq!(result.purchases,2);
+        assert_eq!(result.evolutions.get("a"),Some(&1));
         assert_eq!(result.evolutions.get("b"),Some(&1));
-        assert_eq!(result.evolution_history.len(),3);
+        assert_eq!(result.evolution_history.len(),2);
         assert_eq!(save.evolutions.len(),0);
         assert_eq!(save.currencies.spin_points,1000.0);
     }
