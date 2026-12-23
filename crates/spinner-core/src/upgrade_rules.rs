@@ -14,6 +14,8 @@ pub struct UpgradeNode {
     pub name: String,
     #[serde(default)]
     pub family_id: String,
+    #[serde(default)]
+    pub cost_currency: String,
     pub tier: u32,
     pub base_cost: f64,
     pub cost_growth: f64,
@@ -182,6 +184,8 @@ mod tests {
         UpgradeNode {
             id: "br_raceway_2".into(),
             name: "Inner Race".into(),
+            family_id: "raceway".into(),
+            cost_currency: "spinPoints".into(),
             tier: 2,
             base_cost: 72.0,
             cost_growth: 1.52,
