@@ -2,6 +2,7 @@
 //! Definitions are supplied by the canonical TypeScript prestige-upgrade catalog.
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -178,4 +179,81 @@ mod tests {
         assert_eq!(result.prestige_tokens, 0.0);
         assert!(result.prestige_upgrades.is_empty());
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrestigeTier {
+    pub tier: f64,
+    pub token_reward_base: f64,
+}
+
+fn save_number(save: &Value, path: &[&str]) -> f64 {
+    let mut current = save;
+    for key in path {
+        let Some(next) = current.get(*key) else { return 0.0; };
+        current = next;
+    }
+    current.as_f64().unwrap_or(0.0)
+}
+
+/// Mirrors the TypeScript prestige reset. The timestamp is supplied by the host.
+pub fn perform_prestige_reset(
+    save: &Value,
+    tiers: &[PrestigeTier],
+    now_ms: u64,
+) -> Value {
+    let current_tier = save_number(save, &["prestigeTier"]);
+    let next_tier = tiers.iter().find(|tier| tier.tier == current_tier + 1.0);
+    let base_reward = next_tier
+        .map(|tier| tier.token_reward_base)
+        .unwrap_or_else(|| 5.0_f64.max((current_tier * 12.0).floor()));
+    let lifetime_spin_points = save_number(save, &["stats", "lifetimeSpinPoints"]);
+    let lifetime_bonus = (1000.0_f64.max(lifetime_spin_points).log10() - 3.0).floor().max(0.0);
+    let reward = (base_reward + lifetime_bonus).max(1.0);
+
+    let research_data = (save_number(save, &["currencies", "researchData"]) * 0.25).floor();
+    let materials = (save_number(save, &["currencies", "materials"]) * 0.3).floor();
+    let revolutions = save_number(save, &["currencies", "revolutions"]);
+    let prestige_tokens = save_number(save, &["currencies", "prestigeTokens"]) + reward;
+    let prestige_count = save_number(save, &["prestigeCount"]) + 1.0;
+    let next_prestige_tier = next_tier.map(|tier| tier.tier).unwrap_or(current_tier);
+
+    let mut next = save.clone();
+    let Some(object) = next.as_object_mut() else { return next; };
+    object.insert("currencies".to_owned(), json!({
+        "spinPoints": 0,
+        "researchData": research_data,
+        "materials": materials,
+        "revolutions": revolutions,
+        "prestigeTokens": prestige_tokens,
+    }));
+    object.insert("bearingUpgrades".to_owned(), json!({}));
+    object.insert("bodyUpgrades".to_owned(), json!({}));
+    object.insert("unlockedTierIds".to_owned(), json!([]));
+    object.insert("unlockedMaterials".to_owned(), json!(["plastic_abs"]));
+    object.insert("selectedMaterialId".to_owned(), json!("plastic_abs"));
+    object.insert("unlockedEquipment".to_owned(), json!([
+        "eq_br_rusted", "eq_body_tri_cheap", "eq_aw_none", "eq_hub_plastic", "eq_ow_none",
+        "eq_lube_grease", "eq_coat_raw", "eq_bal_none", "eq_stab_none", "eq_acc_none"
+    ]));
+    object.insert("equipmentLevels".to_owned(), json!({}));
+    object.insert("equipped".to_owned(), json!({
+        "bearing": "eq_br_rusted",
+        "body": "eq_body_tri_cheap",
+        "armWeights": "eq_aw_none",
+        "centerHub": "eq_hub_plastic",
+        "outerWeights": "eq_ow_none",
+        "lubricant": "eq_lube_grease",
+        "coating": "eq_coat_raw",
+        "balanceSystem": "eq_bal_none",
+        "stabilizer": "eq_stab_none",
+        "accessory": "eq_acc_none"
+    }));
+    object.insert("prestigeCount".to_owned(), json!(prestige_count));
+    object.insert("prestigeTier".to_owned(), json!(next_prestige_tier));
+    object.insert("bearingCondition".to_owned(), json!(95));
+    object.insert("mechanicalCondition".to_owned(), json!(98));
+    object.insert("savedAt".to_owned(), json!(now_ms));
+    next
 }
