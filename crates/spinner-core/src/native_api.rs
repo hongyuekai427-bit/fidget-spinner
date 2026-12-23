@@ -45,16 +45,15 @@ fn execute(json_text: &str) -> Result<Value, String> {
             let json_text = request.json.as_deref().ok_or("Missing json for checksum operation")?;
             Ok(json!({"checksum":compute_save_checksum(json_text)}))
         }
-        _ => {
-            let mut state = request.state.ok_or("Missing state for physics operation")?;
-            match request.operation.as_str() {
         "step" => {
+            let mut state = request.state.ok_or("Missing state for step operation")?;
             let stats = request.stats.ok_or("Missing stats for step operation")?;
             let result = step_physics(&mut state, &stats, request.dt,
                 request.active_technique_id.unwrap_or(SpinTechniqueId::Precision));
             Ok(json!({"state":state,"result":result}))
         }
         "manualSpin" => {
+            let mut state = request.state.ok_or("Missing state for manualSpin operation")?;
             let stats = request.stats.ok_or("Missing stats for manualSpin operation")?;
             apply_manual_spin(&mut state, &stats,
                 request.technique_id.unwrap_or(SpinTechniqueId::Precision),
@@ -62,12 +61,11 @@ fn execute(json_text: &str) -> Result<Value, String> {
             Ok(json!({"state":state}))
         }
         "brake" => {
+            let mut state = request.state.ok_or("Missing state for brake operation")?;
             let previous_rpm = apply_brake_stop(&mut state);
             Ok(json!({"state":state,"previousRpm":previous_rpm}))
         }
         other => Err(format!("Unknown operation: {other}")),
-            }
-        }
     }
 }
 fn error_json(message: impl Into<String>) -> Vec<u8> {
