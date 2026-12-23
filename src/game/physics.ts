@@ -12,6 +12,7 @@ import { EVOLUTIONS, EVOLUTION_MAP } from './data/evolutions';
 import { getMaterialById } from './data/materials';
 import { buyAllMaterialsHighestTierFirst as buyAllMaterialsHighestTierFirstRule } from './materialManufacturingRules';
 import { buyAllEvolutionsHighestTierFirst as buyAllEvolutionsHighestTierFirstRule } from './evolutionManufacturingRules';
+import { purchaseBulkUpgradeNodes } from './upgradeRules';
 import {
   CHALLENGES,
   MILESTONES,
@@ -979,47 +980,17 @@ export function buyAllNodesHighestTierFirst(
 ): BulkActionResult {
   const nodes = mode === 'bearings' ? BEARING_UPGRADES : BODY_UPGRADES;
   const levelsMap = mode === 'bearings' ? save.bearingUpgrades : save.bodyUpgrades;
-
-  let purchases = 0;
-  let highestTier = 0;
-  let topName: string | null = null;
-  let topId: string | null = null;
-  let topFamilyId: string | null = null;
-
-  for (let iter = 0; iter < 5000; iter++) {
-    let best: { node: UpgradeNodeDef; lvl: number; cost: number } | null = null;
-    for (const node of nodes) {
-      const lvl = levelsMap[node.id] ?? 0;
-      if (action === 'buy' && lvl !== 0) continue;
-      if (action === 'upgrade' && lvl === 0) continue;
-      if (node.maxLevel > 0 && lvl >= node.maxLevel) continue;
-      if (!canUnlockUpgrade(node, levelsMap, save).unlocked) continue;
-      const cost = getUpgradeCost(node, lvl);
-      if (save.currencies[node.costCurrency] < cost) continue;
-
-      if (
-        !best ||
-        node.tier > best.node.tier ||
-        (node.tier === best.node.tier && cost > best.cost) ||
-        (node.tier === best.node.tier && cost === best.cost && node.id.localeCompare(best.node.id) < 0)
-      ) {
-        best = { node, lvl, cost };
-      }
-    }
-
-    if (!best) break;
-    save.currencies[best.node.costCurrency] -= best.cost;
-    levelsMap[best.node.id] = best.lvl + 1;
-    purchases += 1;
-    if (best.node.tier >= highestTier) {
-      highestTier = best.node.tier;
-      topName = best.node.name;
-      topId = best.node.id;
-      topFamilyId = best.node.familyId;
-    }
-  }
-
-  return { purchases, highestTier, topName, topId, topFamilyId };
+  const result = purchaseBulkUpgradeNodes(nodes, levelsMap, save, action);
+  save.currencies = result.currencies;
+  if (mode === 'bearings') save.bearingUpgrades = result.levelsMap;
+  else save.bodyUpgrades = result.levelsMap;
+  return {
+    purchases: result.purchases,
+    highestTier: result.highestTier,
+    topName: result.topName,
+    topId: result.topId,
+    topFamilyId: result.topFamilyId,
+  };
 }
 
 export function buyAllMaterialsHighestTierFirst(save: SaveDataV1): BulkActionResult {
