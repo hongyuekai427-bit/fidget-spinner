@@ -38,6 +38,32 @@ function getCost(evo: EvolutionPathDef, stage: number) {
   };
 }
 
+type EvolutionCost = ReturnType<typeof getCost>;
+interface EvolutionPurchaseEvaluation { cost: EvolutionCost; eligible: boolean; affordable: boolean }
+
+function evaluateEvolutionPurchase(evo: EvolutionPathDef, save: EvolutionManufacturingSave, stage: number): EvolutionPurchaseEvaluation {
+  const cost = getCost(evo, stage);
+  return {
+    cost,
+    eligible: stage < evo.stages && canUnlockEvolution(evo, save),
+    affordable: save.currencies.spinPoints >= cost.spinPoints
+      && save.currencies.researchData >= cost.researchData
+      && save.currencies.materials >= cost.materials
+      && save.currencies.revolutions >= cost.revolutions
+      && save.currencies.prestigeTokens >= cost.prestigeTokens,
+  };
+}
+
+function applyEvolutionPurchase(save: EvolutionManufacturingSave, evo: EvolutionPathDef, stage: number, cost: EvolutionCost, nowMs: number): void {
+  save.currencies.spinPoints -= cost.spinPoints;
+  save.currencies.researchData -= cost.researchData;
+  save.currencies.materials -= cost.materials;
+  save.currencies.revolutions -= cost.revolutions;
+  save.currencies.prestigeTokens -= cost.prestigeTokens;
+  save.evolutions[evo.id] = stage + 1;
+  save.evolutionHistory.unshift({ id: evo.id, stage: stage + 1, timestamp: nowMs });
+}
+
 function tierScore(evo: EvolutionPathDef): number {
   return evo.costSpinPoints + evo.costResearch * 10 + evo.costMaterials * 25 + (evo.costPrestige ?? 0) * 50000;
 }
@@ -60,25 +86,15 @@ export function buyAllEvolutionsHighestTierFirst(
       const stage = save.evolutions[evo.id] ?? 0;
       if (action === 'buy' && stage !== 0) continue;
       if (action === 'upgrade' && stage === 0) continue;
-      if (stage >= evo.stages || !canUnlockEvolution(evo, save)) continue;
-      const cost = getCost(evo, stage);
-      if (save.currencies.spinPoints < cost.spinPoints
-        || save.currencies.researchData < cost.researchData
-        || save.currencies.materials < cost.materials
-        || save.currencies.revolutions < cost.revolutions
-        || save.currencies.prestigeTokens < cost.prestigeTokens) continue;
+      const evaluation = evaluateEvolutionPurchase(evo, save, stage);
+      if (!evaluation.eligible || !evaluation.affordable) continue;
+      const cost = evaluation.cost;
       const score = tierScore(evo);
       if (!best || score > best.score) best = { evo, stage, score, cost };
     }
     if (!best) break;
 
-    save.currencies.spinPoints -= best.cost.spinPoints;
-    save.currencies.researchData -= best.cost.researchData;
-    save.currencies.materials -= best.cost.materials;
-    save.currencies.revolutions -= best.cost.revolutions;
-    save.currencies.prestigeTokens -= best.cost.prestigeTokens;
-    save.evolutions[best.evo.id] = best.stage + 1;
-    save.evolutionHistory.unshift({ id: best.evo.id, stage: best.stage + 1, timestamp: nowMs });
+    applyEvolutionPurchase(save, best.evo, best.stage, best.cost, nowMs);
     purchases += 1;
     if (best.score >= highestTier) {
       highestTier = best.score;
@@ -105,21 +121,10 @@ export function purchaseEvolution(
   const evo = EVOLUTIONS.find((item) => item.id === evoId);
   if (!evo) return { purchased: false, stage: 0, cost: null };
   const stage = save.evolutions[evoId] ?? 0;
-  if (stage >= evo.stages || !canUnlockEvolution(evo, save)) return { purchased: false, stage, cost: null };
-  const cost = getCost(evo, stage);
-  if (save.currencies.spinPoints < cost.spinPoints
-    || save.currencies.researchData < cost.researchData
-    || save.currencies.materials < cost.materials
-    || save.currencies.revolutions < cost.revolutions
-    || save.currencies.prestigeTokens < cost.prestigeTokens) {
-    return { purchased: false, stage, cost };
-  }
-  save.currencies.spinPoints -= cost.spinPoints;
-  save.currencies.researchData -= cost.researchData;
-  save.currencies.materials -= cost.materials;
-  save.currencies.revolutions -= cost.revolutions;
-  save.currencies.prestigeTokens -= cost.prestigeTokens;
-  save.evolutions[evoId] = stage + 1;
-  save.evolutionHistory.unshift({ id: evoId, stage: stage + 1, timestamp: nowMs });
+  const evaluation = evaluateEvolutionPurchase(evo, save, stage);
+  if (!evaluation.eligible) return { purchased: false, stage, cost: null };
+  const cost = evaluation.cost;
+  if (!evaluation.affordable) return { purchased: false, stage, cost };
+  applyEvolutionPurchase(save, evo, stage, cost, nowMs);
   return { purchased: true, stage: stage + 1, cost };
 }
