@@ -1,6 +1,6 @@
 # Rust port
 
-`spinner-core` is the game logic from `src/game`: data tables, stats, physics, economy,
+`spinner-game` is the game logic from `src/game`: data tables, stats, physics, economy,
 saves and number formatting. The web app is unchanged and does not use it yet.
 
     cargo run --release   # desktop game

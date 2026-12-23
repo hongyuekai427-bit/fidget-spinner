@@ -1,11 +1,11 @@
 //! Native desktop front end. Flat 2D for now; the 3D scene and audio are still to port.
 
 use macroquad::prelude::*;
-use spinner_core::data::DATA;
-use spinner_core::economy::{self, Action, NodeGroup};
-use spinner_core::format::{format_duration, format_num};
-use spinner_core::session::Session;
-use spinner_core::{physics, save};
+use spinner_game::data::DATA;
+use spinner_game::economy::{self, Action, NodeGroup};
+use spinner_game::format::{format_duration, format_num};
+use spinner_game::session::Session;
+use spinner_game::{physics, save};
 use std::f32::consts::TAU;
 
 const SAVE_FILE: &str = "spinner-save.json";

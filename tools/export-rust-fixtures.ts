@@ -46,6 +46,6 @@ const scenarios = [P.createDefaultSave(), rich, mid].map((save) => {
   };
 });
 const nums = [0, 3.25, 42.5, 512, 12345, 2500000, 7e9];
-writeFileSync('crates/spinner-core/tests/fixtures/ts.json', JSON.stringify({
+writeFileSync('crates/spinner-game/tests/fixtures/ts.json', JSON.stringify({
   scenarios, formatNum: nums.map(n => [n, P.formatNum(n)]), formatDuration: nums.map(n => [n, P.formatDuration(n)]),
 }));

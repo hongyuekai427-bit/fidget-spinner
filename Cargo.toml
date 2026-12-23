@@ -1,4 +1,4 @@
 [workspace]
-members = ["crates/spinner-core", "crates/spinner-app"]
-default-members = ["crates/spinner-core", "crates/spinner-app"]
+members = ["crates/spinner-game", "crates/spinner-app"]
+default-members = ["crates/spinner-game", "crates/spinner-app"]
 resolver = "3"

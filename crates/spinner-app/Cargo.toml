@@ -5,5 +5,5 @@ edition = "2021"
 rust-version = "1.85"
 
 [dependencies]
-spinner-core = { path = "../spinner-core" }
+spinner-game = { path = "../spinner-game" }
 macroquad = "0.4.14"

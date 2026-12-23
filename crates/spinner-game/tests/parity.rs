@@ -2,8 +2,8 @@
 //! Regenerate with `tools/export-rust-fixtures.ts`.
 
 use serde_json::{json, Value};
-use spinner_core::economy::{self as eco, Action, NodeGroup};
-use spinner_core::{format, physics, save, stats, SaveData};
+use spinner_game::economy::{self as eco, Action, NodeGroup};
+use spinner_game::{format, physics, save, stats, SaveData};
 
 fn close(rust: &Value, ts: &Value, path: &str) {
     match (rust, ts) {
