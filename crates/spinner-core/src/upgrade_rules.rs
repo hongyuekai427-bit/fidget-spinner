@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 pub struct UpgradeNode {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub family_id: String,
     pub tier: u32,
     pub base_cost: f64,
     pub cost_growth: f64,
@@ -308,4 +310,72 @@ pub fn purchase_upgrade_level(
     let level = current_level + 1.0;
     next_levels.insert(node.id.clone(), level);
     UpgradeLevelPurchaseResult { purchased: true, cost, level, balance: balance - cost, levels_map: next_levels, reason: None }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BulkUpgradePurchaseResult {
+    pub purchases: u32,
+    pub highest_tier: u32,
+    pub top_name: Option<String>,
+    pub top_id: Option<String>,
+    pub top_family_id: Option<String>,
+    pub levels_map: BTreeMap<String, f64>,
+    pub currencies: BTreeMap<String, f64>,
+}
+
+/// Repeatedly purchases the best currently eligible node, preserving legacy ordering.
+pub fn purchase_bulk_upgrade_nodes(
+    nodes: &[UpgradeNode],
+    levels_map: &BTreeMap<String, f64>,
+    save: &UpgradeRuleSave,
+    known_names: &BTreeMap<String, String>,
+    balances: &BTreeMap<String, f64>,
+    action: &str,
+) -> BulkUpgradePurchaseResult {
+    let mut next_levels = levels_map.clone();
+    let mut currencies = balances.clone();
+    let mut purchases = 0_u32;
+    let mut highest_tier = 0_u32;
+    let mut top_name: Option<String> = None;
+    let mut top_id: Option<String> = None;
+    let mut top_family_id: Option<String> = None;
+
+    for _ in 0..5000 {
+        let mut best: Option<(&UpgradeNode, f64, f64)> = None;
+        for node in nodes {
+            let level = next_levels.get(&node.id).copied().unwrap_or(0.0);
+            if action == "buy" && level != 0.0 { continue; }
+            if action == "upgrade" && level == 0.0 { continue; }
+            if node.max_level > 0 && level >= node.max_level as f64 { continue; }
+            if !can_unlock_upgrade(node, &next_levels, save, known_names).unlocked { continue; }
+            let cost = get_upgrade_cost(node, level);
+            let balance = currencies.get(&node.cost_currency).copied().unwrap_or(0.0);
+            if balance < cost { continue; }
+            let replace = match best {
+                None => true,
+                Some((best_node, _, best_cost)) => {
+                    node.tier > best_node.tier
+                        || (node.tier == best_node.tier && cost > best_cost)
+                        || (node.tier == best_node.tier && cost == best_cost && node.id < best_node.id)
+                }
+            };
+            if replace { best = Some((node, level, cost)); }
+        }
+        let Some((node, level, cost)) = best else { break; };
+        let balance = currencies.entry(node.cost_currency.clone()).or_insert(0.0);
+        *balance -= cost;
+        next_levels.insert(node.id.clone(), level + 1.0);
+        purchases += 1;
+        if node.tier >= highest_tier {
+            highest_tier = node.tier;
+            top_name = Some(node.name.clone());
+            top_id = Some(node.id.clone());
+            top_family_id = Some(node.family_id.clone());
+        }
+    }
+    BulkUpgradePurchaseResult {
+        purchases, highest_tier, top_name, top_id, top_family_id,
+        levels_map: next_levels, currencies,
+    }
 }
