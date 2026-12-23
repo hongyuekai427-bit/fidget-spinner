@@ -43,12 +43,12 @@ const requests = scenarios.map((scenario, index) => {
 });
 
 const rust = spawnSync('cargo', ['run', '--quiet', '-p', 'spinner-core', '--example', 'prestige_reset_parity_runner'], {
-  input: requests.map((request) => JSON.stringify(request)).join('\\n') + '\\n',
+  input: requests.map((request) => JSON.stringify(request)).join('\n') + '\n',
   encoding: 'utf8',
 });
 if (rust.error) throw rust.error;
 if (rust.status !== 0) throw new Error('Rust prestige reset runner failed: ' + rust.stderr);
-const lines = rust.stdout.trim().split(/\\r?\\n/);
+const lines = rust.stdout.trim().split(/\r?\n/);
 if (lines.length !== requests.length) throw new Error(`Expected ${requests.length} Rust responses, received ${lines.length}. stderr: ${rust.stderr}`);
 
 function compare(path: string, expected: unknown, actual: unknown): void {
