@@ -154,7 +154,7 @@ pub fn process_json(request_json: &str) -> String {
         Err(error) => {
             let message = error.as_string().unwrap_or_else(|| "Core operation failed".to_owned());
             encode(&json!({ "error": message }))
-                .unwrap_or_else(|_| "{\\"error\\":\\"Core operation failed\\"}".to_owned())
+                .unwrap_or_else(|_| "{\"error\":\"Core operation failed\"}".to_owned())
         }
     }
 }
