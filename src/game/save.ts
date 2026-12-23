@@ -114,6 +114,12 @@ export function validateSavePayload(raw: unknown): SaveDataV1 | null {
       ? {
           ...base.graphics,
           ...candidate.graphics,
+          modelQuality:
+            candidate.graphics.modelQuality === 'realistic' ||
+            candidate.graphics.modelQuality === 'standard' ||
+            candidate.graphics.modelQuality === 'lowpoly'
+              ? candidate.graphics.modelQuality
+              : base.graphics.modelQuality,
           bloomEnabled: typeof candidate.graphics.bloomEnabled === 'boolean'
             ? candidate.graphics.bloomEnabled
             : base.graphics.bloomEnabled,
