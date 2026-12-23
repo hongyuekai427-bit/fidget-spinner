@@ -1,3 +1,6 @@
+import { PRESTIGE_TIERS } from './data/researchAndPrestige';
+import type { SaveDataV1 } from './types';
+
 import type { PrestigeUpgradeDef } from './types';
 
 export interface PrestigeUpgradeRuleSave {
@@ -64,8 +67,6 @@ export function purchasePrestigeUpgrade(
   };
 }
 
-import { PRESTIGE_TIERS } from './data/researchAndPrestige';
-import type { SaveDataV1 } from './types';
 
 export function getNextPrestigeTier(save: Pick<SaveDataV1, 'prestigeTier'>) {
   return PRESTIGE_TIERS.find((tier) => tier.tier === save.prestigeTier + 1) ?? null;
