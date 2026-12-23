@@ -22,8 +22,10 @@ fn encode(value: &Value) -> Result<String, JsValue> {
 struct StepRequest {
     state: PhysicsState,
     stats: EffectiveStats,
+    #[serde(default)]
     dt: f64,
-    active_technique_id: SpinTechniqueId,
+    #[serde(default)]
+    active_technique_id: Option<SpinTechniqueId>,
 }
 
 #[derive(Deserialize)]
@@ -31,7 +33,8 @@ struct StepRequest {
 struct ManualSpinRequest {
     state: PhysicsState,
     stats: EffectiveStats,
-    technique_id: SpinTechniqueId,
+    #[serde(default)]
+    technique_id: Option<SpinTechniqueId>,
     #[serde(default)]
     strength: Option<f64>,
     #[serde(default)]
@@ -54,7 +57,7 @@ pub fn step_physics_json(request_json: &str) -> Result<String, JsValue> {
         &mut state,
         &request.stats,
         request.dt,
-        request.active_technique_id,
+        request.active_technique_id.unwrap_or(SpinTechniqueId::Precision),
     );
     encode(&json!({ "state": state, "result": result }))
 }
@@ -68,7 +71,7 @@ pub fn apply_manual_spin_json(request_json: &str) -> Result<String, JsValue> {
     apply_manual_spin(
         &mut state,
         &request.stats,
-        request.technique_id,
+        request.technique_id.unwrap_or(SpinTechniqueId::Precision),
         request.strength.unwrap_or(1.0),
         request.override_direction,
     );
@@ -110,39 +113,49 @@ pub fn compute_save_checksum_json(json_text: &str) -> String {
 }
 
 /// Shared operation dispatcher matching the native C ABI JSON contract.
-/// Physics operations accept state/stats fields; save operations accept saveJson/nowMs.
+/// Returns a JSON error object on failure, as the native ABI does.
 #[wasm_bindgen]
-pub fn process_json(request_json: &str) -> Result<String, JsValue> {
-    let request: Value = serde_json::from_str(request_json)
-        .map_err(|error| js_error("Invalid core request JSON", error))?;
-    let operation = request.get("operation").and_then(Value::as_str)
-        .ok_or_else(|| JsValue::from_str("Missing operation"))?;
-    match operation {
-        "step" => step_physics_json(request_json),
-        "manualSpin" => apply_manual_spin_json(request_json),
-        "brake" => apply_brake_stop_json(request_json),
-        "normalizeSave" => {
-            let save_json = request.get("saveJson").and_then(Value::as_str)
-                .ok_or_else(|| JsValue::from_str("Missing saveJson for normalizeSave operation"))?;
-            let now_ms = request.get("nowMs").and_then(Value::as_f64).unwrap_or(0.0);
-            let normalized = normalize_save_json(save_json, now_ms)?;
-            let save: Value = serde_json::from_str(&normalized)
-                .map_err(|error| js_error("Could not decode normalized save", error))?;
-            encode(&json!({ "save": save }))
+pub fn process_json(request_json: &str) -> String {
+    let result = (|| -> Result<String, JsValue> {
+        let request: Value = serde_json::from_str(request_json)
+            .map_err(|error| js_error("Invalid request JSON", error))?;
+        let operation = request.get("operation").and_then(Value::as_str)
+            .ok_or_else(|| JsValue::from_str("Missing operation"))?;
+        match operation {
+            "step" => step_physics_json(request_json),
+            "manualSpin" => apply_manual_spin_json(request_json),
+            "brake" => apply_brake_stop_json(request_json),
+            "normalizeSave" => {
+                let save_json = request.get("saveJson").and_then(Value::as_str)
+                    .ok_or_else(|| JsValue::from_str("Missing saveJson for normalizeSave operation"))?;
+                let now_ms = request.get("nowMs").and_then(Value::as_f64).unwrap_or(0.0);
+                let normalized = normalize_save_json(save_json, now_ms)?;
+                let save: Value = serde_json::from_str(&normalized)
+                    .map_err(|error| js_error("Could not decode normalized save", error))?;
+                encode(&json!({ "save": save }))
+            }
+            "encodeSave" => {
+                let save_json = request.get("saveJson").and_then(Value::as_str)
+                    .ok_or_else(|| JsValue::from_str("Missing saveJson for encodeSave operation"))?;
+                let now_ms = request.get("nowMs").and_then(Value::as_f64).unwrap_or(0.0);
+                let envelope = encode_save_envelope_json(save_json, now_ms)?;
+                encode(&json!({ "json": envelope }))
+            }
+            "checksum" => {
+                let json_text = request.get("json").and_then(Value::as_str)
+                    .ok_or_else(|| JsValue::from_str("Missing json for checksum operation"))?;
+                encode(&json!({ "checksum": compute_save_checksum_json(json_text) }))
+            }
+            other => Err(JsValue::from_str(&format!("Unknown operation: {other}"))),
         }
-        "encodeSave" => {
-            let save_json = request.get("saveJson").and_then(Value::as_str)
-                .ok_or_else(|| JsValue::from_str("Missing saveJson for encodeSave operation"))?;
-            let now_ms = request.get("nowMs").and_then(Value::as_f64).unwrap_or(0.0);
-            let envelope = encode_save_envelope_json(save_json, now_ms)?;
-            encode(&json!({ "json": envelope }))
+    })();
+    match result {
+        Ok(response) => response,
+        Err(error) => {
+            let message = error.as_string().unwrap_or_else(|| "Core operation failed".to_owned());
+            encode(&json!({ "error": message }))
+                .unwrap_or_else(|_| "{\\"error\\":\\"Core operation failed\\"}".to_owned())
         }
-        "checksum" => {
-            let json_text = request.get("json").and_then(Value::as_str)
-                .ok_or_else(|| JsValue::from_str("Missing json for checksum operation"))?;
-            encode(&json!({ "checksum": compute_save_checksum_json(json_text) }))
-        }
-        other => Err(JsValue::from_str(&format!("Unknown operation: {other}"))),
     }
 }
 
