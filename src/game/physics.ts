@@ -1,22 +1,18 @@
 import { BEARING_UPGRADES, BEARING_UPGRADE_MAP } from './data/bearings';
 import { BODY_UPGRADES, BODY_UPGRADE_MAP } from './data/bodyWeights';
 import {
+  CALIBRATION_ITEMS,
   CALIBRATION_MAP,
   EXPERIMENTAL_TUNING_MAP,
+  EXPERIMENTAL_TUNINGS,
+  getEquipmentManufacturingReqs,
   getEvolutionRevCost,
+  getMaterialManufacturingReqs,
+  getTierUnlockRevCost,
 } from './data/engineering';
-import { EQUIPMENT_ITEMS, EQUIPMENT_MAP } from './data/equipment';
-import { getEquipmentUpgradeCost as getEquipmentUpgradeCostRule } from './equipmentRules';
-import { buyAllEquipmentHighestTierFirst as buyAllEquipmentHighestTierFirstRule } from './equipmentManufacturingRules';
+import { EQUIPMENT_ITEMS, EQUIPMENT_MAP, EQUIPMENT_SLOTS } from './data/equipment';
 import { EVOLUTIONS, EVOLUTION_MAP } from './data/evolutions';
-import { getMaterialById } from './data/materials';
-import { buyAllMaterialsHighestTierFirst as buyAllMaterialsHighestTierFirstRule } from './materialManufacturingRules';
-import { buyAllEvolutionsHighestTierFirst as buyAllEvolutionsHighestTierFirstRule } from './evolutionManufacturingRules';
-import { purchaseBulkUpgradeNodes } from './upgradeRules';
-import { performPrestigeReset as performPrestigeResetRule } from './prestigeRules';
-import { getSpinQualityGrade, SWIPE_SOFT_CAP_STRENGTH } from './physicsMathRules';
-export { BEARING_BALL_R, BEARING_PITCH_R, computeBearingKinematics, computeSwipeStrength, getSpinQualityGrade, SWIPE_MIN_STRENGTH, SWIPE_SOFT_CAP_STRENGTH } from './physicsMathRules';
-export type { BearingKinematics } from './physicsMathRules';
+import { getMaterialById, MATERIALS } from './data/materials';
 import {
   CHALLENGES,
   MILESTONES,
@@ -38,6 +34,41 @@ import {
 
 export const AMBIENT_TEMP_C = 24.0;
 export const STOP_OMEGA_THRESHOLD = 0.22; // ~2.1 RPM
+
+export const BEARING_PITCH_R = 0.386;
+export const BEARING_BALL_R = 0.088;
+
+export interface BearingKinematics {
+  /** Cage / ball-center orbital angle ratio relative to outer race (FTF, stationary inner race). */
+  cageRatio: number;
+  /** Individual ball self-spin ratio relative to the cage frame per radian of outer race rotation. */
+  ballSpinPerOuterRatio: number;
+  /** Individual ball self-spin ratio relative to the cage frame per radian of cage orbit (BSF factor). */
+  ballSpinPerCageRatio: number;
+  /** Individual ball self-spin ratio in world frame per radian of outer race rotation. */
+  ballWorldSpinRatio: number;
+}
+
+/**
+ * Computes exact no-slip epicyclic rolling ratios for a radial deep-groove ball bearing
+ * with a stationary inner race (held by hub/fingers) and rotating outer race (mounted to body).
+ */
+export function computeBearingKinematics(
+  pitchR: number = BEARING_PITCH_R,
+  ballR: number = BEARING_BALL_R,
+): BearingKinematics {
+  const safePitch = Math.max(1e-5, pitchR);
+  const safeBall = Math.max(1e-5, Math.min(ballR, safePitch * 0.99));
+  const cageRatio = (safePitch + safeBall) / (2 * safePitch);
+  const ballSpinPerCageRatio = (safePitch - safeBall) / safeBall;
+  const ballSpinPerOuterRatio = cageRatio * ballSpinPerCageRatio;
+  return {
+    cageRatio,
+    ballSpinPerOuterRatio,
+    ballSpinPerCageRatio,
+    ballWorldSpinRatio: cageRatio + ballSpinPerOuterRatio,
+  };
+}
 
 export function createDefaultSave(): SaveDataV1 {
   return {
@@ -116,6 +147,7 @@ export function createDefaultSave(): SaveDataV1 {
     },
     graphics: {
       preset: 'HIGH',
+      modelQuality: 'realistic',
       powerSavingMode: false,
       resolutionScale: 1.0,
       shadowsEnabled: true,
@@ -380,6 +412,17 @@ export function getSpinTechnique(id: SpinTechniqueId) {
   return SPIN_TECHNIQUES.find((t) => t.id === id) ?? SPIN_TECHNIQUES[1];
 }
 
+export function getSpinQualityGrade(stability: number, rpm: number): PhysicsState['spinQuality'] {
+  if (rpm < 30) return 'D';
+  const score = stability * 0.72 + Math.min(28, rpm / 180);
+  if (score >= 95) return 'S++';
+  if (score >= 88) return 'S+';
+  if (score >= 79) return 'S';
+  if (score >= 68) return 'A';
+  if (score >= 54) return 'B';
+  if (score >= 38) return 'C';
+  return 'D';
+}
 
 export interface StepResult {
   earnedSpinPoints: number;
@@ -554,8 +597,42 @@ export function stepPhysics(
  * Uses a signed fractional accumulator persisted across spins and saves so tiny back-and-forth
  * oscillations cancel out instead of falsely earning full revolutions.
  */
-export { applyFixedRevolutionReward } from './economyRules';
+export function applyFixedRevolutionReward(save: SaveDataV1, signedRevolutionsDelta: number): number {
+  if (!Number.isFinite(signedRevolutionsDelta) || signedRevolutionsDelta === 0) return 0;
+  const prevFrac = Number.isFinite(save.stats.fractionalRevolutions) ? save.stats.fractionalRevolutions : 0;
+  const nextFrac = prevFrac + signedRevolutionsDelta;
+  const earned = Math.floor(Math.abs(nextFrac) + 1e-9);
+  if (earned > 0) {
+    const fracSign = nextFrac >= 0 ? 1 : -1;
+    const remainder = nextFrac - fracSign * earned;
+    save.stats.fractionalRevolutions = Math.abs(remainder) < 1e-9 ? 0 : remainder;
+    save.stats.totalRevolutions += earned;
+    save.currencies.revolutions += earned;
+    return earned;
+  }
+  save.stats.fractionalRevolutions = nextFrac;
+  return 0;
+}
 
+export const SWIPE_SOFT_CAP_STRENGTH = 1.05;
+export const SWIPE_MIN_STRENGTH = 0.03;
+const SWIPE_SENSITIVITY = 0.038;
+
+/**
+ * Converts measured tangential swipe angular velocity (rad/s) into spin
+ * impulse strength using a smooth tanh soft-knee approaching a hard cap.
+ */
+export function computeSwipeStrength(absAngVelRadSec: number): number {
+  const safeSpeed = Math.max(0, absAngVelRadSec);
+  if (safeSpeed <= 0.05) return 0;
+  const linear = safeSpeed * SWIPE_SENSITIVITY;
+  const softCapped = SWIPE_SOFT_CAP_STRENGTH * Math.tanh(linear / SWIPE_SOFT_CAP_STRENGTH);
+  return clamp(softCapped, SWIPE_MIN_STRENGTH, SWIPE_SOFT_CAP_STRENGTH);
+}
+
+/**
+ * Applies a manual flick/impulse using the selected technique and strength.
+ */
 export function applyManualSpin(
   state: PhysicsState,
   stats: EffectiveStats,
@@ -611,8 +688,48 @@ export function applyBrakeStop(state: PhysicsState): number {
   return prevRpm;
 }
 
-export { getUpgradeCost, isTierNodeUnlocked, canUnlockUpgrade } from './upgradeRules';
-import { getUpgradeCost, canUnlockUpgrade } from './upgradeRules';
+export function getUpgradeCost(node: UpgradeNodeDef, currentLevel: number): number {
+  return Math.round(node.baseCost * Math.pow(node.costGrowth, currentLevel));
+}
+
+export function isTierNodeUnlocked(
+  node: UpgradeNodeDef,
+  levelsMap: Record<string, number>,
+  save: SaveDataV1,
+): boolean {
+  if (node.tier <= 1) return true;
+  if ((levelsMap[node.id] ?? 0) > 0) return true;
+  return save.unlockedTierIds?.includes(node.id) ?? false;
+}
+
+export function canUnlockUpgrade(
+  node: UpgradeNodeDef,
+  levelsMap: Record<string, number>,
+  save: SaveDataV1,
+): { unlocked: boolean; reason?: string; requiresTierUnlock?: boolean; revUnlockCost?: number } {
+  if (node.minPrestige && save.prestigeTier < node.minPrestige) {
+    return { unlocked: false, reason: `Requires Prestige Tier ${node.minPrestige}` };
+  }
+  for (const preId of node.prerequisites) {
+    const preLvl = levelsMap[preId] ?? 0;
+    if (preLvl <= 0) {
+      const preNode = BEARING_UPGRADE_MAP[preId] ?? BODY_UPGRADE_MAP[preId];
+      return { unlocked: false, reason: `Requires ${preNode?.name ?? preId}` };
+    }
+  }
+  if (!isTierNodeUnlocked(node, levelsMap, save)) {
+    const revUnlockCost = getTierUnlockRevCost(node.tier);
+    if (revUnlockCost > 0) {
+      return {
+        unlocked: false,
+        requiresTierUnlock: true,
+        revUnlockCost,
+        reason: `Unlock Tier ${node.tier} (${formatNum(revUnlockCost)} REV)`,
+      };
+    }
+  }
+  return { unlocked: true };
+}
 
 export function getBearingUpgradeTotalLevels(save: SaveDataV1): number {
   let sum = 0;
@@ -662,13 +779,70 @@ export function canUnlockEvolution(evo: EvolutionPathDef, save: SaveDataV1): { u
 }
 
 export function getEquipmentUpgradeCost(baseCost: number, currentLevel: number): number {
-  return getEquipmentUpgradeCostRule(baseCost, currentLevel);
+  return Math.round(baseCost * Math.pow(1.85, currentLevel));
 }
 
-export { getNextPrestigeTier, computePrestigeReward } from './prestigeRules';
+export function getNextPrestigeTier(save: SaveDataV1) {
+  return PRESTIGE_TIERS.find((t) => t.tier === save.prestigeTier + 1) ?? null;
+}
+
+export function computePrestigeReward(save: SaveDataV1): number {
+  const next = getNextPrestigeTier(save);
+  const base = next ? next.tokenRewardBase : Math.max(5, Math.floor(save.prestigeTier * 12));
+  const lifetimeBonus = Math.floor(Math.log10(Math.max(1000, save.stats.lifetimeSpinPoints)) - 3);
+  return Math.max(1, base + Math.max(0, lifetimeBonus));
+}
 
 export function performPrestigeReset(save: SaveDataV1): SaveDataV1 {
-  return performPrestigeResetRule(save, Date.now());
+  const nextTier = getNextPrestigeTier(save);
+  const reward = computePrestigeReward(save);
+  const next: SaveDataV1 = {
+    ...save,
+    currencies: {
+      spinPoints: 0,
+      researchData: Math.floor(save.currencies.researchData * 0.25),
+      materials: Math.floor(save.currencies.materials * 0.3),
+      revolutions: save.currencies.revolutions,
+      prestigeTokens: save.currencies.prestigeTokens + reward,
+    },
+    bearingUpgrades: {},
+    bodyUpgrades: {},
+    unlockedTierIds: [],
+    unlockedMaterials: ['plastic_abs'],
+    selectedMaterialId: 'plastic_abs',
+    unlockedEquipment: [
+      'eq_br_rusted',
+      'eq_body_tri_cheap',
+      'eq_aw_none',
+      'eq_hub_plastic',
+      'eq_ow_none',
+      'eq_lube_grease',
+      'eq_coat_raw',
+      'eq_bal_none',
+      'eq_stab_none',
+      'eq_acc_none',
+    ],
+    equipmentLevels: {},
+    equipped: {
+      bearing: 'eq_br_rusted',
+      body: 'eq_body_tri_cheap',
+      armWeights: 'eq_aw_none',
+      centerHub: 'eq_hub_plastic',
+      outerWeights: 'eq_ow_none',
+      lubricant: 'eq_lube_grease',
+      coating: 'eq_coat_raw',
+      balanceSystem: 'eq_bal_none',
+      stabilizer: 'eq_stab_none',
+      accessory: 'eq_acc_none',
+    },
+    // Evolutions & Research persist partially — endgame prestige keeps momentum meaningful!
+    prestigeCount: save.prestigeCount + 1,
+    prestigeTier: nextTier ? nextTier.tier : save.prestigeTier,
+    bearingCondition: 95,
+    mechanicalCondition: 98,
+    savedAt: Date.now(),
+  };
+  return next;
 }
 
 export function getMaintenanceCost(save: SaveDataV1): number {
@@ -847,20 +1021,75 @@ export function buyAllNodesHighestTierFirst(
 ): BulkActionResult {
   const nodes = mode === 'bearings' ? BEARING_UPGRADES : BODY_UPGRADES;
   const levelsMap = mode === 'bearings' ? save.bearingUpgrades : save.bodyUpgrades;
-  const result = purchaseBulkUpgradeNodes(nodes, levelsMap, save, action);
-  Object.assign(save.currencies, result.currencies);
-  Object.assign(levelsMap, result.levelsMap);
-  return {
-    purchases: result.purchases,
-    highestTier: result.highestTier,
-    topName: result.topName,
-    topId: result.topId,
-    topFamilyId: result.topFamilyId,
-  };
+
+  let purchases = 0;
+  let highestTier = 0;
+  let topName: string | null = null;
+  let topId: string | null = null;
+  let topFamilyId: string | null = null;
+
+  for (let iter = 0; iter < 5000; iter++) {
+    let best: { node: UpgradeNodeDef; lvl: number; cost: number } | null = null;
+    for (const node of nodes) {
+      const lvl = levelsMap[node.id] ?? 0;
+      if (action === 'buy' && lvl !== 0) continue;
+      if (action === 'upgrade' && lvl === 0) continue;
+      if (node.maxLevel > 0 && lvl >= node.maxLevel) continue;
+      if (!canUnlockUpgrade(node, levelsMap, save).unlocked) continue;
+      const cost = getUpgradeCost(node, lvl);
+      if (save.currencies[node.costCurrency] < cost) continue;
+
+      if (
+        !best ||
+        node.tier > best.node.tier ||
+        (node.tier === best.node.tier && cost > best.cost) ||
+        (node.tier === best.node.tier && cost === best.cost && node.id.localeCompare(best.node.id) < 0)
+      ) {
+        best = { node, lvl, cost };
+      }
+    }
+
+    if (!best) break;
+    save.currencies[best.node.costCurrency] -= best.cost;
+    levelsMap[best.node.id] = best.lvl + 1;
+    purchases += 1;
+    if (best.node.tier >= highestTier) {
+      highestTier = best.node.tier;
+      topName = best.node.name;
+      topId = best.node.id;
+      topFamilyId = best.node.familyId;
+    }
+  }
+
+  return { purchases, highestTier, topName, topId, topFamilyId };
 }
 
 export function buyAllMaterialsHighestTierFirst(save: SaveDataV1): BulkActionResult {
-  return buyAllMaterialsHighestTierFirstRule(save);
+  let purchases = 0;
+  let highestTier = 0;
+  let topName: string | null = null;
+  let topId: string | null = null;
+
+  const sorted = [...MATERIALS].sort((a, b) => b.tier - a.tier || b.unlockCost - a.unlockCost);
+  for (const mat of sorted) {
+    if (save.unlockedMaterials.includes(mat.id)) continue;
+    const reqs = getMaterialManufacturingReqs(mat);
+    if (reqs.researchId && !save.research.includes(reqs.researchId)) continue;
+    if (save.currencies[mat.costCurrency] < mat.unlockCost) continue;
+    if (save.currencies.revolutions < reqs.revCost) continue;
+    save.currencies[mat.costCurrency] -= mat.unlockCost;
+    if (reqs.revCost > 0) save.currencies.revolutions -= reqs.revCost;
+    save.unlockedMaterials.push(mat.id);
+    purchases += 1;
+    if (mat.tier > highestTier) {
+      highestTier = mat.tier;
+      topName = mat.name;
+      topId = mat.id;
+      save.selectedMaterialId = mat.id;
+    }
+  }
+
+  return { purchases, highestTier, topName, topId };
 }
 
 export function buyAllEquipmentHighestTierFirst(
@@ -874,7 +1103,31 @@ export function buyAllEquipmentHighestTierFirst(
   let topFamilyId: string | null = null;
 
   if (action === 'buy') {
-    return buyAllEquipmentHighestTierFirstRule(save);
+    const sorted = [...EQUIPMENT_ITEMS].sort((a, b) => b.quality - a.quality || b.unlockCost - a.unlockCost);
+    for (const item of sorted) {
+      if (save.unlockedEquipment.includes(item.id)) continue;
+      if (item.minPrestige && save.prestigeTier < item.minPrestige) continue;
+      const reqs = getEquipmentManufacturingReqs(item);
+      if (reqs.researchId && !save.research.includes(reqs.researchId)) continue;
+      if (save.currencies[item.costCurrency] < item.unlockCost) continue;
+      if (save.currencies.revolutions < reqs.revCost) continue;
+      save.currencies[item.costCurrency] -= item.unlockCost;
+      if (reqs.revCost > 0) save.currencies.revolutions -= reqs.revCost;
+      save.unlockedEquipment.push(item.id);
+      const currentId = save.equipped[item.slot];
+      const currentQuality = currentId ? (EQUIPMENT_MAP[currentId]?.quality ?? 0) : 0;
+      if (item.quality >= currentQuality) {
+        save.equipped[item.slot] = item.id;
+      }
+      purchases += 1;
+      if (item.quality >= highestTier) {
+        highestTier = item.quality;
+        topName = item.name;
+        topId = item.id;
+        topFamilyId = item.slot;
+      }
+    }
+    return { purchases, highestTier, topName, topId, topFamilyId };
   }
 
   for (let iter = 0; iter < 5000; iter++) {
@@ -910,11 +1163,62 @@ export function buyAllEquipmentHighestTierFirst(
   return { purchases, highestTier, topName };
 }
 
+function evolutionTierScore(evo: EvolutionPathDef): number {
+  return evo.costSpinPoints + evo.costResearch * 10 + evo.costMaterials * 25 + (evo.costPrestige ?? 0) * 50000;
+}
+
 export function buyAllEvolutionsHighestTierFirst(
   save: SaveDataV1,
   action: 'buy' | 'upgrade',
 ): BulkActionResult {
-  return buyAllEvolutionsHighestTierFirstRule(save, action);
+  let purchases = 0;
+  let highestTier = 0;
+  let topName: string | null = null;
+  let topId: string | null = null;
+  let topFamilyId: string | null = null;
+
+  for (let iter = 0; iter < 1000; iter++) {
+    let best: { evo: EvolutionPathDef; stage: number; score: number; cost: ReturnType<typeof getEvolutionCost> } | null = null;
+    for (const evo of EVOLUTIONS) {
+      const stage = save.evolutions[evo.id] ?? 0;
+      if (action === 'buy' && stage !== 0) continue;
+      if (action === 'upgrade' && stage === 0) continue;
+      if (stage >= evo.stages) continue;
+      if (!canUnlockEvolution(evo, save).unlocked) continue;
+      const cost = getEvolutionCost(evo, stage);
+      if (
+        save.currencies.spinPoints < cost.spinPoints ||
+        save.currencies.researchData < cost.researchData ||
+        save.currencies.materials < cost.materials ||
+        save.currencies.revolutions < cost.revolutions ||
+        save.currencies.prestigeTokens < cost.prestigeTokens
+      ) {
+        continue;
+      }
+      const score = evolutionTierScore(evo);
+      if (!best || score > best.score) {
+        best = { evo, stage, score, cost };
+      }
+    }
+
+    if (!best) break;
+    save.currencies.spinPoints -= best.cost.spinPoints;
+    save.currencies.researchData -= best.cost.researchData;
+    save.currencies.materials -= best.cost.materials;
+    save.currencies.revolutions -= best.cost.revolutions;
+    save.currencies.prestigeTokens -= best.cost.prestigeTokens;
+    save.evolutions[best.evo.id] = best.stage + 1;
+    save.evolutionHistory.unshift({ id: best.evo.id, stage: best.stage + 1, timestamp: Date.now() });
+    purchases += 1;
+    if (best.score >= highestTier) {
+      highestTier = best.score;
+      topName = best.evo.name;
+      topId = best.evo.id;
+      topFamilyId = best.evo.category;
+    }
+  }
+
+  return { purchases, highestTier, topName, topId, topFamilyId };
 }
 
 function cloneSaveForPreview(save: SaveDataV1): SaveDataV1 {
@@ -968,4 +1272,231 @@ export function previewBulkCounts(
     upgradeCount: buyAllEvolutionsHighestTierFirst(upgSim, 'upgrade').purchases,
   };
 }
+
+export type UnlockAllCategory = 'bearings' | 'body' | 'equipment' | 'evolution' | 'engineering';
+
+/**
+ * Unlocks content strictly within the requested Upgrades category without modifying unrelated tabs
+ * or overwriting the player's currently equipped spinner loadout.
+ */
+export function unlockCategoryContent(
+  save: SaveDataV1,
+  category: UnlockAllCategory,
+): { unlockedCount: number; label: string } {
+  let unlockedCount = 0;
+
+  if (category === 'bearings') {
+    const tierSet = new Set<string>(save.unlockedTierIds ?? []);
+    for (const node of BEARING_UPGRADES) {
+      if (!tierSet.has(node.id)) {
+        tierSet.add(node.id);
+        unlockedCount += 1;
+      }
+      if ((save.bearingUpgrades[node.id] ?? 0) < 1) {
+        save.bearingUpgrades[node.id] = 1;
+        unlockedCount += 1;
+      }
+    }
+    save.unlockedTierIds = Array.from(tierSet);
+    return { unlockedCount, label: 'Bearings' };
+  }
+
+  if (category === 'body') {
+    const tierSet = new Set<string>(save.unlockedTierIds ?? []);
+    for (const node of BODY_UPGRADES) {
+      if (!tierSet.has(node.id)) {
+        tierSet.add(node.id);
+        unlockedCount += 1;
+      }
+      if ((save.bodyUpgrades[node.id] ?? 0) < 1) {
+        save.bodyUpgrades[node.id] = 1;
+        unlockedCount += 1;
+      }
+    }
+    save.unlockedTierIds = Array.from(tierSet);
+
+    const matSet = new Set<string>(save.unlockedMaterials);
+    for (const mat of MATERIALS) {
+      if (!matSet.has(mat.id)) {
+        matSet.add(mat.id);
+        unlockedCount += 1;
+      }
+    }
+    save.unlockedMaterials = Array.from(matSet);
+    return { unlockedCount, label: 'Body & Weights' };
+  }
+
+  if (category === 'equipment') {
+    const eqSet = new Set<string>(save.unlockedEquipment);
+    for (const item of EQUIPMENT_ITEMS) {
+      if (!eqSet.has(item.id)) {
+        eqSet.add(item.id);
+        unlockedCount += 1;
+      }
+    }
+    save.unlockedEquipment = Array.from(eqSet);
+    return { unlockedCount, label: 'Equipment' };
+  }
+
+  if (category === 'evolution') {
+    const now = Date.now();
+    for (const evo of EVOLUTIONS) {
+      if ((save.evolutions[evo.id] ?? 0) < 1) {
+        save.evolutions[evo.id] = 1;
+        save.evolutionHistory.unshift({ id: evo.id, stage: 1, timestamp: now });
+        unlockedCount += 1;
+      }
+    }
+    return { unlockedCount, label: 'Evolution' };
+  }
+
+  // category === 'engineering'
+  const tuneSet = new Set<string>(save.unlockedTunings ?? ['tune_balanced']);
+  for (const tune of EXPERIMENTAL_TUNINGS) {
+    if (!tuneSet.has(tune.id)) {
+      tuneSet.add(tune.id);
+      unlockedCount += 1;
+    }
+  }
+  save.unlockedTunings = Array.from(tuneSet);
+
+  if (!save.calibrationLevels) save.calibrationLevels = {};
+  for (const cal of CALIBRATION_ITEMS) {
+    if ((save.calibrationLevels[cal.id] ?? 0) < 1) {
+      save.calibrationLevels[cal.id] = 1;
+      unlockedCount += 1;
+    }
+  }
+  return { unlockedCount, label: 'Engineering' };
+}
+
+/**
+ * Unlocks every category (kept for compatibility with global sandbox helpers/tests).
+ */
+export function unlockAllContent(save: SaveDataV1): void {
+  unlockCategoryContent(save, 'bearings');
+  unlockCategoryContent(save, 'body');
+  unlockCategoryContent(save, 'equipment');
+  unlockCategoryContent(save, 'evolution');
+  unlockCategoryContent(save, 'engineering');
+  const allResearch = new Set<string>(save.research);
+  for (const r of RESEARCH_NODES) allResearch.add(r.id);
+  save.research = Array.from(allResearch);
+  save.prestigeTier = Math.max(save.prestigeTier, 2);
+}
+
+export interface EquipBestResult {
+  changedCount: number;
+  equipmentChanged: number;
+  materialChanged: boolean;
+  topName: string | null;
+  topEquipmentSlot: (typeof EQUIPMENT_SLOTS)[number]['id'] | null;
+}
+
+function getBestUnlockedEquipmentForSlot(
+  save: SaveDataV1,
+  slot: (typeof EQUIPMENT_SLOTS)[number]['id'],
+) {
+  const unlockedSet = new Set(save.unlockedEquipment);
+  const currentId = save.equipped[slot];
+  let best = currentId && unlockedSet.has(currentId) ? EQUIPMENT_MAP[currentId] ?? null : null;
+  let bestLevel = best ? (save.equipmentLevels[best.id] ?? 0) : -1;
+
+  for (const item of EQUIPMENT_ITEMS) {
+    if (item.slot !== slot || !unlockedSet.has(item.id)) continue;
+    const lvl = save.equipmentLevels[item.id] ?? 0;
+    if (
+      !best ||
+      item.quality > best.quality ||
+      (item.quality === best.quality && lvl > bestLevel) ||
+      (item.quality === best.quality && lvl === bestLevel && item.unlockCost > best.unlockCost)
+    ) {
+      best = item;
+      bestLevel = lvl;
+    }
+  }
+  return best;
+}
+
+function getBestUnlockedMaterial(save: SaveDataV1) {
+  const unlockedSet = new Set(save.unlockedMaterials);
+  let best = unlockedSet.has(save.selectedMaterialId)
+    ? getMaterialById(save.selectedMaterialId)
+    : null;
+
+  for (const mat of MATERIALS) {
+    if (!unlockedSet.has(mat.id)) continue;
+    if (
+      !best ||
+      mat.tier > best.tier ||
+      (mat.tier === best.tier && mat.unlockCost > best.unlockCost)
+    ) {
+      best = mat;
+    }
+  }
+  return best;
+}
+
+/**
+ * Equips the highest-quality unlocked equipment item in every slot and the highest-tier unlocked
+ * body material. Never touches locked items or the player's chosen experimental tuning spec.
+ */
+export function equipBestLoadout(save: SaveDataV1): EquipBestResult {
+  let equipmentChanged = 0;
+  let topQuality = -1;
+  let topName: string | null = null;
+  let topEquipmentSlot: EquipBestResult['topEquipmentSlot'] = null;
+
+  for (const slotDef of EQUIPMENT_SLOTS) {
+    const best = getBestUnlockedEquipmentForSlot(save, slotDef.id);
+    if (!best) continue;
+    if (save.equipped[slotDef.id] !== best.id) {
+      save.equipped[slotDef.id] = best.id;
+      equipmentChanged += 1;
+      if (best.quality > topQuality) {
+        topQuality = best.quality;
+        topName = best.name;
+        topEquipmentSlot = slotDef.id;
+      }
+    }
+  }
+
+  let materialChanged = false;
+  const bestMat = getBestUnlockedMaterial(save);
+  if (bestMat && save.selectedMaterialId !== bestMat.id) {
+    save.selectedMaterialId = bestMat.id;
+    materialChanged = true;
+    if (!topName) {
+      topName = bestMat.name;
+    }
+  }
+
+  const changedCount = equipmentChanged + (materialChanged ? 1 : 0);
+  return {
+    changedCount,
+    equipmentChanged,
+    materialChanged,
+    topName,
+    topEquipmentSlot,
+  };
+}
+
+/**
+ * Counts how many equipment slots / body material would improve if equipBestLoadout ran now.
+ */
+export function previewEquipBestCount(save: SaveDataV1): number {
+  let count = 0;
+  for (const slotDef of EQUIPMENT_SLOTS) {
+    const best = getBestUnlockedEquipmentForSlot(save, slotDef.id);
+    if (best && save.equipped[slotDef.id] !== best.id) {
+      count += 1;
+    }
+  }
+  const bestMat = getBestUnlockedMaterial(save);
+  if (bestMat && save.selectedMaterialId !== bestMat.id) {
+    count += 1;
+  }
+  return count;
+}
+
 
