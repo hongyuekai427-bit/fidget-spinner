@@ -1,7 +1,13 @@
 import * as THREE from 'three';
+import { CutsceneTargetPart } from './cutscene';
 import { PbrTextureLibrary, ProceduralMaterialKind } from './pbrTextures';
 import { BEARING_BALL_R, BEARING_PITCH_R } from './physics';
 import { EffectiveStats, ResolvedGraphicsConfig } from './types';
+
+function tagPart<T extends THREE.Object3D>(obj: T, partTag: CutsceneTargetPart): T {
+  obj.userData.partTag = partTag;
+  return obj;
+}
 
 const _dummy = new THREE.Object3D();
 const _bearingFaceTexCache = new Map<string, THREE.CanvasTexture>();
@@ -89,6 +95,100 @@ function ensureCcwProfile(profile: THREE.Vector2[]): THREE.Vector2[] {
 }
 
 /**
+ * Smooths vertex normals along the phi = 0 / 2π LatheGeometry seam so machined rings have zero vertical crease line.
+ */
+function weldLatheSeamNormals(geo: THREE.BufferGeometry, radialSegs: number, profileLen: number): void {
+  const nAttr = geo.attributes.normal as THREE.BufferAttribute | undefined;
+  if (!nAttr || radialSegs < 3 || profileLen < 2) return;
+  const cols = radialSegs + 1;
+  if (nAttr.count !== cols * profileLen) return;
+
+  for (let row = 0; row < profileLen; row++) {
+    const i0 = row;
+    const i1 = radialSegs * profileLen + row;
+    const nx = nAttr.getX(i0) + nAttr.getX(i1);
+    const ny = nAttr.getY(i0) + nAttr.getY(i1);
+    const nz = nAttr.getZ(i0) + nAttr.getZ(i1);
+    const len = Math.hypot(nx, ny, nz);
+    if (len > 1e-6) {
+      const ux = nx / len;
+      const uy = ny / len;
+      const uz = nz / len;
+      nAttr.setXYZ(i0, ux, uy, uz);
+      nAttr.setXYZ(i1, ux, uy, uz);
+    }
+  }
+  nAttr.needsUpdate = true;
+}
+
+/**
+ * Averages co-located vertex normals within a crease threshold so rounded ExtrudeGeometry bevels
+ * and curved contour side walls reflect light seamlessly while flat horizontal caps remain razor-flat.
+ */
+function smoothExtrudeCornerNormals(geo: THREE.BufferGeometry, creaseAngleDeg = 52): void {
+  const pos = geo.attributes.position as THREE.BufferAttribute | undefined;
+  if (!pos || pos.count < 3) return;
+  geo.computeVertexNormals();
+  const norm = geo.attributes.normal as THREE.BufferAttribute | undefined;
+  if (!norm) return;
+
+  const cosThreshold = Math.cos((creaseAngleDeg * Math.PI) / 180);
+  const count = pos.count;
+  const orig = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    orig[i * 3] = norm.getX(i);
+    orig[i * 3 + 1] = norm.getY(i);
+    orig[i * 3 + 2] = norm.getZ(i);
+  }
+
+  const buckets = new Map<string, number[]>();
+  const q = 2500;
+  for (let i = 0; i < count; i++) {
+    const key = `${Math.round(pos.getX(i) * q)},${Math.round(pos.getY(i) * q)},${Math.round(pos.getZ(i) * q)}`;
+    const list = buckets.get(key);
+    if (list) {
+      list.push(i);
+    } else {
+      buckets.set(key, [i]);
+    }
+  }
+
+  buckets.forEach((indices) => {
+    if (indices.length < 2) return;
+    for (let a = 0; a < indices.length; a++) {
+      const ia = indices[a];
+      const nax = orig[ia * 3];
+      const nay = orig[ia * 3 + 1];
+      const naz = orig[ia * 3 + 2];
+      // Keep top/bottom flat machined faces razor-flat with zero bevel bleed
+      if (Math.abs(nay) > 0.996) continue;
+
+      let sx = 0;
+      let sy = 0;
+      let sz = 0;
+      for (let b = 0; b < indices.length; b++) {
+        const ib = indices[b];
+        const nbx = orig[ib * 3];
+        const nby = orig[ib * 3 + 1];
+        const nbz = orig[ib * 3 + 2];
+        if (Math.abs(nby) > 0.996) continue;
+        const dot = nax * nbx + nay * nby + naz * nbz;
+        if (dot >= cosThreshold) {
+          sx += nbx;
+          sy += nby;
+          sz += nbz;
+        }
+      }
+      const len = Math.hypot(sx, sy, sz);
+      if (len > 1e-6) {
+        norm.setXYZ(ia, sx / len, sy / len, sz / len);
+      }
+    }
+  });
+  norm.needsUpdate = true;
+}
+
+/**
  * Builds a LatheGeometry with guaranteed outward (CCW) normals and sharp flat-face splits.
  */
 function buildMachinedLathe(
@@ -101,6 +201,7 @@ function buildMachinedLathe(
   const geo = new THREE.LatheGeometry(ccw, radialSegs);
   applyMetricLatheUvs(geo, ccw, uvScale, radialGrain);
   geo.computeVertexNormals();
+  weldLatheSeamNormals(geo, radialSegs, ccw.length);
   return geo;
 }
 
@@ -484,28 +585,28 @@ function applyMetricSphereUvs(geo: THREE.BufferGeometry, radius: number, uvScale
 }
 
 function getArmTipDistance(arms: 2 | 3 | 4 | 6, bodyId: string): number {
-  if (bodyId === 'eq_body_bar') return 1.56;
-  if (bodyId === 'eq_body_tri_cnc') return 1.46;
-  if (bodyId === 'eq_body_quad') return 1.38;
-  if (bodyId === 'eq_body_hex') return 1.36;
-  if (arms === 2) return 1.56;
-  if (arms === 4) return 1.38;
-  if (arms === 6) return 1.36;
-  return 1.40;
+  if (bodyId === 'eq_body_bar') return 1.52;
+  if (bodyId === 'eq_body_tri_cnc') return 1.42;
+  if (bodyId === 'eq_body_quad') return 1.34;
+  if (bodyId === 'eq_body_hex') return 1.30;
+  if (arms === 2) return 1.52;
+  if (arms === 4) return 1.34;
+  if (arms === 6) return 1.30;
+  return 1.36;
 }
 
 function getWeightHoleRadius(arms: 2 | 3 | 4 | 6, bodyId: string): number {
-  if (bodyId === 'eq_body_bar') return 0.25;
-  if (bodyId === 'eq_body_quad') return 0.26;
-  if (bodyId === 'eq_body_hex' || arms === 6) return 0.20;
-  return 0.28;
+  if (bodyId === 'eq_body_bar') return 0.22;
+  if (bodyId === 'eq_body_quad') return 0.23;
+  if (bodyId === 'eq_body_hex' || arms === 6) return 0.175;
+  return 0.24;
 }
 
 function getBodyBossRadius(arms: 2 | 3 | 4 | 6, bodyId: string): number {
-  if (bodyId === 'eq_body_bar') return 0.52;
-  if (bodyId === 'eq_body_quad') return 0.52;
-  if (bodyId === 'eq_body_hex' || arms === 6) return 0.44;
-  return 0.56;
+  if (bodyId === 'eq_body_bar') return 0.48;
+  if (bodyId === 'eq_body_quad') return 0.48;
+  if (bodyId === 'eq_body_hex' || arms === 6) return 0.40;
+  return 0.50;
 }
 
 function pushArcPts(
@@ -542,13 +643,13 @@ function createBodySilhouette(
 
   if (bodyId === 'eq_body_bar' || arms === 2) {
     // Torq-profile two-arm CNC bar: circular end bosses joined by exact C1-tangent waist fillets to a round hub barrel
-    const Rh = 0.78;
-    const rf = 0.38;
+    const Rh = 0.72;
+    const rf = 0.36;
     const R1 = Rh + rf;
     const R2 = Rb + rf;
     const xw = (R1 * R1 - R2 * R2 + D * D) / (2 * D);
     const yw = Math.sqrt(Math.max(0, R1 * R1 - xw * xw));
-    const arcSteps = Math.max(24, Math.floor(samples / 10));
+    const arcSteps = Math.max(4, Math.floor(samples / 10));
 
     // Right boss (+D, 0)
     const rightA0 = Math.atan2(-yw, xw - D);
@@ -576,19 +677,19 @@ function createBodySilhouette(
     // Bottom-right concave fillet (xw, -yw)
     pushArcPts(pts, xw, -yw, rf, Math.atan2(yw, -xw), Math.atan2(yw, D - xw), false, arcSteps);
   } else {
-    // Exact C1-tangent multi-lobe CAD silhouette (Kestrel-3, Apex-3, Anvil-4, Vortex-6)
+    // Exact C1-tangent multi-lobe CAD silhouette (balanced Rotablade Tri-Stubby / Apex / Anvil / Vortex ratios)
     const Rv =
-      bodyId === 'eq_body_tri_cnc' ? 0.80
-        : bodyId === 'eq_body_quad' ? 0.86
-          : bodyId === 'eq_body_hex' ? 1.00
-            : 0.82;
+      bodyId === 'eq_body_tri_cnc' ? 0.72
+        : bodyId === 'eq_body_quad' ? 0.78
+          : bodyId === 'eq_body_hex' ? 0.90
+            : 0.75;
     const phi = Math.PI / arms;
     const cosPhi = Math.cos(phi);
     const num = D * D + Rv * Rv - 2 * D * Rv * cosPhi - Rb * Rb;
     const den = 2 * (Rb - Rv + D * cosPhi);
     const rw = Math.max(0.18, num / den);
     const dw = Rv + rw;
-    const arcSteps = Math.max(18, Math.floor(samples / (arms * 4)));
+    const arcSteps = Math.max(3, Math.floor(samples / (arms * 4)));
 
     for (let k = 0; k < arms; k++) {
       const angK = (k / arms) * Math.PI * 2;
@@ -682,11 +783,13 @@ export function buildUniqueSpinnerModel(
   cfg: ResolvedGraphicsConfig,
   pbrLib: PbrTextureLibrary,
 ): BuiltSpinnerHandles {
+  const isLowPoly = cfg.modelQuality === 'lowpoly';
+  const isMicro = cfg.microDetailsEnabled;
   const segs = cfg.geometrySegments;
-  const radialSegs = Math.max(48, segs * 2);
-  const tubeSegs = Math.max(16, Math.min(28, Math.floor(segs * 0.65)));
-  const bevelSegs = Math.max(6, Math.min(12, Math.floor(segs / 3)));
-  const outlineSamples = Math.max(224, segs * 8);
+  const radialSegs = isLowPoly ? 14 : cfg.modelQuality === 'standard' ? 44 : Math.max(72, segs * 2);
+  const tubeSegs = isLowPoly ? 6 : cfg.modelQuality === 'standard' ? 14 : Math.max(20, Math.min(30, Math.floor(segs * 0.72)));
+  const bevelSegs = isLowPoly ? 1 : cfg.modelQuality === 'standard' ? 4 : Math.max(8, Math.min(12, Math.floor(segs / 3)));
+  const outlineSamples = isLowPoly ? 48 : cfg.modelQuality === 'standard' ? 160 : Math.max(360, segs * 12);
   const usePhysical = cfg.materialTier === 'physical';
   const useStandard = cfg.materialTier === 'standard';
   const envI = cfg.envMapIntensity;
@@ -702,6 +805,7 @@ export function buildUniqueSpinnerModel(
         transparent: opts.transparent ?? false,
         opacity: opts.opacity ?? 1,
         side: opts.side ?? THREE.FrontSide,
+        flatShading: cfg.flatShading,
       });
     }
 
@@ -712,7 +816,7 @@ export function buildUniqueSpinnerModel(
       roughnessMap: texSet ? texSet.roughnessMap : null,
       metalness: texSet?.metalnessMap ? 1.0 : opts.metalness,
       metalnessMap: texSet?.metalnessMap ?? null,
-      bumpMap: texSet ? texSet.bumpMap : null,
+      bumpMap: !isLowPoly && texSet ? texSet.bumpMap : null,
       bumpScale: opts.bumpScale ?? (texSet ? 0.014 : 0),
       envMapIntensity: envI,
       emissive: opts.emissive ?? 0x000000,
@@ -720,6 +824,7 @@ export function buildUniqueSpinnerModel(
       transparent: opts.transparent ?? false,
       opacity: opts.opacity ?? 1,
       side: opts.side ?? THREE.FrontSide,
+      flatShading: cfg.flatShading,
     };
 
     const isDirectRoughnessPbr =
@@ -755,7 +860,7 @@ export function buildUniqueSpinnerModel(
       ...baseProps,
       clearcoat: opts.clearcoat ?? 0,
       clearcoatRoughness: opts.clearcoatRoughness ?? 0.12,
-      anisotropy: opts.anisotropy ?? 0,
+      anisotropy: isLowPoly ? 0 : (opts.anisotropy ?? 0),
       iridescence: opts.iridescence ?? 0,
       iridescenceIOR: opts.iridescenceIOR ?? 1.5,
     });
@@ -783,9 +888,10 @@ export function buildUniqueSpinnerModel(
     bodyClearcoat = 1.0;
     bodyUseAlbedo = false;
   } else if (stats.equippedCoatingId === 'eq_coat_vacuum') {
-    bodyRough = 0.06;
+    // Refined PVD vapor-deposited optical coating (subtle realistic sheen, zero neon green foil)
+    bodyRough = 0.08;
     bodyClearcoat = 1.0;
-    bodyIridescence = 1.0;
+    bodyIridescence = 0.44;
   }
 
   // Independent per-sub-component upgrade tiers (0 = fall back to equipped preset)
@@ -839,9 +945,9 @@ export function buildUniqueSpinnerModel(
   const tipDist = getArmTipDistance(arms, bodyId);
   const holeR = getWeightHoleRadius(arms, bodyId);
   const bossR = getBodyBossRadius(arms, bodyId);
-  const depth = bodyId === 'eq_body_bar' ? 0.22 : bodyId === 'eq_body_hex' ? 0.28 : 0.25;
-  const bevelT = bodyId === 'eq_body_tri_cheap' ? 0.060 : bodyId === 'eq_body_tri_cnc' ? 0.068 : 0.064;
-  const bevelS = bodyId === 'eq_body_tri_cheap' ? 0.056 : bodyId === 'eq_body_tri_cnc' ? 0.062 : 0.058;
+  const depth = bodyId === 'eq_body_bar' ? 0.18 : bodyId === 'eq_body_hex' ? 0.22 : 0.20;
+  const bevelT = bodyId === 'eq_body_tri_cheap' ? 0.044 : bodyId === 'eq_body_tri_cnc' ? 0.050 : 0.046;
+  const bevelS = bodyId === 'eq_body_tri_cheap' ? 0.042 : bodyId === 'eq_body_tri_cnc' ? 0.048 : 0.044;
   const bodyHalfY = depth * 0.5 + bevelT;
   const boreTopR = 0.564 + bevelS;
   // Three.js ExtrudeGeometry shrinks holes inward by bevelS at the vertical mid-wall;
@@ -864,7 +970,7 @@ export function buildUniqueSpinnerModel(
   bodyGeo.translate(0, depth * 0.5, 0);
   applyMetricExtrudeUvs(bodyGeo, bodyShape, depth, bevelT, bevelS, bodyUvScale);
 
-  const bodyMesh = new THREE.Mesh(bodyGeo, bodyMaterial);
+  const bodyMesh = tagPart(new THREE.Mesh(bodyGeo, bodyMaterial), 'body');
   bodyMesh.castShadow = true;
   bodyMesh.receiveShadow = true;
   groups.rotorGroup.add(bodyMesh);
@@ -911,10 +1017,10 @@ export function buildUniqueSpinnerModel(
       : pocketFloorMat;
 
     for (const sign of [1, -1]) {
-      const fMesh = new THREE.Mesh(frameGeo, accentMaterial);
+      const fMesh = tagPart(new THREE.Mesh(frameGeo, accentMaterial), 'body');
       fMesh.position.set(Math.cos(angle) * radiusCenter, sign * (yTop - 0.002), Math.sin(angle) * radiusCenter);
       fMesh.rotation.y = -angle;
-      const pMesh = new THREE.Mesh(floorGeo, floorMat);
+      const pMesh = tagPart(new THREE.Mesh(floorGeo, floorMat), 'body');
       pMesh.position.set(Math.cos(angle) * radiusCenter, sign * (yTop + 0.009), Math.sin(angle) * radiusCenter);
       pMesh.rotation.y = -angle;
       groups.rotorGroup.add(fMesh, pMesh);
@@ -928,10 +1034,10 @@ export function buildUniqueSpinnerModel(
   // Body-tier signature machined geometry
   if (bodyId === 'eq_body_tri_cheap') {
     // Kestrel-3: clean chamfered molded tri-shell with subtle recessed bearing seat collar ring
-    const stepGeo = new THREE.RingGeometry(boreTopR + 0.008, boreTopR + 0.056, radialSegs);
+    const stepGeo = new THREE.RingGeometry(boreTopR + 0.006, boreTopR + 0.048, radialSegs);
     const stepMat = makeMat({ color: 0x262b33, roughness: 0.58, metalness: 0.12, pbr: 'plastic_molded', bumpScale: 0.006, side: THREE.DoubleSide });
     for (const sign of [1, -1]) {
-      const seatRing = new THREE.Mesh(stepGeo, stepMat);
+      const seatRing = tagPart(new THREE.Mesh(stepGeo, stepMat), 'body');
       seatRing.rotation.x = sign > 0 ? -Math.PI / 2 : Math.PI / 2;
       seatRing.position.y = sign * (bodyHalfY + 0.0012);
       groups.rotorGroup.add(seatRing);
@@ -940,14 +1046,15 @@ export function buildUniqueSpinnerModel(
     // Stiletto-2: longitudinal milled fuller channels on both arms + crisp chamfered hub crown ring
     for (let i = 0; i < 2; i++) {
       const ang = i * Math.PI;
-      addMilledFullerInlay(0.95, 0.44, 0.135, ang, bodyHalfY);
-      // Side waist chamfer accent dot on both shoulders
-      for (const side of [-1, 1]) {
-        const sAng = ang + side * 0.28;
-        for (const sign of [1, -1]) {
-          const pin = new THREE.Mesh(pinHeadGeo, pinMat);
-          pin.position.set(Math.cos(sAng) * 0.70, sign * (bodyHalfY + 0.002), Math.sin(sAng) * 0.70);
-          groups.rotorGroup.add(pin);
+      addMilledFullerInlay(0.92, 0.42, 0.125, ang, bodyHalfY);
+      if (isMicro) {
+        for (const side of [-1, 1]) {
+          const sAng = ang + side * 0.28;
+          for (const sign of [1, -1]) {
+            const pin = tagPart(new THREE.Mesh(pinHeadGeo, pinMat), 'body');
+            pin.position.set(Math.cos(sAng) * 0.68, sign * (bodyHalfY + 0.002), Math.sin(sAng) * 0.68);
+            groups.rotorGroup.add(pin);
+          }
         }
       }
     }
@@ -957,21 +1064,23 @@ export function buildUniqueSpinnerModel(
     pushHardSeg(crownProfile, boreTopR + 0.004, bodyHalfY + 0.012, boreTopR + 0.035, bodyHalfY + 0.012);
     pushHardSeg(crownProfile, boreTopR + 0.035, bodyHalfY + 0.012, boreTopR + 0.045, bodyHalfY - 0.002);
     const crownGeo = buildMachinedLathe(crownProfile, radialSegs, accentUvScale, true);
-    const crownTop = new THREE.Mesh(crownGeo, accentMaterial);
-    const crownBot = new THREE.Mesh(crownGeo, accentMaterial);
+    const crownTop = tagPart(new THREE.Mesh(crownGeo, accentMaterial), 'body');
+    const crownBot = tagPart(new THREE.Mesh(crownGeo, accentMaterial), 'body');
     crownBot.rotation.x = Math.PI;
     groups.rotorGroup.add(crownTop, crownBot);
   } else if (bodyId === 'eq_body_tri_cnc') {
-    // Apex-3: pocketed milled fullers along each arm + flush chamfered crown & 6 shoulder Torx index pins
+    // Apex-3: pocketed milled fullers along each arm + flush chamfered crown & shoulder Torx index pins
     for (let i = 0; i < 3; i++) {
       const ang = (i / 3) * Math.PI * 2;
-      addMilledFullerInlay(0.89, 0.34, 0.145, ang, bodyHalfY);
-      for (const s of [-1, 1]) {
-        const sAng = ang + Math.PI / 3 + s * 0.16;
-        for (const sign of [1, -1]) {
-          const pin = new THREE.Mesh(pinHeadGeo, pinMat);
-          pin.position.set(Math.cos(sAng) * 0.72, sign * (bodyHalfY + 0.002), Math.sin(sAng) * 0.72);
-          groups.rotorGroup.add(pin);
+      addMilledFullerInlay(0.86, 0.32, 0.135, ang, bodyHalfY);
+      if (isMicro) {
+        for (const s of [-1, 1]) {
+          const sAng = ang + Math.PI / 3 + s * 0.16;
+          for (const sign of [1, -1]) {
+            const pin = tagPart(new THREE.Mesh(pinHeadGeo, pinMat), 'body');
+            pin.position.set(Math.cos(sAng) * 0.70, sign * (bodyHalfY + 0.002), Math.sin(sAng) * 0.70);
+            groups.rotorGroup.add(pin);
+          }
         }
       }
     }
@@ -981,75 +1090,77 @@ export function buildUniqueSpinnerModel(
     pushHardSeg(crownProf, boreTopR + 0.004, bodyHalfY + 0.014, boreTopR + 0.040, bodyHalfY + 0.014);
     pushHardSeg(crownProf, boreTopR + 0.040, bodyHalfY + 0.014, boreTopR + 0.052, bodyHalfY - 0.002);
     const crownGeo = buildMachinedLathe(crownProf, radialSegs, accentUvScale, true);
-    const cTop = new THREE.Mesh(crownGeo, accentMaterial);
-    const cBot = new THREE.Mesh(crownGeo, accentMaterial);
+    const cTop = tagPart(new THREE.Mesh(crownGeo, accentMaterial), 'body');
+    const cBot = tagPart(new THREE.Mesh(crownGeo, accentMaterial), 'body');
     cBot.rotation.x = Math.PI;
     groups.rotorGroup.add(cTop, cBot);
   } else if (bodyId === 'eq_body_quad') {
     // Anvil-4: heavy cross-milled balance channels + chamfered shoulder gusset plates
     for (let i = 0; i < 4; i++) {
       const ang = (i / 4) * Math.PI * 2;
-      addMilledFullerInlay(0.86, 0.28, 0.14, ang, bodyHalfY);
-      const qAng = ang + Math.PI / 4;
-      for (const sign of [1, -1]) {
-        const pin = new THREE.Mesh(pinHeadGeo, pinMat);
-        pin.position.set(Math.cos(qAng) * 0.76, sign * (bodyHalfY + 0.002), Math.sin(qAng) * 0.76);
-        groups.rotorGroup.add(pin);
+      addMilledFullerInlay(0.82, 0.26, 0.13, ang, bodyHalfY);
+      if (isMicro) {
+        const qAng = ang + Math.PI / 4;
+        for (const sign of [1, -1]) {
+          const pin = tagPart(new THREE.Mesh(pinHeadGeo, pinMat), 'body');
+          pin.position.set(Math.cos(qAng) * 0.72, sign * (bodyHalfY + 0.002), Math.sin(qAng) * 0.72);
+          groups.rotorGroup.add(pin);
+        }
       }
     }
     const crownProf: THREE.Vector2[] = [];
-    pushHardSeg(crownProf, boreTopR + 0.056, bodyHalfY - 0.002, boreTopR + 0.004, bodyHalfY - 0.002);
-    pushHardSeg(crownProf, boreTopR + 0.004, bodyHalfY - 0.002, boreTopR + 0.004, bodyHalfY + 0.015);
-    pushHardSeg(crownProf, boreTopR + 0.004, bodyHalfY + 0.015, boreTopR + 0.042, bodyHalfY + 0.015);
-    pushHardSeg(crownProf, boreTopR + 0.042, bodyHalfY + 0.015, boreTopR + 0.056, bodyHalfY - 0.002);
+    pushHardSeg(crownProf, boreTopR + 0.054, bodyHalfY - 0.002, boreTopR + 0.004, bodyHalfY - 0.002);
+    pushHardSeg(crownProf, boreTopR + 0.004, bodyHalfY - 0.002, boreTopR + 0.004, bodyHalfY + 0.014);
+    pushHardSeg(crownProf, boreTopR + 0.004, bodyHalfY + 0.014, boreTopR + 0.042, bodyHalfY + 0.014);
+    pushHardSeg(crownProf, boreTopR + 0.042, bodyHalfY + 0.014, boreTopR + 0.054, bodyHalfY - 0.002);
     const crownGeo = buildMachinedLathe(crownProf, radialSegs, accentUvScale, true);
-    const cTop = new THREE.Mesh(crownGeo, accentMaterial);
-    const cBot = new THREE.Mesh(crownGeo, accentMaterial);
+    const cTop = tagPart(new THREE.Mesh(crownGeo, accentMaterial), 'body');
+    const cBot = tagPart(new THREE.Mesh(crownGeo, accentMaterial), 'body');
     cBot.rotation.x = Math.PI;
     groups.rotorGroup.add(cTop, cBot);
   } else if (bodyId === 'eq_body_hex') {
-    // Vortex-6: integrated stepped LatheGeometry turbine shroud connected directly to every arm boss via sculpted spokes
-    const shroudInR = tipDist + bossR - 0.03;
-    const shroudOutR = shroudInR + 0.16;
-    const sHalfY = depth * 0.48;
+    // Vortex-6: sleek integrated stepped turbine shroud joined tightly to every arm boss via sculpted spokes
+    const shroudInR = tipDist + bossR - 0.025;
+    const shroudOutR = shroudInR + 0.10;
+    const sHalfY = depth * 0.44;
     const shroudProf: THREE.Vector2[] = [];
-    pushHardSeg(shroudProf, shroudOutR - 0.025, -sHalfY, shroudInR + 0.020, -sHalfY);
-    pushHardSeg(shroudProf, shroudInR + 0.020, -sHalfY, shroudInR, -sHalfY + 0.020);
-    pushHardSeg(shroudProf, shroudInR, -sHalfY + 0.020, shroudInR, sHalfY - 0.020);
-    pushHardSeg(shroudProf, shroudInR, sHalfY - 0.020, shroudInR + 0.020, sHalfY);
-    pushHardSeg(shroudProf, shroudInR + 0.020, sHalfY, shroudOutR - 0.025, sHalfY);
-    pushHardSeg(shroudProf, shroudOutR - 0.025, sHalfY, shroudOutR, sHalfY - 0.032);
-    pushHardSeg(shroudProf, shroudOutR, sHalfY - 0.032, shroudOutR, -sHalfY + 0.032);
-    pushHardSeg(shroudProf, shroudOutR, -sHalfY + 0.032, shroudOutR - 0.025, -sHalfY);
-    const shroud = new THREE.Mesh(
+    pushHardSeg(shroudProf, shroudOutR - 0.020, -sHalfY, shroudInR + 0.016, -sHalfY);
+    pushHardSeg(shroudProf, shroudInR + 0.016, -sHalfY, shroudInR, -sHalfY + 0.016);
+    pushHardSeg(shroudProf, shroudInR, -sHalfY + 0.016, shroudInR, sHalfY - 0.016);
+    pushHardSeg(shroudProf, shroudInR, sHalfY - 0.016, shroudInR + 0.016, sHalfY);
+    pushHardSeg(shroudProf, shroudInR + 0.016, sHalfY, shroudOutR - 0.020, sHalfY);
+    pushHardSeg(shroudProf, shroudOutR - 0.020, sHalfY, shroudOutR, sHalfY - 0.024);
+    pushHardSeg(shroudProf, shroudOutR, sHalfY - 0.024, shroudOutR, -sHalfY + 0.024);
+    pushHardSeg(shroudProf, shroudOutR, -sHalfY + 0.024, shroudOutR - 0.020, -sHalfY);
+    const shroud = tagPart(new THREE.Mesh(
       buildMachinedLathe(shroudProf, radialSegs, getMaterialUvScale('radial_lathe'), true),
       accentMaterial,
-    );
+    ), 'body');
     shroud.castShadow = true;
     shroud.receiveShadow = true;
     groups.rotorGroup.add(shroud);
 
     // 6 luminous recessed harmonic pockets + solid radial airfoil bridges joining every lobe into the outer shroud
-    const bridgeShape = createCapsuleShape(0.32, 0.16);
+    const bridgeShape = createCapsuleShape(0.24, 0.14);
     const bridgeGeo = new THREE.ExtrudeGeometry(bridgeShape, {
-      depth: depth * 0.62,
+      depth: depth * 0.56,
       bevelEnabled: true,
-      bevelThickness: 0.018,
-      bevelSize: 0.012,
-      bevelSegments: 2,
-      curveSegments: 10,
+      bevelThickness: 0.014,
+      bevelSize: 0.010,
+      bevelSegments: Math.min(2, bevelSegs),
+      curveSegments: Math.max(6, Math.min(10, Math.floor(radialSegs / 4))),
     });
     bridgeGeo.rotateX(Math.PI / 2);
-    bridgeGeo.translate(0, depth * 0.31, 0);
-    applyMetricExtrudeUvs(bridgeGeo, bridgeShape, depth * 0.62, 0.018, 0.012, accentUvScale);
+    bridgeGeo.translate(0, depth * 0.28, 0);
+    applyMetricExtrudeUvs(bridgeGeo, bridgeShape, depth * 0.56, 0.014, 0.010, accentUvScale);
     for (let i = 0; i < 6; i++) {
       const ang = (i / 6) * Math.PI * 2;
-      const bridge = new THREE.Mesh(bridgeGeo, accentMaterial);
-      bridge.position.set(Math.cos(ang) * (tipDist + bossR * 0.85), 0, Math.sin(ang) * (tipDist + bossR * 0.85));
+      const bridge = tagPart(new THREE.Mesh(bridgeGeo, accentMaterial), 'body');
+      bridge.position.set(Math.cos(ang) * (tipDist + bossR * 0.86), 0, Math.sin(ang) * (tipDist + bossR * 0.86));
       bridge.rotation.y = -ang;
       groups.rotorGroup.add(bridge);
 
-      addMilledFullerInlay(0.86, 0.28, 0.105, ang + Math.PI / 6, bodyHalfY, true);
+      addMilledFullerInlay(0.82, 0.24, 0.095, ang + Math.PI / 6, bodyHalfY, true);
     }
   }
 
@@ -1063,24 +1174,30 @@ export function buildUniqueSpinnerModel(
         ? getMaterialUvScale('radial_lathe')
         : accentUvScale;
 
-  // Pocket bezels are controlled strictly by housing upgrade (collarTier) / arm weight slot — never bearing rust!
+  // Pocket bezels are controlled by arm weight slot / housing upgrade / outer-weight brass tier (matching body finish when stock)
   const collarMat = awId === 'eq_aw_brass'
-    ? makeMat({ color: 0xd9a852, roughness: 0.22, metalness: 0.95, pbr: 'knurled', bumpScale: 0.018 })
+    ? makeMat({ color: 0xe6b44d, roughness: 0.18, metalness: 0.96, pbr: 'brass_copper', bumpScale: 0.012 })
     : awId === 'eq_aw_tungsten'
       ? makeMat({ color: 0x525861, roughness: 0.28, metalness: 0.94, pbr: 'brushed_metal', bumpScale: 0.01 })
       : awId === 'eq_aw_orbital'
         ? makeMat({ color: 0x62a8d1, roughness: 0.2, metalness: 0.92, pbr: 'carbon_weave', useAlbedoMap: true, bumpScale: 0.016 })
         : sc.collarTier >= 10
-          ? makeMat({ color: 0xf2b55c, roughness: 0.12, metalness: 0.99, pbr: 'radial_lathe', clearcoat: 0.85, bumpScale: 0.005 })
+          ? makeMat({ color: 0xf2b55c, roughness: 0.12, metalness: 0.99, pbr: 'brass_copper', clearcoat: 0.85, bumpScale: 0.006 })
           : sc.collarTier >= 8
             ? makeMat({ color: 0x6fa6c7, roughness: 0.16, metalness: 0.96, pbr: 'radial_lathe', bumpScale: 0.006 })
-            : sc.collarTier >= 6
-              ? makeMat({ color: 0xd4a454, roughness: 0.22, metalness: 0.96, pbr: 'radial_lathe', bumpScale: 0.008 })
+            : sc.collarTier >= 6 || sc.outerWeightTier === 2
+              ? makeMat({ color: 0xe0aa43, roughness: 0.19, metalness: 0.96, pbr: 'brass_copper', bumpScale: 0.009 })
               : sc.collarTier >= 3
                 ? makeMat({ color: 0xd4dce6, roughness: 0.18, metalness: 0.96, pbr: 'brushed_metal', bumpScale: 0.006 })
                 : sc.collarTier >= 1
                   ? makeMat({ color: 0x9aa4b0, roughness: 0.28, metalness: 0.92, pbr: 'brushed_metal', bumpScale: 0.009 })
-                  : makeMat({ color: 0x6d7580, roughness: 0.36, metalness: 0.84, pbr: 'brushed_metal', bumpScale: 0.009 });
+                  : matDef.id === 'brass_c360'
+                    ? makeMat({ color: 0xdca84a, roughness: 0.2, metalness: 0.96, pbr: 'brass_copper', bumpScale: 0.009 })
+                    : matDef.id === 'copper_c110'
+                      ? makeMat({ color: 0xc8744a, roughness: 0.22, metalness: 0.96, pbr: 'brass_copper', bumpScale: 0.009 })
+                      : matDef.id === 'plastic_abs'
+                        ? makeMat({ color: 0x343a44, roughness: 0.56, metalness: 0.14, pbr: 'plastic_molded', bumpScale: 0.008 })
+                        : makeMat({ color: 0x6d7580, roughness: 0.36, metalness: 0.84, pbr: 'brushed_metal', bumpScale: 0.009 });
 
   // Shared flush machined counterbore bezel lining every arm pocket cleanly (zero puffy torus donuts!)
   const bzInR = holeR - 0.006;
@@ -1110,15 +1227,15 @@ export function buildUniqueSpinnerModel(
     const wz = Math.sin(ang) * tipDist;
 
     // Dual-sided flush CNC counterbore bezel ring
-    const topBz = new THREE.Mesh(bzGeo, collarMat);
+    const topBz = tagPart(new THREE.Mesh(bzGeo, collarMat), 'armPocket');
     topBz.position.set(wx, 0, wz);
-    const botBz = new THREE.Mesh(bzGeo, collarMat);
+    const botBz = tagPart(new THREE.Mesh(bzGeo, collarMat), 'armPocket');
     botBz.position.set(wx, 0, wz);
     botBz.rotation.x = Math.PI;
     groups.rotorGroup.add(topBz, botBz);
 
     if (awId === 'eq_aw_none' && pocketSleeveGeo && pocketSleeveMat) {
-      const sleeve = new THREE.Mesh(pocketSleeveGeo, pocketSleeveMat);
+      const sleeve = tagPart(new THREE.Mesh(pocketSleeveGeo, pocketSleeveMat), 'armPocket');
       sleeve.position.set(wx, 0, wz);
       groups.rotorGroup.add(sleeve);
     } else if (awId === 'eq_aw_steel') {
@@ -1134,86 +1251,107 @@ export function buildUniqueSpinnerModel(
       pushHardSeg(slugProf, sR * 0.62, sY, sR * 0.56, sY - 0.010);
       pushHardSeg(slugProf, sR * 0.56, sY - 0.010, sR * 0.48, sY);
       pushHardSeg(slugProf, sR * 0.48, sY, 0.0, sY);
-      const slug = new THREE.Mesh(
+      const slug = tagPart(new THREE.Mesh(
         buildMachinedLathe(slugProf, radialSegs, getMaterialUvScale('radial_lathe'), true),
         makeMat({ color: 0xbac4cf, roughness: 0.18, metalness: 0.97, pbr: 'radial_lathe', bumpScale: 0.007 }),
-      );
+      ), 'armPocket');
       slug.position.set(wx, 0, wz);
       slug.castShadow = true;
       groups.rotorGroup.add(slug);
 
       const boltH = sY * 2 + 0.014;
-      const bolt = new THREE.Mesh(
+      const bolt = tagPart(new THREE.Mesh(
         applyMetricCylinderUvs(new THREE.CylinderGeometry(sR * 0.30, sR * 0.30, boltH, 6), sR * 0.30, boltH, accentUvScale),
         makeMat({ color: 0x3b424c, roughness: 0.3, metalness: 0.94, pbr: 'brushed_metal', bumpScale: 0.006 }),
-      );
+      ), 'armPocket');
       bolt.position.set(wx, 0, wz);
       groups.rotorGroup.add(bolt);
     } else if (awId === 'eq_aw_brass') {
-      // C360 Knurled Brass Cores: stepped turned brass crown with exposed diamond-knurled waist collar
-      const bR = holeR - 0.007;
-      const bY = bodyHalfY + 0.026;
+      // C360 Knurled Brass Cores: stepped turned brass crown with proud exposed diamond-knurled shoulder collar
+      const bR = holeR - 0.006;
+      const bY = bodyHalfY + 0.028;
       const brassProf: THREE.Vector2[] = [];
-      pushHardSeg(brassProf, 0.0, -bY, bR * 0.64, -bY);
-      pushHardSeg(brassProf, bR * 0.64, -bY, bR * 0.74, -bY + 0.018);
-      pushHardSeg(brassProf, bR * 0.74, -bY + 0.018, bR * 0.88, -bY + 0.018);
-      pushHardSeg(brassProf, bR * 0.88, -bY + 0.018, bR, -bY + 0.042);
-      pushHardSeg(brassProf, bR, -bY + 0.042, bR, bY - 0.042);
-      pushHardSeg(brassProf, bR, bY - 0.042, bR * 0.88, bY - 0.018);
-      pushHardSeg(brassProf, bR * 0.88, bY - 0.018, bR * 0.74, bY - 0.018);
-      pushHardSeg(brassProf, bR * 0.74, bY - 0.018, bR * 0.64, bY);
-      pushHardSeg(brassProf, bR * 0.64, bY, 0.0, bY);
-      const core = new THREE.Mesh(
-        buildMachinedLathe(brassProf, radialSegs, getMaterialUvScale('radial_lathe'), true),
-        makeMat({ color: 0xdca952, roughness: 0.17, metalness: 0.97, pbr: 'radial_lathe', bumpScale: 0.007 }),
-      );
+      pushHardSeg(brassProf, 0.0, -bY, bR * 0.62, -bY);
+      pushHardSeg(brassProf, bR * 0.62, -bY, bR * 0.72, -bY + 0.016);
+      pushHardSeg(brassProf, bR * 0.72, -bY + 0.016, bR * 0.90, -bY + 0.016);
+      pushHardSeg(brassProf, bR * 0.90, -bY + 0.016, bR, -bY + 0.032);
+      pushHardSeg(brassProf, bR, -bY + 0.032, bR, bY - 0.032);
+      pushHardSeg(brassProf, bR, bY - 0.032, bR * 0.90, bY - 0.016);
+      pushHardSeg(brassProf, bR * 0.90, bY - 0.016, bR * 0.72, bY - 0.016);
+      pushHardSeg(brassProf, bR * 0.72, bY - 0.016, bR * 0.62, bY);
+      pushHardSeg(brassProf, bR * 0.62, bY, 0.0, bY);
+      const core = tagPart(new THREE.Mesh(
+        buildMachinedLathe(brassProf, radialSegs, getMaterialUvScale('brass_copper'), true),
+        makeMat({ color: 0xe8b54c, roughness: 0.18, metalness: 0.96, pbr: 'brass_copper', clearcoat: 0.35, bumpScale: 0.009 }),
+      ), 'armPocket');
       core.position.set(wx, 0, wz);
       core.castShadow = true;
-      const knurlRing = new THREE.Mesh(
-        applyMetricCylinderUvs(new THREE.CylinderGeometry(bR + 0.003, bR + 0.003, depth + bevelT * 1.45, radialSegs, 1, true), bR, depth + bevelT * 1.45, getMaterialUvScale('knurled'), false),
-        makeMat({ color: 0xc99642, roughness: 0.28, metalness: 0.95, pbr: 'knurled', bumpScale: 0.026, side: THREE.DoubleSide }),
-      );
-      knurlRing.position.set(wx, 0, wz);
-      groups.rotorGroup.add(core, knurlRing);
+
+      // Exposed knurled brass collar band framing the stepped crown on both top and bottom faces
+      const knurlMat = makeMat({ color: 0xdca43c, roughness: 0.24, metalness: 0.95, pbr: 'knurled', bumpScale: 0.028, side: THREE.DoubleSide });
+      const knurlH = bY * 2 - 0.028;
+      const knurlBand = tagPart(new THREE.Mesh(
+        applyMetricCylinderUvs(new THREE.CylinderGeometry(bR + 0.004, bR + 0.004, knurlH, radialSegs, 1, true), bR, knurlH, getMaterialUvScale('knurled'), false),
+        knurlMat,
+      ), 'armPocket');
+      knurlBand.position.set(wx, 0, wz);
+      const knurlCapRingGeo = new THREE.RingGeometry(bR * 0.72, bR * 0.94, radialSegs);
+      const kUv = knurlCapRingGeo.attributes.uv;
+      const kPos = knurlCapRingGeo.attributes.position;
+      const kScale = getMaterialUvScale('knurled') * 2.1;
+      if (kUv && kPos) {
+        for (let vi = 0; vi < kPos.count; vi++) {
+          kUv.setXY(vi, kPos.getX(vi) * kScale + 0.5, kPos.getY(vi) * kScale + 0.5);
+        }
+        kUv.needsUpdate = true;
+      }
+      const kTop = tagPart(new THREE.Mesh(knurlCapRingGeo, knurlMat), 'armPocket');
+      kTop.rotation.x = -Math.PI / 2;
+      kTop.position.set(wx, bY - 0.014, wz);
+      const kBot = tagPart(new THREE.Mesh(knurlCapRingGeo, knurlMat), 'armPocket');
+      kBot.rotation.x = Math.PI / 2;
+      kBot.position.set(wx, -(bY - 0.014), wz);
+      groups.rotorGroup.add(core, knurlBand, kTop, kBot);
     } else if (awId === 'eq_aw_tungsten') {
       // W-95 Fluted Tungsten Drums: gunmetal dense core, 10 precision radial flutes, stainless snap-ring & center boss
       const tR = holeR - 0.008;
-      const tY = bodyHalfY + 0.020;
+      const tY = bodyHalfY + 0.018;
       const coreProf: THREE.Vector2[] = [];
       pushHardSeg(coreProf, 0.0, -tY, tR * 0.56, -tY);
-      pushHardSeg(coreProf, tR * 0.56, -tY, tR * 0.66, -tY + 0.018);
-      pushHardSeg(coreProf, tR * 0.66, -tY + 0.018, tR * 0.90, -tY + 0.018);
-      pushHardSeg(coreProf, tR * 0.90, -tY + 0.018, tR, -tY + 0.036);
-      pushHardSeg(coreProf, tR, -tY + 0.036, tR, tY - 0.036);
-      pushHardSeg(coreProf, tR, tY - 0.036, tR * 0.90, tY - 0.018);
-      pushHardSeg(coreProf, tR * 0.90, tY - 0.018, tR * 0.66, tY - 0.018);
-      pushHardSeg(coreProf, tR * 0.66, tY - 0.018, tR * 0.56, tY);
+      pushHardSeg(coreProf, tR * 0.56, -tY, tR * 0.66, -tY + 0.016);
+      pushHardSeg(coreProf, tR * 0.66, -tY + 0.016, tR * 0.90, -tY + 0.016);
+      pushHardSeg(coreProf, tR * 0.90, -tY + 0.016, tR, -tY + 0.032);
+      pushHardSeg(coreProf, tR, -tY + 0.032, tR, tY - 0.032);
+      pushHardSeg(coreProf, tR, tY - 0.032, tR * 0.90, tY - 0.016);
+      pushHardSeg(coreProf, tR * 0.90, tY - 0.016, tR * 0.66, tY - 0.016);
+      pushHardSeg(coreProf, tR * 0.66, tY - 0.016, tR * 0.56, tY);
       pushHardSeg(coreProf, tR * 0.56, tY, 0.0, tY);
-      const core = new THREE.Mesh(
+      const core = tagPart(new THREE.Mesh(
         buildMachinedLathe(coreProf, radialSegs, accentUvScale, true),
         makeMat({ color: 0x414750, roughness: 0.28, metalness: 0.95, pbr: 'brushed_metal', bumpScale: 0.009 }),
-      );
+      ), 'armPocket');
       core.position.set(wx, 0, wz);
       core.castShadow = true;
       groups.rotorGroup.add(core);
 
       const fluteMat = makeMat({ color: 0x67717e, roughness: 0.22, metalness: 0.96, pbr: 'brushed_metal', bumpScale: 0.005 });
-      const fluteGeo = applyMetricBoxUvs(new THREE.BoxGeometry(0.042, tY * 1.9, 0.032), accentUvScale);
-      for (let f = 0; f < 10; f++) {
-        const fa = (f / 10) * Math.PI * 2;
-        const flute = new THREE.Mesh(fluteGeo, fluteMat);
+      const fluteCount = isLowPoly ? 6 : 10;
+      const fluteGeo = applyMetricBoxUvs(new THREE.BoxGeometry(0.038, tY * 1.9, 0.028), accentUvScale);
+      for (let f = 0; f < fluteCount; f++) {
+        const fa = (f / fluteCount) * Math.PI * 2;
+        const flute = tagPart(new THREE.Mesh(fluteGeo, fluteMat), 'armPocket');
         flute.position.set(wx + Math.cos(fa) * (tR * 0.80), 0, wz + Math.sin(fa) * (tR * 0.80));
         flute.rotation.y = -fa;
         groups.rotorGroup.add(flute);
       }
       const clipMat = makeMat({ color: 0xc8d2de, roughness: 0.16, metalness: 0.98, pbr: 'lapped_mirror', bumpScale: 0.003 });
       for (const sign of [1, -1]) {
-        const snap = new THREE.Mesh(
-          applyMetricTorusUvs(new THREE.TorusGeometry(tR * 0.62, 0.012, 10, radialSegs, Math.PI * 1.92), tR * 0.62, 0.012, accentUvScale),
+        const snap = tagPart(new THREE.Mesh(
+          applyMetricTorusUvs(new THREE.TorusGeometry(tR * 0.62, 0.011, Math.max(6, Math.floor(tubeSegs * 0.5)), radialSegs, Math.PI * 1.92), tR * 0.62, 0.011, accentUvScale),
           clipMat,
-        );
+        ), 'armPocket');
         snap.rotation.x = Math.PI / 2;
-        snap.position.set(wx, sign * (tY - 0.012), wz);
+        snap.position.set(wx, sign * (tY - 0.010), wz);
         groups.rotorGroup.add(snap);
       }
     } else if (awId === 'eq_aw_orbital') {
@@ -1226,21 +1364,23 @@ export function buildUniqueSpinnerModel(
       pushHardSeg(sleeveProf, oR * 0.68, bodyHalfY - 0.016, oR * 0.72, bodyHalfY);
       pushHardSeg(sleeveProf, oR * 0.72, bodyHalfY, oR, bodyHalfY);
       pushHardSeg(sleeveProf, oR, bodyHalfY, oR, -bodyHalfY);
-      const sleeve = new THREE.Mesh(
+      const sleeve = tagPart(new THREE.Mesh(
         buildMachinedLathe(sleeveProf, radialSegs, getMaterialUvScale('carbon_weave'), false),
         makeMat({ color: 0xffffff, roughness: 0.28, metalness: 0.52, pbr: 'carbon_weave', useAlbedoMap: true, bumpScale: 0.016 }),
-      );
+      ), 'armPocket');
       sleeve.position.set(wx, 0, wz);
-      const gRing = new THREE.Mesh(
-        applyMetricTorusUvs(new THREE.TorusGeometry(oR * 0.58, 0.022, tubeSegs, radialSegs), oR * 0.58, 0.022, getMaterialUvScale('anodized_metal')),
+      const gRing = tagPart(new THREE.Mesh(
+        applyMetricTorusUvs(new THREE.TorusGeometry(oR * 0.58, 0.020, tubeSegs, radialSegs), oR * 0.58, 0.020, getMaterialUvScale('anodized_metal')),
         makeMat({ color: 0x62a8d1, roughness: 0.16, metalness: 0.95, pbr: 'anodized_metal', bumpScale: 0.005, emissive: 0x164a66, emissiveIntensity: 0.45 }),
-      );
+      ), 'armPocket');
       gRing.rotation.x = Math.PI / 2;
       gRing.position.set(wx, 0, wz);
-      const orb = new THREE.Mesh(
-        applyMetricSphereUvs(new THREE.SphereGeometry(oR * 0.44, 28, 20), oR * 0.44, getMaterialUvScale('lapped_mirror')),
+      const orbSegsW = isLowPoly ? 8 : Math.max(18, Math.floor(segs * 0.65));
+      const orbSegsH = isLowPoly ? 6 : Math.max(14, Math.floor(segs * 0.45));
+      const orb = tagPart(new THREE.Mesh(
+        applyMetricSphereUvs(new THREE.SphereGeometry(oR * 0.42, orbSegsW, orbSegsH), oR * 0.42, getMaterialUvScale('lapped_mirror')),
         makeMat({ color: 0xd9e8f5, roughness: 0.05, metalness: 0.99, pbr: 'lapped_mirror', bumpScale: 0.002, clearcoat: 1.0 }),
-      );
+      ), 'armPocket');
       orb.position.set(wx, 0, wz);
       groups.rotorGroup.add(sleeve, gRing, orb);
     }
@@ -1251,148 +1391,165 @@ export function buildUniqueSpinnerModel(
   if (owId === 'eq_ow_copper_bands') {
     // C110 Heat-Sink Tip Caps: conformal copper crescent bumper caps wrapping snugly around each arm boss
     const cuMat = makeMat({ color: 0xc8744a, roughness: 0.22, metalness: 0.97, pbr: 'brass_copper', bumpScale: 0.008 });
-    const capShape = createCrescentArcShape(bossR - 0.032, bossR + 0.056, Math.PI * 0.44);
+    const capShape = createCrescentArcShape(bossR - 0.032, bossR + 0.052, Math.PI * 0.44);
     const capDepth = depth * 0.72;
     const capGeo = new THREE.ExtrudeGeometry(capShape, {
       depth: capDepth,
       bevelEnabled: true,
-      bevelThickness: bevelT * 0.95,
-      bevelSize: 0.022,
-      bevelSegments: 3,
-      curveSegments: 24,
+      bevelThickness: bevelT * 0.92,
+      bevelSize: 0.020,
+      bevelSegments: Math.min(3, bevelSegs),
+      curveSegments: Math.max(8, Math.min(24, radialSegs)),
     });
     capGeo.rotateX(Math.PI / 2);
     capGeo.translate(0, capDepth * 0.5, 0);
-    applyMetricExtrudeUvs(capGeo, capShape, capDepth, bevelT * 0.95, 0.022, getMaterialUvScale('brass_copper'));
+    applyMetricExtrudeUvs(capGeo, capShape, capDepth, bevelT * 0.92, 0.020, getMaterialUvScale('brass_copper'));
 
     for (let i = 0; i < arms; i++) {
       const ang = (i / arms) * Math.PI * 2;
       const wx = Math.cos(ang) * tipDist;
       const wz = Math.sin(ang) * tipDist;
-      const cap = new THREE.Mesh(capGeo, cuMat);
+      const cap = tagPart(new THREE.Mesh(capGeo, cuMat), 'outerWeight');
       cap.position.set(wx, 0, wz);
       cap.rotation.y = -ang;
       cap.castShadow = true;
       groups.rotorGroup.add(cap);
 
-      for (const aOff of [-0.46, 0.46]) {
-        const pa = ang + aOff;
-        for (const sign of [1, -1]) {
-          const pin = new THREE.Mesh(pinHeadGeo, pinMat);
-          pin.position.set(wx + Math.cos(pa) * (bossR + 0.012), sign * (capDepth * 0.5 + bevelT * 0.95 + 0.002), wz + Math.sin(pa) * (bossR + 0.012));
-          groups.rotorGroup.add(pin);
+      if (isMicro) {
+        for (const aOff of [-0.46, 0.46]) {
+          const pa = ang + aOff;
+          for (const sign of [1, -1]) {
+            const pin = tagPart(new THREE.Mesh(pinHeadGeo, pinMat), 'outerWeight');
+            pin.position.set(wx + Math.cos(pa) * (bossR + 0.010), sign * (capDepth * 0.5 + bevelT * 0.92 + 0.002), wz + Math.sin(pa) * (bossR + 0.010));
+            groups.rotorGroup.add(pin);
+          }
         }
       }
     }
   } else if (owId === 'eq_ow_tung_collars') {
     // W-95 Perimeter Shrouds: heavy dark tungsten stepped crescent blocks bolted flush onto each arm tip
     const tMat = makeMat({ color: 0x454b54, roughness: 0.26, metalness: 0.95, pbr: 'brushed_metal', bumpScale: 0.01 });
-    const shShape = createCrescentArcShape(bossR - 0.028, bossR + 0.088, Math.PI * 0.49);
-    const shDepth = depth * 0.88;
+    const shShape = createCrescentArcShape(bossR - 0.026, bossR + 0.078, Math.PI * 0.48);
+    const shDepth = depth * 0.86;
     const shGeo = new THREE.ExtrudeGeometry(shShape, {
       depth: shDepth,
       bevelEnabled: true,
-      bevelThickness: bevelT * 1.05,
-      bevelSize: 0.026,
-      bevelSegments: 3,
-      curveSegments: 26,
+      bevelThickness: bevelT * 1.0,
+      bevelSize: 0.022,
+      bevelSegments: Math.min(3, bevelSegs),
+      curveSegments: Math.max(8, Math.min(26, radialSegs)),
     });
     shGeo.rotateX(Math.PI / 2);
     shGeo.translate(0, shDepth * 0.5, 0);
-    applyMetricExtrudeUvs(shGeo, shShape, shDepth, bevelT * 1.05, 0.026, accentUvScale);
+    applyMetricExtrudeUvs(shGeo, shShape, shDepth, bevelT * 1.0, 0.022, accentUvScale);
 
     const boltMat = makeMat({ color: 0xc8d2de, roughness: 0.2, metalness: 0.96, pbr: 'lapped_mirror', bumpScale: 0.004 });
     for (let i = 0; i < arms; i++) {
       const ang = (i / arms) * Math.PI * 2;
       const wx = Math.cos(ang) * tipDist;
       const wz = Math.sin(ang) * tipDist;
-      const shroud = new THREE.Mesh(shGeo, tMat);
+      const shroud = tagPart(new THREE.Mesh(shGeo, tMat), 'outerWeight');
       shroud.position.set(wx, 0, wz);
       shroud.rotation.y = -ang;
       shroud.castShadow = true;
       groups.rotorGroup.add(shroud);
 
-      for (const aOff of [-0.62, 0, 0.62]) {
-        const pa = ang + aOff;
-        for (const sign of [1, -1]) {
-          const bolt = new THREE.Mesh(pinHeadGeo, boltMat);
-          bolt.position.set(wx + Math.cos(pa) * (bossR + 0.030), sign * (shDepth * 0.5 + bevelT * 1.05 + 0.003), wz + Math.sin(pa) * (bossR + 0.030));
-          groups.rotorGroup.add(bolt);
+      if (isMicro) {
+        for (const aOff of [-0.62, 0, 0.62]) {
+          const pa = ang + aOff;
+          for (const sign of [1, -1]) {
+            const bolt = tagPart(new THREE.Mesh(pinHeadGeo, boltMat), 'outerWeight');
+            bolt.position.set(wx + Math.cos(pa) * (bossR + 0.026), sign * (shDepth * 0.5 + bevelT * 1.0 + 0.003), wz + Math.sin(pa) * (bossR + 0.026));
+            groups.rotorGroup.add(bolt);
+          }
         }
       }
     }
   } else if (owId === 'eq_ow_gyro_rim') {
-    // Aurelia Gyro Flywheel Rim: solid stepped machined brass flywheel ring joined rigidly via radial spokes to every arm boss
-    const rimMat = makeMat({ color: 0xf2b55c, roughness: 0.14, metalness: 0.98, pbr: 'radial_lathe', clearcoat: 0.8 });
-    const rimInR = tipDist + bossR - 0.015;
-    const rimOutR = rimInR + 0.18;
-    const rHalfY = depth * 0.5 + bevelT * 0.72;
+    // Aurelia Gyro Flywheel Rim: sleek stepped machined brass flywheel ring joined flush to every arm boss via radial bridge tabs
+    const rimMat = makeMat({ color: 0xe6af52, roughness: 0.16, metalness: 0.97, pbr: 'radial_lathe', clearcoat: 0.65 });
+    const hasHexShroud = bodyId === 'eq_body_hex';
+    const rimInR = tipDist + bossR + (hasHexShroud ? 0.048 : 0.025);
+    const rimOutR = rimInR + (hasHexShroud ? 0.095 : 0.115);
+    const rHalfY = hasHexShroud ? (bodyHalfY * 0.86) : (bodyHalfY * 0.92);
     const rimProf: THREE.Vector2[] = [];
-    pushHardSeg(rimProf, rimOutR - 0.030, -rHalfY, rimInR + 0.025, -rHalfY);
-    pushHardSeg(rimProf, rimInR + 0.025, -rHalfY, rimInR, -rHalfY + 0.025);
-    pushHardSeg(rimProf, rimInR, -rHalfY + 0.025, rimInR, rHalfY - 0.025);
-    pushHardSeg(rimProf, rimInR, rHalfY - 0.025, rimInR + 0.025, rHalfY);
-    pushHardSeg(rimProf, rimInR + 0.025, rHalfY, rimOutR - 0.030, rHalfY);
-    pushHardSeg(rimProf, rimOutR - 0.030, rHalfY, rimOutR, rHalfY - 0.038);
-    pushHardSeg(rimProf, rimOutR, rHalfY - 0.038, rimOutR, -rHalfY + 0.038);
-    pushHardSeg(rimProf, rimOutR, -rHalfY + 0.038, rimOutR - 0.030, -rHalfY);
-    const rim = new THREE.Mesh(
+    pushHardSeg(rimProf, rimOutR - 0.024, -rHalfY, rimInR + 0.018, -rHalfY);
+    pushHardSeg(rimProf, rimInR + 0.018, -rHalfY, rimInR, -rHalfY + 0.018);
+    pushHardSeg(rimProf, rimInR, -rHalfY + 0.018, rimInR, rHalfY - 0.018);
+    pushHardSeg(rimProf, rimInR, rHalfY - 0.018, rimInR + 0.018, rHalfY);
+    pushHardSeg(rimProf, rimInR + 0.018, rHalfY, rimOutR - 0.024, rHalfY);
+    pushHardSeg(rimProf, rimOutR - 0.024, rHalfY, rimOutR, rHalfY - 0.034);
+    pushHardSeg(rimProf, rimOutR, rHalfY - 0.034, rimOutR, -rHalfY + 0.034);
+    pushHardSeg(rimProf, rimOutR, -rHalfY + 0.034, rimOutR - 0.024, -rHalfY);
+    const rim = tagPart(new THREE.Mesh(
       buildMachinedLathe(rimProf, radialSegs, getMaterialUvScale('radial_lathe'), true),
       rimMat,
-    );
+    ), 'outerWeight');
     rim.castShadow = true;
     rim.receiveShadow = true;
     groups.rotorGroup.add(rim);
 
-    // Structural beveled bridge spokes bolting every arm boss directly into the flywheel rim
-    const spokeShape = createCapsuleShape(0.28, 0.22);
+    // Structural beveled bridge lugs anchoring every arm boss directly into the flywheel rim
+    const spokeStart = tipDist + bossR - 0.055;
+    const spokeEnd = rimInR + 0.032;
+    const spokeLen = Math.max(0.14, spokeEnd - spokeStart);
+    const spokeMidR = (spokeStart + spokeEnd) * 0.5;
+    const spokeWidth = hasHexShroud ? 0.19 : 0.22;
+    const spokeShape = createCapsuleShape(spokeLen, spokeWidth);
+    const spokeDepth = depth * 0.68;
     const spokeGeo = new THREE.ExtrudeGeometry(spokeShape, {
-      depth: depth * 0.72,
+      depth: spokeDepth,
       bevelEnabled: true,
-      bevelThickness: bevelT * 0.65,
-      bevelSize: 0.015,
-      bevelSegments: 2,
-      curveSegments: 10,
+      bevelThickness: bevelT * 0.5,
+      bevelSize: 0.012,
+      bevelSegments: Math.min(2, bevelSegs),
+      curveSegments: Math.max(6, Math.min(10, Math.floor(radialSegs / 4))),
     });
     spokeGeo.rotateX(Math.PI / 2);
-    spokeGeo.translate(0, depth * 0.36, 0);
-    applyMetricExtrudeUvs(spokeGeo, spokeShape, depth * 0.72, bevelT * 0.65, 0.015, accentUvScale);
+    spokeGeo.translate(0, spokeDepth * 0.5, 0);
+    applyMetricExtrudeUvs(spokeGeo, spokeShape, spokeDepth, bevelT * 0.5, 0.012, getMaterialUvScale('radial_lathe'));
     for (let i = 0; i < arms; i++) {
       const ang = (i / arms) * Math.PI * 2;
-      const spoke = new THREE.Mesh(spokeGeo, accentMaterial);
-      spoke.position.set(Math.cos(ang) * (tipDist + bossR - 0.02), 0, Math.sin(ang) * (tipDist + bossR - 0.02));
+      const spoke = tagPart(new THREE.Mesh(spokeGeo, rimMat), 'outerWeight');
+      spoke.position.set(Math.cos(ang) * spokeMidR, 0, Math.sin(ang) * spokeMidR);
       spoke.rotation.y = -ang;
       spoke.castShadow = true;
       groups.rotorGroup.add(spoke);
     }
 
-    const innerGlow = new THREE.Mesh(
-      new THREE.TorusGeometry(rimInR + 0.008, 0.014, 10, radialSegs),
-      new THREE.MeshBasicMaterial({ color: 0xf2b55c, transparent: true, opacity: 0.68 }),
-    );
+    const innerGlow = tagPart(new THREE.Mesh(
+      new THREE.TorusGeometry(rimInR + 0.008, 0.010, Math.max(6, Math.floor(tubeSegs * 0.5)), radialSegs),
+      new THREE.MeshBasicMaterial({ color: 0xf2b55c, transparent: true, opacity: 0.55 }),
+    ), 'outerWeight');
     innerGlow.rotation.x = Math.PI / 2;
-    innerGlow.position.y = rHalfY - 0.012;
+    innerGlow.position.y = rHalfY - 0.008;
     groups.rotorGroup.add(innerGlow);
-  } else if (owId === 'eq_ow_none' && sc.outerWeightTier >= 3) {
+  } else if (owId === 'eq_ow_none' && sc.outerWeightTier >= 2) {
     // Independent outer weight upgrade crescent trim when no outer weight item is equipped
-    const owColor = sc.outerWeightTier >= 9 ? 0xf2b55c : sc.outerWeightTier >= 7 ? 0x4b5159 : sc.outerWeightTier >= 5 ? 0xc8744a : 0x9aa4b0;
-    const owPbr: ProceduralMaterialKind = sc.outerWeightTier >= 5 ? 'brass_copper' : 'brushed_metal';
-    const owTrimMat = makeMat({ color: owColor, roughness: Math.max(0.14, 0.34 - sc.outerWeightTier * 0.02), metalness: 0.95, pbr: owPbr, bumpScale: 0.008 });
+    const owColor =
+      sc.outerWeightTier >= 9 ? 0xf2b55c
+        : sc.outerWeightTier >= 7 ? 0x8c9aa8
+          : sc.outerWeightTier >= 5 ? 0x525862
+            : sc.outerWeightTier >= 3 ? 0xc8744a
+              : 0xe0aa43;
+    const owPbr: ProceduralMaterialKind =
+      sc.outerWeightTier >= 9 || sc.outerWeightTier <= 4 ? 'brass_copper' : 'brushed_metal';
+    const owTrimMat = makeMat({ color: owColor, roughness: Math.max(0.14, 0.30 - sc.outerWeightTier * 0.015), metalness: 0.96, pbr: owPbr, bumpScale: 0.008 });
     const trimShape = createCrescentArcShape(bossR - 0.02, bossR + 0.028, Math.PI * 0.36);
     const trimGeo = new THREE.ExtrudeGeometry(trimShape, {
       depth: depth * 0.48,
       bevelEnabled: true,
-      bevelThickness: 0.016,
-      bevelSize: 0.012,
-      bevelSegments: 2,
-      curveSegments: 20,
+      bevelThickness: 0.014,
+      bevelSize: 0.010,
+      bevelSegments: Math.min(2, bevelSegs),
+      curveSegments: Math.max(8, Math.min(20, radialSegs)),
     });
     trimGeo.rotateX(Math.PI / 2);
     trimGeo.translate(0, depth * 0.24, 0);
-    applyMetricExtrudeUvs(trimGeo, trimShape, depth * 0.48, 0.016, 0.012, getMaterialUvScale(owPbr));
+    applyMetricExtrudeUvs(trimGeo, trimShape, depth * 0.48, 0.014, 0.010, getMaterialUvScale(owPbr));
     for (let i = 0; i < arms; i++) {
       const ang = (i / arms) * Math.PI * 2;
-      const trim = new THREE.Mesh(trimGeo, owTrimMat);
+      const trim = tagPart(new THREE.Mesh(trimGeo, owTrimMat), 'outerWeight');
       trim.position.set(Math.cos(ang) * tipDist, 0, Math.sin(ang) * tipDist);
       trim.rotation.y = -ang;
       groups.rotorGroup.add(trim);
@@ -1521,16 +1678,16 @@ export function buildUniqueSpinnerModel(
   pushHardSeg(outerProfile, bOuterR, bHalfW - bChamfer, bOuterR, -bHalfW + bChamfer);
   pushHardSeg(outerProfile, bOuterR, -bHalfW + bChamfer, bOuterR - bChamfer, -bHalfW);
 
-  const outerRaceMesh = new THREE.Mesh(
+  const outerRaceMesh = tagPart(new THREE.Mesh(
     buildMachinedLathe(outerProfile, radialSegs, raceUvScale, !raceUseRust),
     raceFaceMat,
-  );
+  ), 'raceway');
   outerRaceMesh.castShadow = true;
   outerRaceMesh.receiveShadow = true;
   groups.rotorGroup.add(outerRaceMesh);
 
   // Subtle laser-etched designation ring on the flat ground top face of the outer race
-  if (!raceUseRust) {
+  if (!raceUseRust && !isLowPoly) {
     const faceLabel =
       sc.raceTier >= 10 || isChronosBearing ? 'CHRONOS'
         : isMaglevBearing ? 'MAGLEV'
@@ -1541,7 +1698,7 @@ export function buildUniqueSpinnerModel(
       isMaglevBearing ||
       (sc.raceTier === 0 && isHybridBearing) ||
       sc.raceTier === 1;
-    const faceDecal = new THREE.Mesh(
+    const faceDecal = tagPart(new THREE.Mesh(
       new THREE.RingGeometry(bOuterLandR + 0.012, bOuterR - bChamfer - 0.002, radialSegs),
       new THREE.MeshBasicMaterial({
         map: getBearingFaceMarkingTexture(faceLabel, isDarkRace),
@@ -1551,7 +1708,7 @@ export function buildUniqueSpinnerModel(
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
       }),
-    );
+    ), 'raceway');
     faceDecal.rotation.x = -Math.PI / 2;
     faceDecal.position.y = bHalfW + 0.0012;
     groups.rotorGroup.add(faceDecal);
@@ -1580,22 +1737,26 @@ export function buildUniqueSpinnerModel(
   pushHardSeg(innerProfile, bInnerLandR, -bGrooveDy, bInnerLandR, -bHalfW + 0.010);
   pushHardSeg(innerProfile, bInnerLandR, -bHalfW + 0.010, bInnerLandR - 0.010, -bHalfW);
 
-  const innerRace = new THREE.Mesh(
+  const innerRace = tagPart(new THREE.Mesh(
     buildMachinedLathe(innerProfile, radialSegs, raceUvScale, !raceUseRust),
     raceFaceMat,
-  );
+  ), 'raceway');
   innerRace.castShadow = true;
   innerRace.receiveShadow = true;
   groups.hubCapGroup.add(innerRace);
 
   // 3) Precision rolling balls seated squarely on the mid-plane pitch circle (y = 0)
-  const ballCount = isChronosBearing ? Math.max(10, cfg.ballCount) : cfg.ballCount;
+  const ballCount = isChronosBearing && !isLowPoly ? Math.max(10, cfg.ballCount) : cfg.ballCount;
   const ballGeo = applyMetricSphereUvs(
-    new THREE.SphereGeometry(bBallR, Math.max(24, Math.floor(segs * 0.85)), Math.max(18, Math.floor(segs * 0.65))),
+    new THREE.SphereGeometry(
+      bBallR,
+      isLowPoly ? 8 : Math.max(20, Math.floor(segs * 0.85)),
+      isLowPoly ? 6 : Math.max(16, Math.floor(segs * 0.65)),
+    ),
     bBallR,
     ballUseRust ? getMaterialUvScale('rusty') * 2.2 : 1.0,
   );
-  const bearingBallsMesh = new THREE.InstancedMesh(ballGeo, ballMat, ballCount);
+  const bearingBallsMesh = tagPart(new THREE.InstancedMesh(ballGeo, ballMat, ballCount), 'balls');
   const orbitR = bPitchR;
   for (let i = 0; i < ballCount; i++) {
     const a = (i / ballCount) * Math.PI * 2;
@@ -1649,10 +1810,10 @@ export function buildUniqueSpinnerModel(
   pushHardSeg(spineProfile, cageInR, spineBotY, cageInR, spineTopY);
   pushHardSeg(spineProfile, cageInR, spineTopY, cageOutR, spineTopY);
   pushHardSeg(spineProfile, cageOutR, spineTopY, cageOutR, spineBotY);
-  const spineRing = new THREE.Mesh(
+  const spineRing = tagPart(new THREE.Mesh(
     buildMachinedLathe(spineProfile, radialSegs, cageUvScale, !cageUseRust),
     retainerMat,
-  );
+  ), 'cage');
   groups.cageGroup.add(spineRing);
 
   // Scalloped concave separator bridges situated strictly BETWEEN neighboring balls with real pocket clearance
@@ -1670,17 +1831,19 @@ export function buildUniqueSpinnerModel(
     bevelEnabled: true,
     bevelThickness: 0.006,
     bevelSize: 0.004,
-    bevelSegments: 2,
-    curveSegments: 8,
+    bevelSegments: Math.min(2, bevelSegs),
+    curveSegments: isLowPoly ? 4 : 8,
   });
   bridgeGeo.rotateX(Math.PI / 2);
   bridgeGeo.translate(0, spineTopY + bridgeH, 0);
   applyMetricExtrudeUvs(bridgeGeo, bridgeShape, bridgeH, 0.006, 0.004, cageUvScale);
 
-  const bridgesInst = new THREE.InstancedMesh(bridgeGeo, retainerMat, ballCount);
+  const bridgesInst = tagPart(new THREE.InstancedMesh(bridgeGeo, retainerMat, ballCount), 'cage');
   const showRivets =
-    sc.cageTier === 1 || sc.cageTier === 2 || sc.cageTier === 3 || sc.cageTier >= 7 ||
-    (sc.cageTier === 0 && (isRustedBearing || isChromeBearing || isHybridBearing));
+    isMicro && (
+      sc.cageTier === 1 || sc.cageTier === 2 || sc.cageTier === 3 || sc.cageTier >= 7 ||
+      (sc.cageTier === 0 && (isRustedBearing || isChromeBearing || isHybridBearing))
+    );
   const rivetMat = showRivets
     ? makeMat({
         color: isRustedBearing && sc.cageTier === 0 ? 0x6e472c : (sc.cageTier === 3 || (sc.cageTier === 0 && isChromeBearing) ? 0xe0b25c : 0xd2dae4),
@@ -1691,7 +1854,7 @@ export function buildUniqueSpinnerModel(
       })
     : null;
   const rivetGeo = rivetMat ? new THREE.SphereGeometry(0.015, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55) : null;
-  const rivetsInst = rivetMat && rivetGeo ? new THREE.InstancedMesh(rivetGeo, rivetMat, ballCount) : null;
+  const rivetsInst = rivetMat && rivetGeo ? tagPart(new THREE.InstancedMesh(rivetGeo, rivetMat, ballCount), 'cage') : null;
 
   for (let i = 0; i < ballCount; i++) {
     const midAng = (i + 0.5) * sectorStep;
@@ -1736,16 +1899,16 @@ export function buildUniqueSpinnerModel(
     pushHardSeg(sealProf, sOutR, sTop, sOutR, sBot);
     const sealGeo = buildMachinedLathe(sealProf, radialSegs, getMaterialUvScale(sealPbr), sealPbr === 'radial_lathe');
 
-    const topSeal = new THREE.Mesh(sealGeo, sealMat);
-    const botSeal = new THREE.Mesh(sealGeo, sealMat);
+    const topSeal = tagPart(new THREE.Mesh(sealGeo, sealMat), 'seals');
+    const botSeal = tagPart(new THREE.Mesh(sealGeo, sealMat), 'seals');
     botSeal.rotation.x = Math.PI;
     groups.rotorGroup.add(topSeal, botSeal);
 
     // Thin stainless C-clip retaining ring snapped into the outer edge of the seal shelf (ZZ & Labyrinth tiers)
     if (sc.sealTier >= 4) {
       const clipMat = makeMat({ color: 0xc8d2de, roughness: 0.18, metalness: 0.98, pbr: 'lapped_mirror', bumpScale: 0.003 });
-      const clipGeo = applyMetricTorusUvs(new THREE.TorusGeometry(sOutR - 0.003, 0.0055, 8, radialSegs, Math.PI * 1.92), sOutR, 0.0055, getMaterialUvScale('lapped_mirror'));
-      const topClip = new THREE.Mesh(clipGeo, clipMat);
+      const clipGeo = applyMetricTorusUvs(new THREE.TorusGeometry(sOutR - 0.003, 0.0055, Math.max(6, Math.floor(tubeSegs * 0.5)), radialSegs, Math.PI * 1.92), sOutR, 0.0055, getMaterialUvScale('lapped_mirror'));
+      const topClip = tagPart(new THREE.Mesh(clipGeo, clipMat), 'seals');
       topClip.rotation.x = Math.PI / 2;
       topClip.position.y = sTop + 0.001;
       groups.rotorGroup.add(topClip);
@@ -1758,7 +1921,7 @@ export function buildUniqueSpinnerModel(
     const poleGeo = applyMetricBoxUvs(new THREE.BoxGeometry(0.048, 0.068, 0.048), getMaterialUvScale('brass_copper'));
     for (let p = 0; p < 12; p++) {
       const pa = (p / 12) * Math.PI * 2;
-      const pole = new THREE.Mesh(poleGeo, p % 2 === 0 ? poleMat : raceMat);
+      const pole = tagPart(new THREE.Mesh(poleGeo, p % 2 === 0 ? poleMat : raceMat), 'raceway');
       pole.position.set(Math.cos(pa) * (bOuterR - 0.01), bHalfW + 0.006, Math.sin(pa) * (bOuterR - 0.01));
       pole.rotation.y = -pa;
       groups.rotorGroup.add(pole);
@@ -1769,7 +1932,7 @@ export function buildUniqueSpinnerModel(
   const lubeId = stats.equippedLubricantId;
   const lubeGeo = new THREE.RingGeometry(bInnerLandR + 0.004, bOuterLandR - 0.004, radialSegs);
   const addLubeFilm = (mat: THREE.Material, yPos: number) => {
-    const mesh = new THREE.Mesh(lubeGeo, mat);
+    const mesh = tagPart(new THREE.Mesh(lubeGeo, mat), 'lubricant');
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.y = yPos;
     groups.cageGroup.add(mesh);
@@ -1799,13 +1962,13 @@ export function buildUniqueSpinnerModel(
 
   // ── 5. UNIQUE PRESS-FIT CENTER HUB CAP (SEATED FLUSH ON HOLLOW INNER RACE) ──
   const hubId = stats.equippedHubId;
-  const capTopR = bInnerLandR - 0.012; // 0.312 — frames inner race cleanly without overhanging balls!
+  const capTopR = bInnerLandR - 0.002; // 0.322 — balanced broader thumb dish while keeping balls clearly visible
   const capSeatY = bHalfW; // sits flush directly on top/bottom ground inner race face
   if (hubId === 'eq_hub_plastic') {
     const capProfile = [
-      new THREE.Vector2(0.0, capSeatY + 0.044),
-      new THREE.Vector2(capTopR * 0.76, capSeatY + 0.048),
-      new THREE.Vector2(capTopR * 0.94, capSeatY + 0.064),
+      new THREE.Vector2(0.0, capSeatY + 0.036),
+      new THREE.Vector2(capTopR * 0.68, capSeatY + 0.042),
+      new THREE.Vector2(capTopR * 0.90, capSeatY + 0.062),
       new THREE.Vector2(capTopR, capSeatY + 0.050),
       new THREE.Vector2(capTopR, capSeatY),
       new THREE.Vector2(bInnerBoreR - 0.004, capSeatY),
@@ -1818,8 +1981,8 @@ export function buildUniqueSpinnerModel(
     const capRough = sc.capTier >= 4 ? Math.max(0.16, 0.32 - sc.capTier * 0.02) : 0.62 - sc.capTier * 0.06;
     const capGeo = buildMachinedLathe(capProfile, radialSegs, getMaterialUvScale(capPbr), capPbr === 'radial_lathe');
     const capMat = makeMat({ color: capColor, roughness: capRough, metalness: capMetal, pbr: capPbr, bumpScale: sc.capTier >= 4 ? 0.008 : 0.01 });
-    const capTop = new THREE.Mesh(capGeo, capMat);
-    const capBot = new THREE.Mesh(capGeo, capMat);
+    const capTop = tagPart(new THREE.Mesh(capGeo, capMat), 'centerHub');
+    const capBot = tagPart(new THREE.Mesh(capGeo, capMat), 'centerHub');
     capBot.rotation.x = Math.PI;
     capTop.castShadow = true;
     groups.hubCapGroup.add(capTop, capBot);
@@ -1836,20 +1999,20 @@ export function buildUniqueSpinnerModel(
             : sc.capTier >= 1
               ? makeMat({ color: 0x9ea8b4, roughness: 0.3, metalness: 0.9, pbr: rimPbr, bumpScale: 0.008 })
               : makeMat({ color: 0x5c6470, roughness: 0.45, metalness: 0.35, pbr: rimPbr, bumpScale: 0.009 });
-    const capTrim = new THREE.Mesh(
-      applyMetricTorusUvs(new THREE.TorusGeometry(capTopR * 0.95, 0.013, 12, radialSegs), capTopR * 0.95, 0.013, getMaterialUvScale(rimPbr)),
+    const capTrim = tagPart(new THREE.Mesh(
+      applyMetricTorusUvs(new THREE.TorusGeometry(capTopR * 0.94, 0.012, Math.max(6, Math.floor(tubeSegs * 0.6)), radialSegs), capTopR * 0.94, 0.012, getMaterialUvScale(rimPbr)),
       rimMat,
-    );
+    ), 'centerHub');
     capTrim.rotation.x = Math.PI / 2;
-    capTrim.position.y = capSeatY + 0.060;
+    capTrim.position.y = capSeatY + 0.058;
     groups.hubCapGroup.add(capTrim);
   } else if (hubId === 'eq_hub_brass') {
     const capProfile = [
-      new THREE.Vector2(0.0, capSeatY + 0.032),
-      new THREE.Vector2(capTopR * 0.50, capSeatY + 0.042),
-      new THREE.Vector2(capTopR * 0.80, capSeatY + 0.072),
-      new THREE.Vector2(capTopR * 0.96, capSeatY + 0.092),
-      new THREE.Vector2(capTopR + 0.008, capSeatY + 0.080),
+      new THREE.Vector2(0.0, capSeatY + 0.028),
+      new THREE.Vector2(capTopR * 0.50, capSeatY + 0.038),
+      new THREE.Vector2(capTopR * 0.80, capSeatY + 0.068),
+      new THREE.Vector2(capTopR * 0.96, capSeatY + 0.088),
+      new THREE.Vector2(capTopR + 0.008, capSeatY + 0.076),
       new THREE.Vector2(capTopR + 0.008, capSeatY),
       new THREE.Vector2(bInnerBoreR - 0.004, capSeatY),
       new THREE.Vector2(bInnerBoreR - 0.004, 0.0),
@@ -1857,110 +2020,114 @@ export function buildUniqueSpinnerModel(
     ];
     const dishGeo = buildMachinedLathe(capProfile, radialSegs, getMaterialUvScale('radial_lathe'), true);
     const dishMat = makeMat({ color: 0xd9a852, roughness: 0.2, metalness: 0.97, pbr: 'radial_lathe', bumpScale: 0.01 });
-    const dish = new THREE.Mesh(dishGeo, dishMat);
-    const dishBot = new THREE.Mesh(dishGeo, dishMat);
+    const dish = tagPart(new THREE.Mesh(dishGeo, dishMat), 'centerHub');
+    const dishBot = tagPart(new THREE.Mesh(dishGeo, dishMat), 'centerHub');
     dishBot.rotation.x = Math.PI;
     dish.castShadow = true;
     groups.hubCapGroup.add(dish, dishBot);
-    const knurlBand = new THREE.Mesh(
-      applyMetricCylinderUvs(new THREE.CylinderGeometry(capTopR + 0.011, capTopR + 0.011, 0.066, radialSegs, 1, true), capTopR + 0.011, 0.066, getMaterialUvScale('knurled'), false),
+    const knurlBand = tagPart(new THREE.Mesh(
+      applyMetricCylinderUvs(new THREE.CylinderGeometry(capTopR + 0.010, capTopR + 0.010, 0.064, radialSegs, 1, true), capTopR + 0.010, 0.064, getMaterialUvScale('knurled'), false),
       makeMat({ color: 0xc99642, roughness: 0.28, metalness: 0.96, pbr: 'knurled', bumpScale: 0.028, side: THREE.DoubleSide }),
-    );
-    knurlBand.position.y = capSeatY + 0.044;
+    ), 'centerHub');
+    knurlBand.position.y = capSeatY + 0.042;
     groups.hubCapGroup.add(knurlBand);
   } else if (hubId === 'eq_hub_ti') {
     const tiMat = makeMat({ color: 0x9aa9b8, roughness: 0.2, metalness: 0.96, pbr: 'radial_lathe', bumpScale: 0.008 });
     const capProfile = [
-      new THREE.Vector2(0.0, capSeatY + 0.042),
-      new THREE.Vector2(capTopR * 0.42, capSeatY + 0.048),
-      new THREE.Vector2(capTopR * 0.56, capSeatY + 0.074),
-      new THREE.Vector2(capTopR * 0.78, capSeatY + 0.074),
-      new THREE.Vector2(capTopR * 0.92, capSeatY + 0.098),
-      new THREE.Vector2(capTopR + 0.008, capSeatY + 0.082),
+      new THREE.Vector2(0.0, capSeatY + 0.038),
+      new THREE.Vector2(capTopR * 0.42, capSeatY + 0.044),
+      new THREE.Vector2(capTopR * 0.56, capSeatY + 0.070),
+      new THREE.Vector2(capTopR * 0.78, capSeatY + 0.070),
+      new THREE.Vector2(capTopR * 0.92, capSeatY + 0.092),
+      new THREE.Vector2(capTopR + 0.008, capSeatY + 0.078),
       new THREE.Vector2(capTopR + 0.008, capSeatY),
       new THREE.Vector2(bInnerBoreR - 0.004, capSeatY),
       new THREE.Vector2(bInnerBoreR - 0.004, 0.0),
       new THREE.Vector2(0.0, 0.0),
     ];
     const capGeo = buildMachinedLathe(capProfile, radialSegs, getMaterialUvScale('radial_lathe'), true);
-    const cap = new THREE.Mesh(capGeo, tiMat);
-    const capBot = new THREE.Mesh(capGeo, tiMat);
+    const cap = tagPart(new THREE.Mesh(capGeo, tiMat), 'centerHub');
+    const capBot = tagPart(new THREE.Mesh(capGeo, tiMat), 'centerHub');
     capBot.rotation.x = Math.PI;
     cap.castShadow = true;
     groups.hubCapGroup.add(cap, capBot);
-    const pinGeo = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.019, 0.019, 0.036, 6), 0.019, 0.036, accentUvScale);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const pin = new THREE.Mesh(pinGeo, accentMaterial);
-      pin.position.set(Math.cos(a) * (capTopR * 0.67), capSeatY + 0.076, Math.sin(a) * (capTopR * 0.67));
-      groups.hubCapGroup.add(pin);
+    if (isMicro) {
+      const pinGeo = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.018, 0.018, 0.034, 6), 0.018, 0.034, accentUvScale);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const pin = tagPart(new THREE.Mesh(pinGeo, accentMaterial), 'centerHub');
+        pin.position.set(Math.cos(a) * (capTopR * 0.67), capSeatY + 0.072, Math.sin(a) * (capTopR * 0.67));
+        groups.hubCapGroup.add(pin);
+      }
     }
   } else {
     // Sapphire-Window Resonance Hub: crystal dome framed cleanly on outer race exposing the real deep-groove bearing!
     if (isChronosBearing) {
-      const coreBase = new THREE.Mesh(
-        applyMetricCylinderUvs(new THREE.CylinderGeometry(bInnerBoreR - 0.006, bInnerBoreR - 0.006, bHalfW * 2.15, radialSegs), bInnerBoreR, bHalfW * 2.15, getMaterialUvScale('anodized_metal')),
+      const coreBase = tagPart(new THREE.Mesh(
+        applyMetricCylinderUvs(new THREE.CylinderGeometry(bInnerBoreR - 0.006, bInnerBoreR - 0.006, bHalfW * 2.12, radialSegs), bInnerBoreR, bHalfW * 2.12, getMaterialUvScale('anodized_metal')),
         makeMat({ color: 0x1a2029, roughness: 0.18, metalness: 0.92, clearcoat: 0.8, pbr: 'anodized_metal', bumpScale: 0.006 }),
-      );
-      const coreRing = new THREE.Mesh(
-        applyMetricTorusUvs(new THREE.TorusGeometry(bInnerBoreR * 0.78, 0.020, tubeSegs, radialSegs), bInnerBoreR * 0.78, 0.020, getMaterialUvScale('brass_copper')),
+      ), 'centerHub');
+      const coreRing = tagPart(new THREE.Mesh(
+        applyMetricTorusUvs(new THREE.TorusGeometry(bInnerBoreR * 0.78, 0.018, tubeSegs, radialSegs), bInnerBoreR * 0.78, 0.018, getMaterialUvScale('brass_copper')),
         makeMat({ color: 0xf2b55c, roughness: 0.12, metalness: 1.0, pbr: 'brass_copper', bumpScale: 0.005, emissive: 0x734b12, emissiveIntensity: 0.6 }),
-      );
+      ), 'centerHub');
       coreRing.rotation.x = Math.PI / 2;
-      coreRing.position.y = bHalfW + 0.015;
-      const aperture = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.088, 0.11, 0.026, radialSegs),
+      coreRing.position.y = bHalfW + 0.014;
+      const aperture = tagPart(new THREE.Mesh(
+        new THREE.CylinderGeometry(0.086, 0.106, 0.024, radialSegs),
         new THREE.MeshBasicMaterial({ color: 0x72d8ff }),
-      );
-      aperture.position.y = bHalfW + 0.012;
+      ), 'centerHub');
+      aperture.position.y = bHalfW + 0.011;
       groups.hubCapGroup.add(coreBase, coreRing, aperture);
     }
-    const domeGeo = new THREE.SphereGeometry(0.57, radialSegs, Math.max(20, Math.floor(segs * 0.65)), 0, Math.PI * 2, 0, Math.PI * 0.36);
+    const domeGeo = new THREE.SphereGeometry(0.568, radialSegs, isLowPoly ? 6 : Math.max(16, Math.floor(segs * 0.65)), 0, Math.PI * 2, 0, Math.PI * 0.34);
     const domeMat = usePhysical
       ? new THREE.MeshPhysicalMaterial({
           color: 0xaadfff,
           roughness: 0.04,
           metalness: 0.05,
           transparent: true,
-          opacity: 0.20,
+          opacity: 0.18,
           clearcoat: 1.0,
           clearcoatRoughness: 0.03,
           reflectivity: 1.0,
           ior: 1.77,
           depthWrite: false,
+          flatShading: cfg.flatShading,
         })
       : new THREE.MeshStandardMaterial({
           color: 0xaadfff,
           roughness: 0.08,
           metalness: 0.1,
           transparent: true,
-          opacity: 0.22,
+          opacity: 0.20,
           depthWrite: false,
+          flatShading: cfg.flatShading,
         });
-    const dome = new THREE.Mesh(domeGeo, domeMat);
-    dome.position.y = bHalfW - 0.23;
+    const dome = tagPart(new THREE.Mesh(domeGeo, domeMat), 'centerHub');
+    dome.position.y = bHalfW - 0.245;
     dome.renderOrder = 3;
     groups.hubCapGroup.add(dome);
-    const bezel = new THREE.Mesh(
+    const bezel = tagPart(new THREE.Mesh(
       applyMetricTorusUvs(new THREE.TorusGeometry(0.562, 0.013, tubeSegs, radialSegs), 0.562, 0.013, getMaterialUvScale('radial_lathe')),
       makeMat({ color: 0x7ac7e8, roughness: 0.14, metalness: 0.96, clearcoat: 0.9, pbr: 'radial_lathe', bumpScale: 0.005 }),
-    );
+    ), 'centerHub');
     bezel.rotation.x = Math.PI / 2;
-    bezel.position.y = bHalfW + 0.008;
+    bezel.position.y = bHalfW + 0.006;
     groups.hubCapGroup.add(bezel);
   }
 
   // ── 6. BALANCE, STABILIZER & ACCESSORY VISUAL DETAILS ──────────────────────
   const balId = stats.equippedBalanceId;
-  if (balId === 'eq_bal_grub' || balId === 'eq_bal_strobe' || balId === 'eq_bal_active') {
+  if (isMicro && (balId === 'eq_bal_grub' || balId === 'eq_bal_strobe' || balId === 'eq_bal_active')) {
     const screwH = depth + bevelT * 1.45;
-    const screwGeo = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.038, 0.038, screwH, 6), 0.038, screwH, accentUvScale);
-    const screws = new THREE.InstancedMesh(screwGeo, makeMat({ color: 0x7d8691, roughness: 0.28, metalness: 0.95, pbr: 'brushed_metal', bumpScale: 0.007 }), arms * 2);
+    const screwGeo = applyMetricCylinderUvs(new THREE.CylinderGeometry(0.034, 0.034, screwH, 6), 0.034, screwH, accentUvScale);
+    const screws = tagPart(new THREE.InstancedMesh(screwGeo, makeMat({ color: 0x7d8691, roughness: 0.28, metalness: 0.95, pbr: 'brushed_metal', bumpScale: 0.007 }), arms * 2), 'accessory');
     for (let i = 0; i < arms; i++) {
       const ang = (i / arms) * Math.PI * 2;
       for (let s = 0; s < 2; s++) {
-        const sAng = ang + (s === 0 ? 0.34 : -0.34);
-        _dummy.position.set(Math.cos(sAng) * 0.76, 0.01, Math.sin(sAng) * 0.76);
+        const sAng = ang + (s === 0 ? 0.32 : -0.32);
+        _dummy.position.set(Math.cos(sAng) * 0.72, 0.006, Math.sin(sAng) * 0.72);
         _dummy.rotation.set(0, 0, 0);
         _dummy.scale.set(1, 1, 1);
         _dummy.updateMatrix();
@@ -1971,139 +2138,258 @@ export function buildUniqueSpinnerModel(
     groups.rotorGroup.add(screws);
   }
   if (balId === 'eq_bal_strobe') {
-    const strobe = new THREE.Mesh(
-      applyMetricTorusUvs(new THREE.TorusGeometry(0.76, 0.016, 10, radialSegs), 0.76, 0.016, getMaterialUvScale('radial_lathe')),
+    const strobe = tagPart(new THREE.Mesh(
+      applyMetricTorusUvs(new THREE.TorusGeometry(0.72, 0.014, Math.max(6, Math.floor(tubeSegs * 0.5)), radialSegs), 0.72, 0.014, getMaterialUvScale('radial_lathe')),
       makeMat({ color: 0xd99b43, roughness: 0.16, metalness: 0.98, pbr: 'radial_lathe', bumpScale: 0.005 }),
-    );
+    ), 'accessory');
     strobe.rotation.x = Math.PI / 2;
-    strobe.position.y = depth * 0.5 + bevelT;
+    strobe.position.y = bodyHalfY;
     groups.rotorGroup.add(strobe);
   }
 
   let counterRing: THREE.Object3D | null = null;
   if (balId === 'eq_bal_active' || isChronosBearing) {
-    const cRing = new THREE.Mesh(
-      applyMetricTorusUvs(new THREE.TorusGeometry(0.68, 0.022, 12, radialSegs), 0.68, 0.022, getMaterialUvScale('brass_copper')),
-      makeMat({ color: 0xf2b55c, roughness: 0.12, metalness: 1.0, pbr: 'brass_copper', bumpScale: 0.005, emissive: 0x6e470c, emissiveIntensity: 0.5 }),
-    );
+    const cRing = tagPart(new THREE.Mesh(
+      applyMetricTorusUvs(new THREE.TorusGeometry(0.64, 0.016, Math.max(6, Math.floor(tubeSegs * 0.6)), radialSegs), 0.64, 0.016, getMaterialUvScale('brass_copper')),
+      makeMat({ color: 0xf2b55c, roughness: 0.14, metalness: 0.98, pbr: 'brass_copper', bumpScale: 0.005, emissive: 0x6e470c, emissiveIntensity: 0.42 }),
+    ), 'accessory');
     cRing.rotation.x = Math.PI / 2;
-    cRing.position.y = 0.23;
+    cRing.position.y = bodyHalfY + 0.020;
     groups.evolutionGroup.add(cRing);
     counterRing = cRing;
   }
 
   const stabId = stats.equippedStabilizerId;
   if (stabId === 'eq_stab_orings') {
-    const oRing = new THREE.Mesh(
-      applyMetricTorusUvs(new THREE.TorusGeometry(0.64, 0.026, 12, radialSegs), 0.64, 0.026, getMaterialUvScale('elastomer_rubber')),
+    const oRing = tagPart(new THREE.Mesh(
+      applyMetricTorusUvs(new THREE.TorusGeometry(0.64, 0.022, Math.max(6, Math.floor(tubeSegs * 0.6)), radialSegs), 0.64, 0.022, getMaterialUvScale('elastomer_rubber')),
       makeMat({ color: 0x1a1e24, roughness: 0.88, metalness: 0.04, pbr: 'elastomer_rubber', bumpScale: 0.014 }),
-    );
+    ), 'accessory');
     oRing.rotation.x = Math.PI / 2;
-    oRing.position.y = depth * 0.5 + 0.04;
+    oRing.position.y = bodyHalfY + 0.008;
     groups.hubCapGroup.add(oRing);
   } else if (stabId === 'eq_stab_piezo') {
     const pMat = makeMat({ color: 0xd98f54, roughness: 0.22, metalness: 0.95, pbr: 'brass_copper', bumpScale: 0.007 });
-    const padGeo = applyMetricBoxUvs(new THREE.BoxGeometry(0.18, 0.05, 0.08), getMaterialUvScale('brass_copper'));
+    const padGeo = applyMetricBoxUvs(new THREE.BoxGeometry(0.16, 0.036, 0.07), getMaterialUvScale('brass_copper'));
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
-      const pad = new THREE.Mesh(padGeo, pMat);
-      pad.position.set(Math.cos(a) * 0.65, depth * 0.5 + 0.04, Math.sin(a) * 0.65);
+      const pad = tagPart(new THREE.Mesh(padGeo, pMat), 'accessory');
+      pad.position.set(Math.cos(a) * 0.64, bodyHalfY + 0.014, Math.sin(a) * 0.64);
       pad.rotation.y = -a + Math.PI / 2;
       groups.hubCapGroup.add(pad);
     }
   } else if (stabId === 'eq_stab_flux') {
-    const flux = new THREE.Mesh(
-      new THREE.TorusGeometry(0.88, 0.022, 12, radialSegs),
-      new THREE.MeshBasicMaterial({ color: 0x62a8d1, transparent: true, opacity: 0.78 }),
-    );
-    flux.rotation.x = Math.PI / 2;
-    flux.position.y = -0.22;
-    groups.evolutionGroup.add(flux);
+    // Segmented inductive emitter arcs tucked directly beneath each arm bore (zero floating full hoop)
+    const fluxArcMat = new THREE.MeshBasicMaterial({ color: 0x62a8d1, transparent: true, opacity: 0.78 });
+    const arcShape = createCrescentArcShape(tipDist - 0.14, tipDist - 0.09, 0.24);
+    const arcGeo = new THREE.ExtrudeGeometry(arcShape, { depth: 0.018, bevelEnabled: false, curveSegments: isLowPoly ? 6 : 16 });
+    arcGeo.rotateX(Math.PI / 2);
+    for (let i = 0; i < arms; i++) {
+      const a = (i / arms) * Math.PI * 2;
+      const seg = tagPart(new THREE.Mesh(arcGeo, fluxArcMat), 'accessory');
+      seg.position.y = -(bodyHalfY + 0.036);
+      seg.rotation.y = -a;
+      groups.evolutionGroup.add(seg);
+    }
   }
 
   const accId = stats.equippedAccessoryId;
   if (accId === 'eq_acc_tach') {
-    const pod = new THREE.Mesh(
-      applyMetricBoxUvs(new THREE.BoxGeometry(0.16, 0.08, 0.14), getMaterialUvScale('anodized_metal')),
+    const pod = tagPart(new THREE.Mesh(
+      applyMetricBoxUvs(new THREE.BoxGeometry(0.14, 0.06, 0.12), getMaterialUvScale('anodized_metal')),
       makeMat({ color: 0x2f3742, roughness: 0.32, metalness: 0.82, pbr: 'anodized_metal', bumpScale: 0.008 }),
-    );
-    pod.position.set(0.84, depth * 0.5 + bevelT + 0.02, 0);
-    const led = new THREE.Mesh(
-      new THREE.SphereGeometry(0.026, 12, 10),
+    ), 'accessory');
+    pod.position.set(0.80, bodyHalfY + 0.018, 0);
+    const led = tagPart(new THREE.Mesh(
+      new THREE.SphereGeometry(0.022, 10, 8),
       new THREE.MeshBasicMaterial({ color: 0xff4c4c }),
-    );
-    led.position.set(0.84, depth * 0.5 + bevelT + 0.068, 0);
+    ), 'accessory');
+    led.position.set(0.80, bodyHalfY + 0.056, 0);
     groups.rotorGroup.add(pod, led);
   } else if (accId === 'eq_acc_tritium') {
     const vialMat = new THREE.MeshBasicMaterial({ color: 0xffc45e });
     for (let i = 0; i < arms; i++) {
       const ang = (i / arms) * Math.PI * 2;
-      const vial = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.16, 6, 12), vialMat);
+      const vial = tagPart(new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.14, 4, isLowPoly ? 6 : 12), vialMat), 'accessory');
       vial.rotation.z = Math.PI / 2;
       vial.rotation.y = -ang;
-      vial.position.set(Math.cos(ang) * 0.85, depth * 0.5 + bevelT + 0.016, Math.sin(ang) * 0.85);
+      vial.position.set(Math.cos(ang) * 0.82, bodyHalfY + 0.012, Math.sin(ang) * 0.82);
       groups.rotorGroup.add(vial);
     }
   } else if (accId === 'eq_acc_resonator') {
-    const goldMat = makeMat({ color: 0xf2b55c, roughness: 0.12, metalness: 1.0, pbr: 'brass_copper', bumpScale: 0.006, emissive: 0x734b12, emissiveIntensity: 0.55 });
-    const clampGeo = applyMetricBoxUvs(new THREE.BoxGeometry(0.14, 0.06, 0.09), getMaterialUvScale('brass_copper'));
+    const goldMat = makeMat({ color: 0xf2b55c, roughness: 0.14, metalness: 0.98, pbr: 'brass_copper', bumpScale: 0.006, emissive: 0x734b12, emissiveIntensity: 0.45 });
+    const clampGeo = applyMetricBoxUvs(new THREE.BoxGeometry(0.11, 0.044, 0.07), getMaterialUvScale('brass_copper'));
     for (let i = 0; i < 3; i++) {
       const ang = (i / 3) * Math.PI * 2;
-      const clamp = new THREE.Mesh(clampGeo, goldMat);
-      clamp.position.set(Math.cos(ang) * 0.61, 0.215, Math.sin(ang) * 0.61);
+      const clamp = tagPart(new THREE.Mesh(clampGeo, goldMat), 'accessory');
+      clamp.position.set(Math.cos(ang) * 0.65, bodyHalfY + 0.016, Math.sin(ang) * 0.65);
       clamp.rotation.y = -ang + Math.PI / 2;
-      const node = new THREE.Mesh(
-        new THREE.SphereGeometry(0.028, 16, 12),
+      const node = tagPart(new THREE.Mesh(
+        new THREE.SphereGeometry(0.022, isLowPoly ? 6 : 14, isLowPoly ? 5 : 10),
         new THREE.MeshBasicMaterial({ color: 0x72d8ff }),
-      );
-      node.position.set(Math.cos(ang) * 0.61, 0.258, Math.sin(ang) * 0.61);
+      ), 'accessory');
+      node.position.set(Math.cos(ang) * 0.65, bodyHalfY + 0.048, Math.sin(ang) * 0.65);
       groups.evolutionGroup.add(clamp, node);
     }
   }
 
-  // ── 7. EVOLUTION VISUAL TRANSFORMATIONS ────────────────────────────────────
+  // ── 7. EVOLUTION VISUAL TRANSFORMATIONS (SCULPTED HARDWARE, NO EXTRA RINGS) ─
   let haloMesh: THREE.Mesh | null = null;
   let coreGlowRing: THREE.Mesh | null = null;
   const glowColor = stats.visualGlowHex || stats.accentHex || 0xd99b43;
 
+  // Compute outer radial anchor so sculpted arm-tip hardware seats cleanly flush against body or outer weights
+  const tipAttachR =
+    bossR +
+    Math.max(
+      owId === 'eq_ow_tung_collars' ? 0.068 : 0,
+      owId === 'eq_ow_copper_bands' ? 0.044 : 0,
+    );
+
   if (stats.visualTraits.has('fins')) {
-    const finGeo = applyMetricBoxUvs(new THREE.BoxGeometry(0.56, 0.08, 0.12), accentUvScale);
+    // Tapered CNC swept waist chevrons sculpted cleanly onto each inter-arm valley (no protruding bars or submerged nubs)
+    const finRadius = bodyId === 'eq_body_bar' ? 0.72 : bodyId === 'eq_body_hex' ? 0.90 : 0.75;
+    const finShape = new THREE.Shape();
+    finShape.moveTo(-0.22, -0.042);
+    finShape.quadraticCurveTo(-0.04, 0.078, 0.22, 0.012);
+    finShape.lineTo(0.18, -0.045);
+    finShape.quadraticCurveTo(0.0, 0.010, -0.22, -0.042);
+    finShape.closePath();
+    const finDepth = depth * 0.48;
+    const finGeo = new THREE.ExtrudeGeometry(finShape, {
+      depth: finDepth,
+      bevelEnabled: true,
+      bevelThickness: 0.016,
+      bevelSize: 0.010,
+      bevelSegments: Math.min(2, bevelSegs),
+      curveSegments: isLowPoly ? 6 : 14,
+    });
+    finGeo.rotateX(Math.PI / 2);
+    finGeo.translate(0, finDepth * 0.5, 0);
+    applyMetricExtrudeUvs(finGeo, finShape, finDepth, 0.016, 0.010, accentUvScale);
     for (let i = 0; i < arms; i++) {
       const ang = (i / arms) * Math.PI * 2 + Math.PI / arms;
-      const fin = new THREE.Mesh(finGeo, accentMaterial);
-      fin.position.set(Math.cos(ang) * 1.18, 0.04, Math.sin(ang) * 1.18);
-      fin.rotation.y = -ang + 0.45;
+      const fin = tagPart(new THREE.Mesh(finGeo, accentMaterial), 'outerWeight');
+      fin.position.set(Math.cos(ang) * finRadius, 0, Math.sin(ang) * finRadius);
+      fin.rotation.y = -ang + Math.PI / 2;
+      fin.castShadow = true;
       groups.rotorGroup.add(fin);
     }
   }
 
   if (stats.visualTraits.has('dualRing')) {
-    const bridgeR = tipDist + 0.28;
-    const bridgeRing = new THREE.Mesh(
-      applyMetricTorusUvs(new THREE.TorusGeometry(bridgeR, 0.055, tubeSegs, radialSegs), bridgeR, 0.055, accentUvScale),
-      accentMaterial,
-    );
-    bridgeRing.rotation.x = Math.PI / 2;
-    groups.rotorGroup.add(bridgeRing);
+    // Sculpted dual-layer cantilevered aero tip fairings + chamfered split-blades hugging each arm tip
+    const wingBaseShape = createCrescentArcShape(tipAttachR - 0.032, tipAttachR + 0.088, 0.44);
+    const wingBaseDepth = depth * 0.34;
+    const wingBaseGeo = new THREE.ExtrudeGeometry(wingBaseShape, {
+      depth: wingBaseDepth,
+      bevelEnabled: true,
+      bevelThickness: 0.014,
+      bevelSize: 0.010,
+      bevelSegments: Math.min(2, bevelSegs),
+      curveSegments: isLowPoly ? 6 : 20,
+    });
+    wingBaseGeo.rotateX(Math.PI / 2);
+    wingBaseGeo.translate(0, wingBaseDepth * 0.5, 0);
+    applyMetricExtrudeUvs(wingBaseGeo, wingBaseShape, wingBaseDepth, 0.014, 0.010, accentUvScale);
+
+    const wingCrownShape = createCrescentArcShape(tipAttachR - 0.012, tipAttachR + 0.048, 0.30);
+    const wingCrownGeo = new THREE.ExtrudeGeometry(wingCrownShape, {
+      depth: 0.028,
+      bevelEnabled: true,
+      bevelThickness: 0.008,
+      bevelSize: 0.005,
+      bevelSegments: Math.min(2, bevelSegs),
+      curveSegments: isLowPoly ? 6 : 16,
+    });
+    wingCrownGeo.rotateX(Math.PI / 2);
+    wingCrownGeo.translate(0, 0.014, 0);
+    applyMetricExtrudeUvs(wingCrownGeo, wingCrownShape, 0.028, 0.008, 0.005, accentUvScale);
+
+    const slotShape = createCrescentArcShape(tipAttachR + 0.016, tipAttachR + 0.062, 0.24);
+    const slotGeo = new THREE.ExtrudeGeometry(slotShape, { depth: 0.010, bevelEnabled: false, curveSegments: isLowPoly ? 6 : 14 });
+    slotGeo.rotateX(Math.PI / 2);
+    slotGeo.translate(0, 0.005, 0);
+
+    for (let i = 0; i < arms; i++) {
+      const ang = (i / arms) * Math.PI * 2;
+      const wx = Math.cos(ang) * tipDist;
+      const wz = Math.sin(ang) * tipDist;
+
+      const base = tagPart(new THREE.Mesh(wingBaseGeo, accentMaterial), 'outerWeight');
+      base.position.set(wx, 0, wz);
+      base.rotation.y = -ang;
+      base.castShadow = true;
+      groups.rotorGroup.add(base);
+
+      for (const sign of [1, -1]) {
+        const crown = tagPart(new THREE.Mesh(wingCrownGeo, accentMaterial), 'outerWeight');
+        crown.position.set(wx, sign * (wingBaseDepth * 0.5 + 0.020), wz);
+        crown.rotation.y = -ang;
+        const slot = tagPart(new THREE.Mesh(slotGeo, pocketFloorMat), 'outerWeight');
+        slot.position.set(wx, sign * (wingBaseDepth * 0.5 + 0.004), wz);
+        slot.rotation.y = -ang;
+        groups.rotorGroup.add(crown, slot);
+
+        if (isMicro) {
+          for (const pOff of [-0.32, 0.32]) {
+            const pa = ang + pOff;
+            const pin = tagPart(new THREE.Mesh(pinHeadGeo, pinMat), 'outerWeight');
+            pin.position.set(
+              wx + Math.cos(pa) * (tipAttachR + 0.022),
+              sign * (wingBaseDepth * 0.5 + 0.016),
+              wz + Math.sin(pa) * (tipAttachR + 0.022),
+            );
+            groups.rotorGroup.add(pin);
+          }
+        }
+      }
+    }
   }
 
   if (stats.visualTraits.has('halo')) {
-    haloMesh = new THREE.Mesh(
-      new THREE.TorusGeometry(2.38, 0.025, 12, radialSegs),
-      new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.72 }),
-    );
-    haloMesh.rotation.x = Math.PI / 2;
-    haloMesh.position.y = 0.04;
-    groups.evolutionGroup.add(haloMesh);
+    // Integrated luminous edge-blade inlays carved along each arm flank (zero giant floating hula hoop)
+    const slitMat = new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.88 });
+    const slitShape = createCrescentArcShape(bossR - 0.018, bossR + 0.008, 0.34);
+    const slitGeo = new THREE.ExtrudeGeometry(slitShape, { depth: 0.018, bevelEnabled: false, curveSegments: isLowPoly ? 6 : 16 });
+    slitGeo.rotateX(Math.PI / 2);
+    slitGeo.translate(0, 0.009, 0);
+
+    const railShape = createCapsuleShape(0.24, 0.026);
+    const railGeo = new THREE.ExtrudeGeometry(railShape, { depth: 0.010, bevelEnabled: false, curveSegments: isLowPoly ? 4 : 8 });
+    railGeo.rotateX(Math.PI / 2);
+    railGeo.translate(0, 0.005, 0);
+
+    const railR = bodyId === 'eq_body_bar' ? 0.90 : bodyId === 'eq_body_hex' ? 0.84 : 0.88;
+    for (let i = 0; i < arms; i++) {
+      const ang = (i / arms) * Math.PI * 2;
+      const wx = Math.cos(ang) * tipDist;
+      const wz = Math.sin(ang) * tipDist;
+      for (const sign of [1, -1]) {
+        const tipSlit = tagPart(new THREE.Mesh(slitGeo, slitMat), 'outerWeight');
+        tipSlit.position.set(wx, sign * (bodyHalfY - 0.016), wz);
+        tipSlit.rotation.y = -ang;
+        groups.rotorGroup.add(tipSlit);
+
+        // Twin swept optical accent dashes framing each arm spine
+        for (const side of [-1, 1]) {
+          const sAng = ang + side * (bodyId === 'eq_body_hex' ? 0.14 : 0.22);
+          const rail = tagPart(new THREE.Mesh(railGeo, slitMat), 'outerWeight');
+          rail.position.set(Math.cos(sAng) * railR, sign * (bodyHalfY + 0.002), Math.sin(sAng) * railR);
+          rail.rotation.y = -ang;
+          groups.rotorGroup.add(rail);
+        }
+      }
+    }
   }
 
   if (stats.visualTraits.has('coreGlow') || stats.bearingClass === 'experimental') {
-    coreGlowRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.59, 0.022, 10, radialSegs),
-      new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.85 }),
-    );
+    coreGlowRing = tagPart(new THREE.Mesh(
+      new THREE.TorusGeometry(0.585, 0.016, Math.max(6, Math.floor(tubeSegs * 0.5)), radialSegs),
+      new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.72 }),
+    ), 'accessory');
     coreGlowRing.rotation.x = Math.PI / 2;
-    coreGlowRing.position.y = 0.19;
+    coreGlowRing.position.y = bodyHalfY + 0.008;
     groups.evolutionGroup.add(coreGlowRing);
   }
 
@@ -2119,8 +2405,8 @@ export function buildUniqueSpinnerModel(
   }
   const bodyOuterR = Math.max(
     maxVertR,
-    owId === 'eq_ow_gyro_rim' ? tipDist + bossR + 0.18 : 0,
-    bodyId === 'eq_body_hex' ? tipDist + bossR + 0.14 : 0,
+    owId === 'eq_ow_gyro_rim' ? tipDist + bossR + (bodyId === 'eq_body_hex' ? 0.156 : 0.10) : 0,
+    bodyId === 'eq_body_hex' ? tipDist + bossR + 0.075 : 0,
   );
   const ghostTint = new THREE.Color(bodyColor).multiplyScalar(0.82);
   const ghostBaseMat = new THREE.MeshStandardMaterial({
@@ -2236,6 +2522,21 @@ export function buildUniqueSpinnerModel(
   upperShutter.renderOrder = -1;
 
   groups.motionBlurGroup.add(midShutter, upperShutter);
+
+  // Smooth rounded bevel & curved contour side-wall normals on all non-indexed Extrude geometries
+  if (!cfg.flatShading) {
+    const smoothGroups = [groups.rotorGroup, groups.cageGroup, groups.hubCapGroup, groups.evolutionGroup];
+    for (const grp of smoothGroups) {
+      grp.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const geo = (child as THREE.Mesh).geometry;
+          if (geo && !geo.index) {
+            smoothExtrudeCornerNormals(geo, 52);
+          }
+        }
+      });
+    }
+  }
 
   return {
     bearingBallsMesh,
