@@ -54,7 +54,7 @@ for (const category of ['bearings', 'body', 'equipment', 'evolution', 'engineeri
     ['eq_br_rusted', 'eq_br_chrome', 'eq_br_hybrid', 'eq_br_full_ceramic', 'eq_br_maglev', 'eq_br_chronos'],
   );
   save.unlockedMaterials = save.unlockedMaterials.concat(
-    ['aluminum', 'brass', 'stainless_steel', 'titanium', 'tungsten', 'ceramic', 'carbon_fiber'],
+    ['plastic_abs', 'zinc_alloy', 'aluminum_6061', 'brass_c360', 'stainless_316l', 'copper_c110', 'titanium_grade5', 'tungsten_alloy', 'zirconia_ceramic', 'carbon_titanium', 'metaglass_amorphous', 'chronos_lattice'],
   );
   save.equipmentLevels['eq_br_hybrid'] = 4;
   save.equipmentLevels['eq_br_chronos'] = 2;
