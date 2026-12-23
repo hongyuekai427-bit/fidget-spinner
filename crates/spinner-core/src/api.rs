@@ -20,6 +20,29 @@ struct StepRequest {
     dt: f64,
     #[serde(default)]
     active_technique_id: Option<SpinTechniqueId>,
+    #[test]
+    fn unlock_category_dispatch_mutates_only_the_requested_category() {
+        let request = json!({
+            "operation": "unlockCategoryContent",
+            "category": "equipment",
+            "nowMs": 42.0,
+            "catalog": {"equipment":[{"id":"eq_a"},{"id":"eq_b"}]},
+            "save": {"unlockedEquipment":["eq_a"],"unlockedMaterials":["mat_keep"]}
+        });
+        let result = process_json(&request.to_string()).expect("category unlock should dispatch");
+        assert_eq!(result["result"], json!({"unlockedCount":1,"label":"Equipment"}));
+        assert_eq!(result["save"]["unlockedEquipment"], json!(["eq_a","eq_b"]));
+        assert_eq!(result["save"]["unlockedMaterials"], json!(["mat_keep"]));
+    }
+
+    #[test]
+    fn unlock_category_dispatch_reports_missing_inputs() {
+        assert_eq!(
+            process_json(r#"{"operation":"unlockCategoryContent"}"#).unwrap_err(),
+            "Missing catalog for unlockCategoryContent operation"
+        );
+    }
+
 }
 
 #[derive(Deserialize)]
@@ -46,6 +69,19 @@ struct BrakeRequest {
 struct SaveRequest {
     #[serde(default)]
     save_json: Option<String>,
+    #[serde(default)]
+    now_ms: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UnlockCategoryRequest {
+    #[serde(default)]
+    catalog: Option<Value>,
+    #[serde(default)]
+    save: Option<Value>,
+    #[serde(default)]
+    category: Option<String>,
     #[serde(default)]
     now_ms: Option<f64>,
 }
@@ -139,6 +175,22 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let result = runtime.compute(&save);
             serde_json::to_value(result)
                 .map_err(|error| format!("Could not encode effective stats: {error}"))
+        }
+        "unlockCategoryContent" => {
+            let request: UnlockCategoryRequest = decode_request(&request, operation)?;
+            let catalog = request.catalog.ok_or_else(||
+                "Missing catalog for unlockCategoryContent operation".to_owned())?;
+            let mut save = request.save.ok_or_else(||
+                "Missing save for unlockCategoryContent operation".to_owned())?;
+            let category = request.category.ok_or_else(||
+                "Missing category for unlockCategoryContent operation".to_owned())?;
+            let result = crate::progression_helpers::unlock_category_content(
+                &mut save,
+                &catalog,
+                &category,
+                request.now_ms.unwrap_or(0.0),
+            )?;
+            Ok(json!({ "save": save, "result": result }))
         }
         "checksum" => {
             let request: ChecksumRequest = decode_request(&request, operation)?;
