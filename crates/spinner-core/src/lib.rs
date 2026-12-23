@@ -5,6 +5,7 @@ pub mod economy;
 pub mod format;
 pub mod physics;
 pub mod save;
+pub mod session;
 pub mod stats;
 pub mod types;
 

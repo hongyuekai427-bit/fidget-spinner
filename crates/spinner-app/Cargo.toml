@@ -1,0 +1,9 @@
+[package]
+name = "spinner-app"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+
+[dependencies]
+spinner-core = { path = "../spinner-core" }
+macroquad = "0.4.14"
