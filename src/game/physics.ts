@@ -1,14 +1,16 @@
 import { BEARING_UPGRADES, BEARING_UPGRADE_MAP } from './data/bearings';
 import { BODY_UPGRADES, BODY_UPGRADE_MAP } from './data/bodyWeights';
 import {
+  CALIBRATION_ITEMS,
   CALIBRATION_MAP,
   EXPERIMENTAL_TUNING_MAP,
+  EXPERIMENTAL_TUNINGS,
   getEquipmentManufacturingReqs,
   getEvolutionRevCost,
   getMaterialManufacturingReqs,
   getTierUnlockRevCost,
 } from './data/engineering';
-import { EQUIPMENT_ITEMS, EQUIPMENT_MAP } from './data/equipment';
+import { EQUIPMENT_ITEMS, EQUIPMENT_MAP, EQUIPMENT_SLOTS } from './data/equipment';
 import { EVOLUTIONS, EVOLUTION_MAP } from './data/evolutions';
 import { getMaterialById, MATERIALS } from './data/materials';
 import {
@@ -145,6 +147,7 @@ export function createDefaultSave(): SaveDataV1 {
     },
     graphics: {
       preset: 'HIGH',
+      modelQuality: 'realistic',
       powerSavingMode: false,
       resolutionScale: 1.0,
       shadowsEnabled: true,
@@ -1269,4 +1272,231 @@ export function previewBulkCounts(
     upgradeCount: buyAllEvolutionsHighestTierFirst(upgSim, 'upgrade').purchases,
   };
 }
+
+export type UnlockAllCategory = 'bearings' | 'body' | 'equipment' | 'evolution' | 'engineering';
+
+/**
+ * Unlocks content strictly within the requested Upgrades category without modifying unrelated tabs
+ * or overwriting the player's currently equipped spinner loadout.
+ */
+export function unlockCategoryContent(
+  save: SaveDataV1,
+  category: UnlockAllCategory,
+): { unlockedCount: number; label: string } {
+  let unlockedCount = 0;
+
+  if (category === 'bearings') {
+    const tierSet = new Set<string>(save.unlockedTierIds ?? []);
+    for (const node of BEARING_UPGRADES) {
+      if (!tierSet.has(node.id)) {
+        tierSet.add(node.id);
+        unlockedCount += 1;
+      }
+      if ((save.bearingUpgrades[node.id] ?? 0) < 1) {
+        save.bearingUpgrades[node.id] = 1;
+        unlockedCount += 1;
+      }
+    }
+    save.unlockedTierIds = Array.from(tierSet);
+    return { unlockedCount, label: 'Bearings' };
+  }
+
+  if (category === 'body') {
+    const tierSet = new Set<string>(save.unlockedTierIds ?? []);
+    for (const node of BODY_UPGRADES) {
+      if (!tierSet.has(node.id)) {
+        tierSet.add(node.id);
+        unlockedCount += 1;
+      }
+      if ((save.bodyUpgrades[node.id] ?? 0) < 1) {
+        save.bodyUpgrades[node.id] = 1;
+        unlockedCount += 1;
+      }
+    }
+    save.unlockedTierIds = Array.from(tierSet);
+
+    const matSet = new Set<string>(save.unlockedMaterials);
+    for (const mat of MATERIALS) {
+      if (!matSet.has(mat.id)) {
+        matSet.add(mat.id);
+        unlockedCount += 1;
+      }
+    }
+    save.unlockedMaterials = Array.from(matSet);
+    return { unlockedCount, label: 'Body & Weights' };
+  }
+
+  if (category === 'equipment') {
+    const eqSet = new Set<string>(save.unlockedEquipment);
+    for (const item of EQUIPMENT_ITEMS) {
+      if (!eqSet.has(item.id)) {
+        eqSet.add(item.id);
+        unlockedCount += 1;
+      }
+    }
+    save.unlockedEquipment = Array.from(eqSet);
+    return { unlockedCount, label: 'Equipment' };
+  }
+
+  if (category === 'evolution') {
+    const now = Date.now();
+    for (const evo of EVOLUTIONS) {
+      if ((save.evolutions[evo.id] ?? 0) < 1) {
+        save.evolutions[evo.id] = 1;
+        save.evolutionHistory.unshift({ id: evo.id, stage: 1, timestamp: now });
+        unlockedCount += 1;
+      }
+    }
+    return { unlockedCount, label: 'Evolution' };
+  }
+
+  // category === 'engineering'
+  const tuneSet = new Set<string>(save.unlockedTunings ?? ['tune_balanced']);
+  for (const tune of EXPERIMENTAL_TUNINGS) {
+    if (!tuneSet.has(tune.id)) {
+      tuneSet.add(tune.id);
+      unlockedCount += 1;
+    }
+  }
+  save.unlockedTunings = Array.from(tuneSet);
+
+  if (!save.calibrationLevels) save.calibrationLevels = {};
+  for (const cal of CALIBRATION_ITEMS) {
+    if ((save.calibrationLevels[cal.id] ?? 0) < 1) {
+      save.calibrationLevels[cal.id] = 1;
+      unlockedCount += 1;
+    }
+  }
+  return { unlockedCount, label: 'Engineering' };
+}
+
+/**
+ * Unlocks every category (kept for compatibility with global sandbox helpers/tests).
+ */
+export function unlockAllContent(save: SaveDataV1): void {
+  unlockCategoryContent(save, 'bearings');
+  unlockCategoryContent(save, 'body');
+  unlockCategoryContent(save, 'equipment');
+  unlockCategoryContent(save, 'evolution');
+  unlockCategoryContent(save, 'engineering');
+  const allResearch = new Set<string>(save.research);
+  for (const r of RESEARCH_NODES) allResearch.add(r.id);
+  save.research = Array.from(allResearch);
+  save.prestigeTier = Math.max(save.prestigeTier, 2);
+}
+
+export interface EquipBestResult {
+  changedCount: number;
+  equipmentChanged: number;
+  materialChanged: boolean;
+  topName: string | null;
+  topEquipmentSlot: (typeof EQUIPMENT_SLOTS)[number]['id'] | null;
+}
+
+function getBestUnlockedEquipmentForSlot(
+  save: SaveDataV1,
+  slot: (typeof EQUIPMENT_SLOTS)[number]['id'],
+) {
+  const unlockedSet = new Set(save.unlockedEquipment);
+  const currentId = save.equipped[slot];
+  let best = currentId && unlockedSet.has(currentId) ? EQUIPMENT_MAP[currentId] ?? null : null;
+  let bestLevel = best ? (save.equipmentLevels[best.id] ?? 0) : -1;
+
+  for (const item of EQUIPMENT_ITEMS) {
+    if (item.slot !== slot || !unlockedSet.has(item.id)) continue;
+    const lvl = save.equipmentLevels[item.id] ?? 0;
+    if (
+      !best ||
+      item.quality > best.quality ||
+      (item.quality === best.quality && lvl > bestLevel) ||
+      (item.quality === best.quality && lvl === bestLevel && item.unlockCost > best.unlockCost)
+    ) {
+      best = item;
+      bestLevel = lvl;
+    }
+  }
+  return best;
+}
+
+function getBestUnlockedMaterial(save: SaveDataV1) {
+  const unlockedSet = new Set(save.unlockedMaterials);
+  let best = unlockedSet.has(save.selectedMaterialId)
+    ? getMaterialById(save.selectedMaterialId)
+    : null;
+
+  for (const mat of MATERIALS) {
+    if (!unlockedSet.has(mat.id)) continue;
+    if (
+      !best ||
+      mat.tier > best.tier ||
+      (mat.tier === best.tier && mat.unlockCost > best.unlockCost)
+    ) {
+      best = mat;
+    }
+  }
+  return best;
+}
+
+/**
+ * Equips the highest-quality unlocked equipment item in every slot and the highest-tier unlocked
+ * body material. Never touches locked items or the player's chosen experimental tuning spec.
+ */
+export function equipBestLoadout(save: SaveDataV1): EquipBestResult {
+  let equipmentChanged = 0;
+  let topQuality = -1;
+  let topName: string | null = null;
+  let topEquipmentSlot: EquipBestResult['topEquipmentSlot'] = null;
+
+  for (const slotDef of EQUIPMENT_SLOTS) {
+    const best = getBestUnlockedEquipmentForSlot(save, slotDef.id);
+    if (!best) continue;
+    if (save.equipped[slotDef.id] !== best.id) {
+      save.equipped[slotDef.id] = best.id;
+      equipmentChanged += 1;
+      if (best.quality > topQuality) {
+        topQuality = best.quality;
+        topName = best.name;
+        topEquipmentSlot = slotDef.id;
+      }
+    }
+  }
+
+  let materialChanged = false;
+  const bestMat = getBestUnlockedMaterial(save);
+  if (bestMat && save.selectedMaterialId !== bestMat.id) {
+    save.selectedMaterialId = bestMat.id;
+    materialChanged = true;
+    if (!topName) {
+      topName = bestMat.name;
+    }
+  }
+
+  const changedCount = equipmentChanged + (materialChanged ? 1 : 0);
+  return {
+    changedCount,
+    equipmentChanged,
+    materialChanged,
+    topName,
+    topEquipmentSlot,
+  };
+}
+
+/**
+ * Counts how many equipment slots / body material would improve if equipBestLoadout ran now.
+ */
+export function previewEquipBestCount(save: SaveDataV1): number {
+  let count = 0;
+  for (const slotDef of EQUIPMENT_SLOTS) {
+    const best = getBestUnlockedEquipmentForSlot(save, slotDef.id);
+    if (best && save.equipped[slotDef.id] !== best.id) {
+      count += 1;
+    }
+  }
+  const bestMat = getBestUnlockedMaterial(save);
+  if (bestMat && save.selectedMaterialId !== bestMat.id) {
+    count += 1;
+  }
+  return count;
+}
+
 
