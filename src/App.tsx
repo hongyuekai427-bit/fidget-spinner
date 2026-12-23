@@ -33,6 +33,7 @@ import { manufactureMaterial } from './game/materialManufacturingRules';
 import { purchaseEvolution } from './game/evolutionManufacturingRules';
 import { getMaintenanceCost, purchaseMaintenance } from './game/maintenanceRules';
 import { purchaseCalibration, selectExperimentalTuning, unlockExperimentalTuning } from './game/engineeringRules';
+import { purchaseResearch } from './game/researchRules';
 import { PRESTIGE_UPGRADES, RESEARCH_NODES, SPIN_TECHNIQUES } from './game/data/researchAndPrestige';
 import {
   applyBrakeStop,
@@ -611,12 +612,11 @@ export default function App() {
   const handleUnlockResearch = useCallback((id: string) => {
     const node = RESEARCH_NODES.find((r) => r.id === id);
     const s = saveRef.current;
-    if (!node || s.research.includes(id)) return;
-    if (node.minPrestige && s.prestigeTier < node.minPrestige) return;
-    if (!node.prerequisites.every((p) => s.research.includes(p))) return;
-    if (s.currencies.researchData < node.cost) return;
-    s.currencies.researchData -= node.cost;
-    s.research.push(id);
+    if (!node) return;
+    const result = purchaseResearch(node, s);
+    if (!result.purchased) return;
+    s.currencies.researchData = result.researchData;
+    s.research = result.research;
     audioRef.current?.playUpgradeChime(6);
     showToast(`Research completed: ${node.name}`);
     recalcStats();
