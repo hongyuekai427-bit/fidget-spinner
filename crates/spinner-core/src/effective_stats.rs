@@ -515,7 +515,8 @@ mod tests {
                 friction_mul: Some(0.8), mass_add: Some(2.0), ..Default::default()
             })]),
             equipment: vec![EquipmentCatalogItem {
-                id: "bearing_test".into(), slot: "bearing".into(),
+                id: "bearing_test".into(), slot: "bearing".into(), name: "Bearing Test".into(),
+                quality: 50.0, unlock_cost: 100.0,
                 base_effect: StatEffect { friction_mul: Some(0.5), ..Default::default() },
                 effect_per_level: StatEffect { stability_add: Some(2.0), ..Default::default() },
                 visual_style: EquipmentVisualStyle { bearing_class: Some("steel".into()), color_hex: Some(0xabcdef), ..Default::default() },
