@@ -7,6 +7,8 @@
 use serde::{Deserialize, Serialize};
 
 #[cfg(target_arch = "wasm32")]
+pub mod api;
+
 pub mod wasm_api;
 
 #[cfg(not(target_arch = "wasm32"))]
