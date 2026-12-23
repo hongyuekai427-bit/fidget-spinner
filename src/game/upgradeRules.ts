@@ -92,3 +92,37 @@ export function purchaseUpgradeTierUnlock(
     unlockedTierIds,
   };
 }
+
+export interface UpgradeLevelPurchaseResult {
+  purchased: boolean;
+  cost: number;
+  level: number;
+  balance: number;
+  levelsMap: Record<string, number>;
+  reason?: string;
+}
+
+/** Pure single-level purchase transaction shared by bearing and body upgrades. */
+export function purchaseUpgradeLevel(
+  node: UpgradeNodeDef,
+  levelsMap: Record<string, number>,
+  save: SaveDataV1,
+): UpgradeLevelPurchaseResult {
+  const currentLevel = levelsMap[node.id] ?? 0;
+  const balance = save.currencies[node.costCurrency];
+  const cost = getUpgradeCost(node, currentLevel);
+  const nextLevels = { ...levelsMap };
+  if (node.maxLevel > 0 && currentLevel >= node.maxLevel) {
+    return { purchased: false, cost, level: currentLevel, balance, levelsMap: nextLevels, reason: 'Maxed' };
+  }
+  const eligibility = canUnlockUpgrade(node, levelsMap, save);
+  if (!eligibility.unlocked) {
+    return { purchased: false, cost, level: currentLevel, balance, levelsMap: nextLevels, reason: eligibility.reason };
+  }
+  if (balance < cost) {
+    return { purchased: false, cost, level: currentLevel, balance, levelsMap: nextLevels, reason: 'Insufficient Funds' };
+  }
+  const level = currentLevel + 1;
+  nextLevels[node.id] = level;
+  return { purchased: true, cost, level, balance: balance - cost, levelsMap: nextLevels };
+}
