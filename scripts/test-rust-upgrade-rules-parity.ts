@@ -30,7 +30,7 @@ for (const node of nodes) {
     requests.push({
       node,
       levelsMap: scenario.levelsMap,
-      save: { prestigeTier: scenario.prestigeTier, unlockedTierIds: scenario.unlockedTierIds },
+      save: { prestigeTier: scenario.prestigeTier, unlockedTierIds: scenario.unlockedTierIds, revolutions: scenario.revolutions },
       knownNames,
       costLevels,
     });
