@@ -27,6 +27,8 @@ pub struct UpgradeRuleSave {
     #[serde(default)]
     pub prestige_tier: u32,
     #[serde(default)]
+    pub revolutions: f64,
+    #[serde(default)]
     pub unlocked_tier_ids: Vec<String>,
 }
 
