@@ -4,7 +4,6 @@ import {
   CALIBRATION_MAP,
   EXPERIMENTAL_TUNING_MAP,
   getEvolutionRevCost,
-  getTierUnlockRevCost,
 } from './data/engineering';
 import { EQUIPMENT_ITEMS, EQUIPMENT_MAP } from './data/equipment';
 import { getEquipmentUpgradeCost as getEquipmentUpgradeCostRule } from './equipmentRules';
