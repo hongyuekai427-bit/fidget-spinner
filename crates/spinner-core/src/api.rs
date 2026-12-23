@@ -6,6 +6,7 @@
 use crate::catalog_runtime::EffectiveStatsRuntime;
 use crate::effective_stats::{EffectiveStats, EffectiveStatsCatalog, EffectiveStatsSave};
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics};
+use crate::progression_helpers::{equip_best_loadout, unlock_category_content};
 use crate::save_data::{compute_save_checksum, decode_save_payload, encode_save_envelope};
 use crate::{PhysicsState, SpinTechniqueId};
 use serde::{de::DeserializeOwned, Deserialize};
@@ -63,6 +64,19 @@ struct EffectiveStatsRequest {
     catalog: Option<Value>,
     #[serde(default)]
     save: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProgressionRequest {
+    #[serde(default)]
+    catalog: Option<Value>,
+    #[serde(default)]
+    save: Option<Value>,
+    #[serde(default)]
+    category: Option<String>,
+    #[serde(default)]
+    now_ms: Option<f64>,
 }
 
 fn decode_request<T: DeserializeOwned>(request: &Value, operation: &str) -> Result<T, String> {
@@ -139,6 +153,31 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let result = runtime.compute(&save);
             serde_json::to_value(result)
                 .map_err(|error| format!("Could not encode effective stats: {error}"))
+        }
+        "unlockCategoryContent" => {
+            let request: ProgressionRequest = decode_request(&request, operation)?;
+            let catalog: EffectiveStatsCatalog = serde_json::from_value(
+                request.catalog.ok_or_else(|| "Missing catalog for unlockCategoryContent operation".to_owned())?
+            ).map_err(|error| format!("Could not load progression catalog: {error}"))?;
+            let mut save = request.save.ok_or_else(|| "Missing save for unlockCategoryContent operation".to_owned())?;
+            let category = request.category.ok_or_else(|| "Missing category for unlockCategoryContent operation".to_owned())?;
+            let result = unlock_category_content(&mut save, &catalog, &category, request.now_ms.unwrap_or(0.0))?;
+            Ok(json!({ "save": save, "unlockedCount": result.unlocked_count, "label": result.label }))
+        }
+        "equipBestLoadout" => {
+            let request: ProgressionRequest = decode_request(&request, operation)?;
+            let catalog: EffectiveStatsCatalog = serde_json::from_value(
+                request.catalog.ok_or_else(|| "Missing catalog for equipBestLoadout operation".to_owned())?
+            ).map_err(|error| format!("Could not load progression catalog: {error}"))?;
+            let mut save = request.save.ok_or_else(|| "Missing save for equipBestLoadout operation".to_owned())?;
+            let result = equip_best_loadout(&mut save, &catalog)?;
+            Ok(json!({ "save": save, "result": {
+                "changedCount": result.changed_count,
+                "equipmentChanged": result.equipment_changed,
+                "materialChanged": result.material_changed,
+                "topName": result.top_name,
+                "topEquipmentSlot": result.top_equipment_slot
+            }}))
         }
         "checksum" => {
             let request: ChecksumRequest = decode_request(&request, operation)?;
