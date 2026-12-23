@@ -28,7 +28,8 @@
     "test:rust-engineering-parity": "tsx scripts/test-rust-engineering-parity.ts",
     "test:rust-prestige-reset-parity": "tsx scripts/test-rust-prestige-reset-parity.ts",
     "test:rust-revolution-reward-parity": "tsx scripts/test-rust-revolution-reward-parity.ts",
-    "test:rust-physics-math-parity": "tsx scripts/test-rust-physics-math-parity.ts"
+    "test:rust-physics-math-parity": "tsx scripts/test-rust-physics-math-parity.ts",
+    "test:rust-wasm-smoke": "node scripts/test-rust-wasm-smoke.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
