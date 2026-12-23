@@ -125,7 +125,7 @@ for (let index = 0; index < requests.length; index += 1) {
     eligibility: tsEligibility,
     tierUnlockPurchase: purchaseUpgradeTierUnlock(request.node, request.levelsMap, save),
     upgradePurchase: purchaseUpgradeLevel(request.node, request.levelsMap, save),
-    ...(request.bulkNodes ? { bulkPurchase: purchaseBulkUpgradeNodes(request.bulkNodes, request.levelsMap, save, request.bulkAction!) } : {}),
+    ...(request.bulkNodes ? { bulkPurchase: purchaseBulkUpgradeNodes(request.bulkNodes, request.levelsMap, { ...save, currencies: { ...request.bulkBalances! } }, request.bulkAction!) } : {}),
     tierUnlockCost: request.node.tier <= 1 ? 0 : (
       request.node.tier <= 10
         ? [0, 0, 15, 45, 120, 280, 650, 1500, 3500, 8000, 18000][request.node.tier]
