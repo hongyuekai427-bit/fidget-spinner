@@ -28,7 +28,7 @@ fn ensure_object<'a>(value: &'a mut Value, key: &str) -> &'a mut Map<String, Val
     root.get_mut(key).and_then(Value::as_object_mut).expect("object inserted")
 }
 
-fn ensure_array(value: &mut Value, key: &str) -> &mut Vec<Value> {
+fn ensure_array<'a>(value: &'a mut Value, key: &str) -> &'a mut Vec<Value> {
     let root = value.as_object_mut().expect("save must be a JSON object");
     if !root.get(key).map(Value::is_array).unwrap_or(false) {
         root.insert(key.to_owned(), Value::Array(Vec::new()));
@@ -106,14 +106,16 @@ pub fn unlock_category_content(
                 }
             }
             let history = ensure_array(save, "evolutionHistory");
-            for id in acquired.into_iter().rev() {
+            for id in acquired {
                 history.insert(0, json!({"id":id,"stage":1,"timestamp":now_ms}));
             }
             "Evolution"
         }
         "engineering" => {
+            if !save.get("unlockedTunings").map(Value::is_array).unwrap_or(false) {
+                save.as_object_mut().unwrap().insert("unlockedTunings".into(), json!(["tune_balanced"]));
+            }
             let tunings = ensure_array(save, "unlockedTunings");
-            if tunings.is_empty() { tunings.push(json!("tune_balanced")); }
             for item in &catalog.tunings {
                 if insert_unique(tunings, &item.id) { unlocked_count += 1; }
             }
