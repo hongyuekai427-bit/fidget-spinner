@@ -118,9 +118,9 @@ pub fn compute_save_checksum_json(json_text: &str) -> String {
 pub fn process_json(request_json: &str) -> String {
     match crate::api::process_json(request_json) {
         Ok(response) => serde_json::to_string(&response)
-            .unwrap_or_else(|_| "{\\"error\\":\\"Core operation failed\\"}".to_owned()),
+            .unwrap_or_else(|_| r#"{"error":"Core operation failed"}"#.to_owned()),
         Err(message) => serde_json::to_string(&json!({ "error": message }))
-            .unwrap_or_else(|_| "{\\"error\\":\\"Core operation failed\\"}".to_owned()),
+            .unwrap_or_else(|_| r#"{"error":"Core operation failed"}"#.to_owned()),
     }
 }
 
