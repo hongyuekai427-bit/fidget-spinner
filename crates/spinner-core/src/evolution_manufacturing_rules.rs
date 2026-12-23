@@ -150,7 +150,7 @@ mod tests {
             EvolutionManufacturingNode { id:"a".into(), category:"bearing".into(), name:"A".into(), stages:2, prerequisites:vec![], min_prestige:None, min_bearing_nodes:Some(1.0), min_body_nodes:None, cost_spin_points:100.0, cost_research:1.0, cost_materials:1.0, cost_revolutions:Some(0.0), cost_prestige:None },
             EvolutionManufacturingNode { id:"b".into(), category:"hybrid".into(), name:"B".into(), stages:1, prerequisites:vec!["a".into()], min_prestige:None, min_bearing_nodes:None, min_body_nodes:None, cost_spin_points:150.0, cost_research:0.0, cost_materials:0.0, cost_revolutions:Some(0.0), cost_prestige:None },
         ];
-        let mut currencies = Currencies::default(); currencies.spin_points=1000.0;
+        let mut currencies = Currencies::default(); currencies.spin_points=1000.0; currencies.research_data=100.0; currencies.materials=100.0;
         let save=EvolutionManufacturingSave { currencies, bearing_upgrades:BTreeMap::from([("x".into(),1.0)]), ..Default::default() };
         let result=buy_all_evolutions_highest_tier_first(&nodes,&save,"buy",123.0);
         assert_eq!(result.purchases,2);
