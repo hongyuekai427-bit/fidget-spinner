@@ -39,6 +39,9 @@ jobs:
       - name: Compare TypeScript and Rust physics behavior
         run: bun run test:rust-parity
 
+      - name: Compare TypeScript and Rust scalar physics helpers
+        run: bun run test:rust-physics-math-parity
+
       - name: Compare TypeScript and Rust save normalization
         run: bun run test:rust-save-parity
       - name: Compare TypeScript and Rust upgrade rules
