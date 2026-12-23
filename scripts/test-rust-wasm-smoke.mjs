@@ -12,6 +12,7 @@ assert.equal(typeof wasm.apply_brake_stop_json, 'function');
 assert.equal(typeof wasm.normalize_save_json, 'function');
 assert.equal(typeof wasm.encode_save_envelope_json, 'function');
 assert.equal(typeof wasm.compute_save_checksum_json, 'function');
+assert.equal(typeof wasm.process_json, 'function');
 
 const idleState = {
   angularVelocity: 0,
@@ -41,6 +42,14 @@ assert.equal(brake.previousRpm, 0);
 assert.equal(brake.state.angularVelocity, 0);
 assert.equal(brake.state.isSpinning, false);
 assert.equal(brake.state.temperatureC, 24);
+
+const dispatchedSave = JSON.parse(wasm.process_json(JSON.stringify({
+  operation: 'normalizeSave',
+  saveJson: '{"version":1,"currencies":{}}',
+  nowMs: 1700000000000,
+})));
+assert.equal(dispatchedSave.save.savedAt, 1700000000000);
+assert.equal(dispatchedSave.save.currencies.spinPoints, 0);
 
 const normalizedSave = JSON.parse(wasm.normalize_save_json('{"version":1,"currencies":{}}', 1700000000000));
 assert.equal(normalizedSave.savedAt, 1700000000000);
