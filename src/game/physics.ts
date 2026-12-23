@@ -14,6 +14,9 @@ import { buyAllMaterialsHighestTierFirst as buyAllMaterialsHighestTierFirstRule 
 import { buyAllEvolutionsHighestTierFirst as buyAllEvolutionsHighestTierFirstRule } from './evolutionManufacturingRules';
 import { purchaseBulkUpgradeNodes } from './upgradeRules';
 import { performPrestigeReset as performPrestigeResetRule } from './prestigeRules';
+import { getSpinQualityGrade, SWIPE_SOFT_CAP_STRENGTH } from './physicsMathRules';
+export { BEARING_BALL_R, BEARING_PITCH_R, computeBearingKinematics, computeSwipeStrength, getSpinQualityGrade, SWIPE_MIN_STRENGTH, SWIPE_SOFT_CAP_STRENGTH } from './physicsMathRules';
+export type { BearingKinematics } from './physicsMathRules';
 import {
   CHALLENGES,
   MILESTONES,
@@ -35,41 +38,6 @@ import {
 
 export const AMBIENT_TEMP_C = 24.0;
 export const STOP_OMEGA_THRESHOLD = 0.22; // ~2.1 RPM
-
-export const BEARING_PITCH_R = 0.386;
-export const BEARING_BALL_R = 0.088;
-
-export interface BearingKinematics {
-  /** Cage / ball-center orbital angle ratio relative to outer race (FTF, stationary inner race). */
-  cageRatio: number;
-  /** Individual ball self-spin ratio relative to the cage frame per radian of outer race rotation. */
-  ballSpinPerOuterRatio: number;
-  /** Individual ball self-spin ratio relative to the cage frame per radian of cage orbit (BSF factor). */
-  ballSpinPerCageRatio: number;
-  /** Individual ball self-spin ratio in world frame per radian of outer race rotation. */
-  ballWorldSpinRatio: number;
-}
-
-/**
- * Computes exact no-slip epicyclic rolling ratios for a radial deep-groove ball bearing
- * with a stationary inner race (held by hub/fingers) and rotating outer race (mounted to body).
- */
-export function computeBearingKinematics(
-  pitchR: number = BEARING_PITCH_R,
-  ballR: number = BEARING_BALL_R,
-): BearingKinematics {
-  const safePitch = Math.max(1e-5, pitchR);
-  const safeBall = Math.max(1e-5, Math.min(ballR, safePitch * 0.99));
-  const cageRatio = (safePitch + safeBall) / (2 * safePitch);
-  const ballSpinPerCageRatio = (safePitch - safeBall) / safeBall;
-  const ballSpinPerOuterRatio = cageRatio * ballSpinPerCageRatio;
-  return {
-    cageRatio,
-    ballSpinPerOuterRatio,
-    ballSpinPerCageRatio,
-    ballWorldSpinRatio: cageRatio + ballSpinPerOuterRatio,
-  };
-}
 
 export function createDefaultSave(): SaveDataV1 {
   return {
@@ -412,17 +380,6 @@ export function getSpinTechnique(id: SpinTechniqueId) {
   return SPIN_TECHNIQUES.find((t) => t.id === id) ?? SPIN_TECHNIQUES[1];
 }
 
-export function getSpinQualityGrade(stability: number, rpm: number): PhysicsState['spinQuality'] {
-  if (rpm < 30) return 'D';
-  const score = stability * 0.72 + Math.min(28, rpm / 180);
-  if (score >= 95) return 'S++';
-  if (score >= 88) return 'S+';
-  if (score >= 79) return 'S';
-  if (score >= 68) return 'A';
-  if (score >= 54) return 'B';
-  if (score >= 38) return 'C';
-  return 'D';
-}
 
 export interface StepResult {
   earnedSpinPoints: number;
@@ -599,25 +556,6 @@ export function stepPhysics(
  */
 export { applyFixedRevolutionReward } from './economyRules';
 
-export const SWIPE_SOFT_CAP_STRENGTH = 1.05;
-export const SWIPE_MIN_STRENGTH = 0.03;
-const SWIPE_SENSITIVITY = 0.038;
-
-/**
- * Converts measured tangential swipe angular velocity (rad/s) into spin
- * impulse strength using a smooth tanh soft-knee approaching a hard cap.
- */
-export function computeSwipeStrength(absAngVelRadSec: number): number {
-  const safeSpeed = Math.max(0, absAngVelRadSec);
-  if (safeSpeed <= 0.05) return 0;
-  const linear = safeSpeed * SWIPE_SENSITIVITY;
-  const softCapped = SWIPE_SOFT_CAP_STRENGTH * Math.tanh(linear / SWIPE_SOFT_CAP_STRENGTH);
-  return clamp(softCapped, SWIPE_MIN_STRENGTH, SWIPE_SOFT_CAP_STRENGTH);
-}
-
-/**
- * Applies a manual flick/impulse using the selected technique and strength.
- */
 export function applyManualSpin(
   state: PhysicsState,
   stats: EffectiveStats,
