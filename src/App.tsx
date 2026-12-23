@@ -32,6 +32,7 @@ import { purchaseEquipmentUpgrade } from './game/equipmentRules';
 import { manufactureEquipment } from './game/equipmentManufacturingRules';
 import { manufactureMaterial } from './game/materialManufacturingRules';
 import { purchaseEvolution } from './game/evolutionManufacturingRules';
+import { getMaintenanceCost, purchaseMaintenance } from './game/maintenanceRules';
 import { PRESTIGE_UPGRADES, RESEARCH_NODES, SPIN_TECHNIQUES } from './game/data/researchAndPrestige';
 import {
   applyBrakeStop,
@@ -51,7 +52,6 @@ import {
   formatNum,
   getEquipmentUpgradeCost,
   getEvolutionCost,
-  getMaintenanceCost,
   getUpgradeCost,
   isTierNodeUnlocked,
   performPrestigeReset,
@@ -662,14 +662,10 @@ export default function App() {
 
   const handleMaintenance = useCallback(() => {
     const s = saveRef.current;
-    const cost = getMaintenanceCost(s);
-    if (s.currencies.spinPoints < cost) return;
-    s.currencies.spinPoints -= cost;
+    const result = purchaseMaintenance(s);
+    if (!result.purchased) return;
     physicsRef.current.bearingCondition = 100;
     physicsRef.current.mechanicalCondition = 100;
-    s.bearingCondition = 100;
-    s.mechanicalCondition = 100;
-    s.stats.totalMaintenanceCount += 1;
     audioRef.current?.playUpgradeChime(3);
     showToast('Bearing cleaned & re-calibrated to 100%.');
     syncUi(true);
