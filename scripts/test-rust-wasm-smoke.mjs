@@ -56,7 +56,9 @@ const dispatchedEnvelope = JSON.parse(wasm.process_json(JSON.stringify({
   saveJson: '{"version":1,"currencies":{"spinPoints":0}}',
   nowMs: 1700000000001,
 })));
-assert.equal(dispatchedEnvelope.json.magic, 'INFINITE_SPIN_SAVE');
+assert.equal(typeof dispatchedEnvelope.json, 'string');
+const dispatchedEnvelopePayload = JSON.parse(dispatchedEnvelope.json);
+assert.equal(dispatchedEnvelopePayload.magic, 'INFINITE_SPIN_SAVE');
 
 const dispatchedChecksum = JSON.parse(wasm.process_json(JSON.stringify({
   operation: 'checksum',
