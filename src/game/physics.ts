@@ -981,9 +981,8 @@ export function buyAllNodesHighestTierFirst(
   const nodes = mode === 'bearings' ? BEARING_UPGRADES : BODY_UPGRADES;
   const levelsMap = mode === 'bearings' ? save.bearingUpgrades : save.bodyUpgrades;
   const result = purchaseBulkUpgradeNodes(nodes, levelsMap, save, action);
-  save.currencies = result.currencies;
-  if (mode === 'bearings') save.bearingUpgrades = result.levelsMap;
-  else save.bodyUpgrades = result.levelsMap;
+  Object.assign(save.currencies, result.currencies);
+  Object.assign(levelsMap, result.levelsMap);
   return {
     purchases: result.purchases,
     highestTier: result.highestTier,
