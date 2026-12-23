@@ -20,28 +20,7 @@ struct StepRequest {
     dt: f64,
     #[serde(default)]
     active_technique_id: Option<SpinTechniqueId>,
-    #[test]
-    fn unlock_category_dispatch_mutates_only_the_requested_category() {
-        let request = json!({
-            "operation": "unlockCategoryContent",
-            "category": "equipment",
-            "nowMs": 42.0,
-            "catalog": {"equipment":[{"id":"eq_a"},{"id":"eq_b"}]},
-            "save": {"unlockedEquipment":["eq_a"],"unlockedMaterials":["mat_keep"]}
-        });
-        let result = process_json(&request.to_string()).expect("category unlock should dispatch");
-        assert_eq!(result["result"], json!({"unlockedCount":1,"label":"Equipment"}));
-        assert_eq!(result["save"]["unlockedEquipment"], json!(["eq_a","eq_b"]));
-        assert_eq!(result["save"]["unlockedMaterials"], json!(["mat_keep"]));
-    }
 
-    #[test]
-    fn unlock_category_dispatch_reports_missing_inputs() {
-        assert_eq!(
-            process_json(r#"{"operation":"unlockCategoryContent"}"#).unwrap_err(),
-            "Missing catalog for unlockCategoryContent operation"
-        );
-    }
 
 }
 
@@ -267,4 +246,28 @@ mod tests {
             "Missing saveJson for normalizeSave operation"
         );
     }
+
+    #[test]
+    fn unlock_category_dispatch_mutates_only_the_requested_category() {
+        let request = json!({
+            "operation": "unlockCategoryContent",
+            "category": "equipment",
+            "nowMs": 42.0,
+            "catalog": {"equipment":[{"id":"eq_a"},{"id":"eq_b"}]},
+            "save": {"unlockedEquipment":["eq_a"],"unlockedMaterials":["mat_keep"]}
+        });
+        let result = process_json(&request.to_string()).expect("category unlock should dispatch");
+        assert_eq!(result["result"], json!({"unlockedCount":1,"label":"Equipment"}));
+        assert_eq!(result["save"]["unlockedEquipment"], json!(["eq_a","eq_b"]));
+        assert_eq!(result["save"]["unlockedMaterials"], json!(["mat_keep"]));
+    }
+
+    #[test]
+    fn unlock_category_dispatch_reports_missing_inputs() {
+        assert_eq!(
+            process_json(r#"{"operation":"unlockCategoryContent"}"#).unwrap_err(),
+            "Missing catalog for unlockCategoryContent operation"
+        );
+    }
+
 }
