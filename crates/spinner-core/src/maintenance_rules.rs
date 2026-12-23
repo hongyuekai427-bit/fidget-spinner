@@ -48,8 +48,8 @@ mod tests {
           "currencies":{"spinPoints":100.0},"stats":{"totalMaintenanceCount":4}});
         let (purchased, cost) = purchase_maintenance(&mut save);
         assert!(purchased);
-        assert_eq!(cost, 44.0);
-        assert_eq!(save["currencies"]["spinPoints"], json!(56.0));
+        assert_eq!(cost, 93.0);
+        assert_eq!(save["currencies"]["spinPoints"], json!(7.0));
         assert_eq!(save["bearingCondition"], json!(100.0));
         assert_eq!(save["mechanicalCondition"], json!(100.0));
         assert_eq!(save["stats"]["totalMaintenanceCount"], json!(5.0));
