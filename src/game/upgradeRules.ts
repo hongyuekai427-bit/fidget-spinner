@@ -126,3 +126,60 @@ export function purchaseUpgradeLevel(
   nextLevels[node.id] = level;
   return { purchased: true, cost, level, balance: balance - cost, levelsMap: nextLevels };
 }
+
+export interface BulkUpgradePurchaseResult {
+  purchases: number;
+  highestTier: number;
+  topName: string | null;
+  topId: string | null;
+  topFamilyId: string | null;
+  levelsMap: Record<string, number>;
+  currencies: SaveDataV1['currencies'];
+}
+
+/** Repeatedly purchases the best currently eligible node, preserving legacy ordering. */
+export function purchaseBulkUpgradeNodes(
+  nodes: UpgradeNodeDef[],
+  levelsMap: Record<string, number>,
+  save: SaveDataV1,
+  action: 'buy' | 'upgrade',
+): BulkUpgradePurchaseResult {
+  const nextLevels = { ...levelsMap };
+  const currencies = { ...save.currencies };
+  const workingSave = { ...save, currencies, unlockedTierIds: [...(save.unlockedTierIds ?? [])] };
+  let purchases = 0;
+  let highestTier = 0;
+  let topName: string | null = null;
+  let topId: string | null = null;
+  let topFamilyId: string | null = null;
+
+  for (let iter = 0; iter < 5000; iter += 1) {
+    let best: { node: UpgradeNodeDef; level: number; cost: number } | null = null;
+    for (const node of nodes) {
+      const level = nextLevels[node.id] ?? 0;
+      if (action === 'buy' && level !== 0) continue;
+      if (action === 'upgrade' && level === 0) continue;
+      if (node.maxLevel > 0 && level >= node.maxLevel) continue;
+      if (!canUnlockUpgrade(node, nextLevels, workingSave).unlocked) continue;
+      const cost = getUpgradeCost(node, level);
+      if (currencies[node.costCurrency] < cost) continue;
+      if (
+        !best ||
+        node.tier > best.node.tier ||
+        (node.tier === best.node.tier && cost > best.cost) ||
+        (node.tier === best.node.tier && cost === best.cost && node.id.localeCompare(best.node.id) < 0)
+      ) best = { node, level, cost };
+    }
+    if (!best) break;
+    currencies[best.node.costCurrency] -= best.cost;
+    nextLevels[best.node.id] = best.level + 1;
+    purchases += 1;
+    if (best.node.tier >= highestTier) {
+      highestTier = best.node.tier;
+      topName = best.node.name;
+      topId = best.node.id;
+      topFamilyId = best.node.familyId;
+    }
+  }
+  return { purchases, highestTier, topName, topId, topFamilyId, levelsMap: nextLevels, currencies };
+}
