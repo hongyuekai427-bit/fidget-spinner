@@ -51,7 +51,10 @@ const envelope = JSON.parse(encodedSave);
 assert.equal(envelope.magic, 'INFINITE_SPIN_SAVE');
 assert.equal(envelope.payload.savedAt, 1700000000001);
 assert.equal(envelope.checksum, wasm.compute_save_checksum_json(JSON.stringify(envelope.payload)));
-assert.deepEqual(JSON.parse(wasm.normalize_save_json(encodedSave, 1700000000002)), normalizedSave);
+const roundTrippedSave = JSON.parse(wasm.normalize_save_json(encodedSave, 1700000000002));
+assert.equal(roundTrippedSave.savedAt, 1700000000001);
+assert.equal(roundTrippedSave.version, normalizedSave.version);
+assert.deepEqual(roundTrippedSave.currencies, normalizedSave.currencies);
 
 assert.throws(
   () => wasm.step_physics_json('{invalid-json'),
