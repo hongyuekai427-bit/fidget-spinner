@@ -47,6 +47,40 @@ int main(void) {
     free(text);
     spinner_core_free_buffer(output, length);
 
+    const char *encode_request =
+        "{\"operation\":\"encodeSave\",\"saveJson\":\"{\\\"version\\\":1,\\\"currencies\\\":{\\\"spinPoints\\\":0}}\",\"nowMs\":1700000000001}";
+    length = 0;
+    output = spinner_core_process_json(
+        (const uint8_t *)encode_request, strlen(encode_request), &length);
+    assert(output != NULL && length > 0);
+    text = copy_output(output, length);
+    assert(strstr(text, "\"json\"") != NULL);
+    assert(strstr(text, "INFINITE_SPIN_SAVE") != NULL);
+    free(text);
+    spinner_core_free_buffer(output, length);
+
+    const char *checksum_request =
+        "{\"operation\":\"checksum\",\"json\":\"{}\"}";
+    length = 0;
+    output = spinner_core_process_json(
+        (const uint8_t *)checksum_request, strlen(checksum_request), &length);
+    assert(output != NULL && length > 0);
+    text = copy_output(output, length);
+    assert(strstr(text, "\"checksum\"") != NULL);
+    free(text);
+    spinner_core_free_buffer(output, length);
+
+    const char *unknown_request = "{\"operation\":\"notAnOperation\"}";
+    length = 0;
+    output = spinner_core_process_json(
+        (const uint8_t *)unknown_request, strlen(unknown_request), &length);
+    assert(output != NULL && length > 0);
+    text = copy_output(output, length);
+    assert(strstr(text, "\"error\"") != NULL);
+    assert(strstr(text, "Unknown operation") != NULL);
+    free(text);
+    spinner_core_free_buffer(output, length);
+
     const char *invalid = "{bad";
     length = 0;
     output = spinner_core_process_json(
@@ -57,6 +91,6 @@ int main(void) {
     free(text);
     spinner_core_free_buffer(output, length);
 
-    puts("Native C ABI smoke test passed: ABI, physics, save normalization, and error handling.");
+    puts("Native C ABI smoke test passed: ABI, physics, save normalization/encoding, checksum, and error handling.");
     return 0;
 }
