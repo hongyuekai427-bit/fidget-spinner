@@ -21,12 +21,12 @@ import { BODY_FAMILIES, BODY_UPGRADES, BODY_UPGRADE_MAP } from './game/data/body
 import {
   CALIBRATION_MAP,
   EXPERIMENTAL_TUNING_MAP,
-  getTierUnlockRevCost,
 } from './game/data/engineering';
 import { EQUIPMENT_MAP } from './game/data/equipment';
 import { EVOLUTION_MAP } from './game/data/evolutions';
 import { MATERIALS } from './game/data/materials';
 import { purchasePrestigeUpgrade } from './game/prestigeRules';
+import { purchaseUpgradeTierUnlock } from './game/upgradeRules';
 import { purchaseEquipmentUpgrade } from './game/equipmentRules';
 import { manufactureEquipment } from './game/equipmentManufacturingRules';
 import { manufactureMaterial } from './game/materialManufacturingRules';
@@ -44,7 +44,6 @@ import {
   buyAllMaterialsHighestTierFirst,
   buyAllNodesHighestTierFirst,
   canUnlockEvolution,
-  canUnlockUpgrade,
   computeEffectiveStats,
   createDefaultSave,
   createInitialPhysics,
@@ -53,8 +52,6 @@ import {
   formatNum,
   getEquipmentUpgradeCost,
   getEvolutionCost,
-  getUpgradeCost,
-  isTierNodeUnlocked,
   performPrestigeReset,
   previewBulkCounts,
   stepPhysics,
@@ -422,14 +419,11 @@ export default function App() {
     if (!node) return;
     const s = saveRef.current;
     const levelsMap = mode === 'bearings' ? s.bearingUpgrades : s.bodyUpgrades;
-    if (isTierNodeUnlocked(node, levelsMap, s)) return;
-    if (node.minPrestige && s.prestigeTier < node.minPrestige) return;
-    if (!node.prerequisites.every((p) => (levelsMap[p] ?? 0) > 0)) return;
-    const revCost = getTierUnlockRevCost(node.tier);
-    if (s.currencies.revolutions < revCost) return;
-    s.currencies.revolutions -= revCost;
-    if (!s.unlockedTierIds) s.unlockedTierIds = [];
-    if (!s.unlockedTierIds.includes(nodeId)) s.unlockedTierIds.push(nodeId);
+    const result = purchaseUpgradeTierUnlock(node, levelsMap, s);
+    if (!result.purchased) return;
+    s.currencies.revolutions = result.revolutions;
+    s.unlockedTierIds = result.unlockedTierIds;
+    const revCost = result.cost;
     audioRef.current?.playUpgradeChime(Math.min(6, node.tier));
     showToast(`Tier ${node.tier} unlocked: ${node.name} (-${formatNum(revCost)} REV)`);
     syncUi(true);
