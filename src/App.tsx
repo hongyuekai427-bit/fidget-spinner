@@ -21,7 +21,6 @@ import { BODY_FAMILIES, BODY_UPGRADES, BODY_UPGRADE_MAP } from './game/data/body
 import {
   CALIBRATION_MAP,
   EXPERIMENTAL_TUNING_MAP,
-  getCalibrationCostRev,
   getTierUnlockRevCost,
 } from './game/data/engineering';
 import { EQUIPMENT_MAP } from './game/data/equipment';
@@ -33,6 +32,7 @@ import { manufactureEquipment } from './game/equipmentManufacturingRules';
 import { manufactureMaterial } from './game/materialManufacturingRules';
 import { purchaseEvolution } from './game/evolutionManufacturingRules';
 import { getMaintenanceCost, purchaseMaintenance } from './game/maintenanceRules';
+import { purchaseCalibration, selectExperimentalTuning, unlockExperimentalTuning } from './game/engineeringRules';
 import { PRESTIGE_UPGRADES, RESEARCH_NODES, SPIN_TECHNIQUES } from './game/data/researchAndPrestige';
 import {
   applyBrakeStop,
@@ -439,15 +439,10 @@ export default function App() {
     const cal = CALIBRATION_MAP[calId];
     if (!cal) return;
     const s = saveRef.current;
-    if (!s.calibrationLevels) s.calibrationLevels = {};
-    const lvl = s.calibrationLevels[calId] ?? 0;
-    if (lvl >= cal.maxLevel) return;
-    const cost = getCalibrationCostRev(cal, lvl);
-    if (s.currencies.revolutions < cost) return;
-    s.currencies.revolutions -= cost;
-    s.calibrationLevels[calId] = lvl + 1;
+    const result = purchaseCalibration(s, calId, cal.baseCostRev, cal.costGrowth, cal.maxLevel);
+    if (!result.purchased) return;
     audioRef.current?.playUpgradeChime(4);
-    showToast(`Calibrated ${cal.name} to Lv ${lvl + 1}`);
+    showToast(`Calibrated ${cal.name} to Lv ${result.level}`);
     recalcStats();
     performSave(false);
   }, [recalcStats, performSave, showToast]);
@@ -456,13 +451,8 @@ export default function App() {
     const tune = EXPERIMENTAL_TUNING_MAP[tuningId];
     if (!tune) return;
     const s = saveRef.current;
-    if (!s.unlockedTunings) s.unlockedTunings = ['tune_balanced'];
-    if (s.unlockedTunings.includes(tuningId)) return;
-    if (tune.requiresResearchId && !s.research.includes(tune.requiresResearchId)) return;
-    if (s.currencies.revolutions < tune.unlockCostRev) return;
-    s.currencies.revolutions -= tune.unlockCostRev;
-    s.unlockedTunings.push(tuningId);
-    s.activeTuningId = tuningId;
+    const result = unlockExperimentalTuning(s, tuningId, tune.unlockCostRev, tune.requiresResearchId);
+    if (!result.purchased) return;
     audioRef.current?.playEvolutionChord();
     showToast(`Experimental tuning unlocked & active: ${tune.name}`);
     recalcStats();
@@ -471,8 +461,7 @@ export default function App() {
 
   const handleSelectTuning = useCallback((tuningId: string) => {
     const s = saveRef.current;
-    if (tuningId !== 'tune_balanced' && !(s.unlockedTunings?.includes(tuningId))) return;
-    s.activeTuningId = tuningId;
+    if (!selectExperimentalTuning(s, tuningId)) return;
     audioRef.current?.playUpgradeChime(2);
     recalcStats();
     performSave(false);
