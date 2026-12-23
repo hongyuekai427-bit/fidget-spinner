@@ -50,6 +50,9 @@ jobs:
       - name: Compare TypeScript and Rust prestige upgrade rules
         run: bun run test:rust-prestige-rules-parity
 
+      - name: Compare TypeScript and Rust prestige reset
+        run: bun run test:rust-prestige-reset-parity
+
       - name: Compare TypeScript and Rust challenge and milestone rewards
         run: bun run test:rust-challenge-rules-parity
 
