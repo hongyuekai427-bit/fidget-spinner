@@ -35,6 +35,18 @@ int main(void) {
     free(text);
     spinner_core_free_buffer(output, length);
 
+    const char *save_request =
+        "{\"operation\":\"normalizeSave\",\"saveJson\":\"{\\\"version\\\":1,\\\"currencies\\\":{}}\",\"nowMs\":1700000000000}";
+    length = 0;
+    output = spinner_core_process_json(
+        (const uint8_t *)save_request, strlen(save_request), &length);
+    assert(output != NULL && length > 0);
+    text = copy_output(output, length);
+    assert(strstr(text, "\\\"savedAt\\\":1700000000000") != NULL);
+    assert(strstr(text, "\\\"spinPoints\\\":0") != NULL);
+    free(text);
+    spinner_core_free_buffer(output, length);
+
     const char *invalid = "{bad";
     length = 0;
     output = spinner_core_process_json(
@@ -45,6 +57,6 @@ int main(void) {
     free(text);
     spinner_core_free_buffer(output, length);
 
-    puts("Native C ABI smoke test passed: ABI, brake operation, and error handling.");
+    puts("Native C ABI smoke test passed: ABI, physics, save normalization, and error handling.");
     return 0;
 }
