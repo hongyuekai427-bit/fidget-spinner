@@ -5,7 +5,7 @@ import { createDefaultSave } from '../src/game/physics';
 
 const nowMs = 1_798_000_123_456;
 const maxTier = PRESTIGE_TIERS[PRESTIGE_TIERS.length - 1]?.tier ?? 0;
-const scenarios = [
+const scenarios: Array<{ prestigeTier: number; lifetimeSpinPoints: number; currencies?: Partial<ReturnType<typeof createDefaultSave>['currencies']> }> = [
   { prestigeTier: 0, lifetimeSpinPoints: 0 },
   { prestigeTier: 0, lifetimeSpinPoints: 9_999 },
   { prestigeTier: 0, lifetimeSpinPoints: 10_000 },
