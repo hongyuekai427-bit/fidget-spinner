@@ -26,7 +26,7 @@ import { EQUIPMENT_MAP } from './game/data/equipment';
 import { EVOLUTION_MAP } from './game/data/evolutions';
 import { MATERIALS } from './game/data/materials';
 import { purchasePrestigeUpgrade } from './game/prestigeRules';
-import { purchaseUpgradeTierUnlock } from './game/upgradeRules';
+import { purchaseUpgradeLevel, purchaseUpgradeTierUnlock } from './game/upgradeRules';
 import { purchaseEquipmentUpgrade } from './game/equipmentRules';
 import { manufactureEquipment } from './game/equipmentManufacturingRules';
 import { manufactureMaterial } from './game/materialManufacturingRules';
@@ -43,7 +43,6 @@ import {
   buyAllEvolutionsHighestTierFirst,
   buyAllMaterialsHighestTierFirst,
   buyAllNodesHighestTierFirst,
-  canUnlockUpgrade,
   canUnlockEvolution,
   computeEffectiveStats,
   createDefaultSave,
@@ -52,7 +51,6 @@ import {
   formatDuration,
   formatNum,
   getEquipmentUpgradeCost,
-  getUpgradeCost,
   getEvolutionCost,
   performPrestigeReset,
   previewBulkCounts,
@@ -382,17 +380,14 @@ export default function App() {
     const node = BEARING_UPGRADE_MAP[nodeId];
     if (!node) return;
     const s = saveRef.current;
-    const lvl = s.bearingUpgrades[nodeId] ?? 0;
-    if (node.maxLevel > 0 && lvl >= node.maxLevel) return;
-    if (!canUnlockUpgrade(node, s.bearingUpgrades, s).unlocked) return;
-    const cost = getUpgradeCost(node, lvl);
-    if (s.currencies[node.costCurrency] < cost) return;
-    s.currencies[node.costCurrency] -= cost;
-    s.bearingUpgrades[nodeId] = lvl + 1;
+    const result = purchaseUpgradeLevel(node, s.bearingUpgrades, s);
+    if (!result.purchased) return;
+    s.currencies[node.costCurrency] = result.balance;
+    s.bearingUpgrades = result.levelsMap;
     audioRef.current?.playUpgradeChime(node.tier);
     recalcStats();
     performSave(false);
-    if (lvl === 0) {
+    if (result.level === 1) {
       triggerInstallCutscene(resolveCutscenePartFromBearingFamily(node.familyId));
     }
   }, [recalcStats, performSave, triggerInstallCutscene]);
@@ -401,17 +396,14 @@ export default function App() {
     const node = BODY_UPGRADE_MAP[nodeId];
     if (!node) return;
     const s = saveRef.current;
-    const lvl = s.bodyUpgrades[nodeId] ?? 0;
-    if (node.maxLevel > 0 && lvl >= node.maxLevel) return;
-    if (!canUnlockUpgrade(node, s.bodyUpgrades, s).unlocked) return;
-    const cost = getUpgradeCost(node, lvl);
-    if (s.currencies[node.costCurrency] < cost) return;
-    s.currencies[node.costCurrency] -= cost;
-    s.bodyUpgrades[nodeId] = lvl + 1;
+    const result = purchaseUpgradeLevel(node, s.bodyUpgrades, s);
+    if (!result.purchased) return;
+    s.currencies[node.costCurrency] = result.balance;
+    s.bodyUpgrades = result.levelsMap;
     audioRef.current?.playUpgradeChime(node.tier);
     recalcStats();
     performSave(false);
-    if (lvl === 0) {
+    if (result.level === 1) {
       triggerInstallCutscene(resolveCutscenePartFromBodyFamily(node.familyId));
     }
   }, [recalcStats, performSave, triggerInstallCutscene]);
