@@ -232,3 +232,39 @@ mod tests {
         assert!(can_unlock_upgrade(&n, &levels, &save, &BTreeMap::new()).unlocked);
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeTierUnlockResult {
+    pub purchased: bool,
+    pub cost: f64,
+    pub revolutions: f64,
+    pub unlocked_tier_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Pure transaction for the explicit REV tier-unlock action.
+pub fn purchase_upgrade_tier_unlock(
+    node: &UpgradeNode,
+    levels_map: &BTreeMap<String, f64>,
+    save: &UpgradeRuleSave,
+    known_names: &BTreeMap<String, String>,
+) -> UpgradeTierUnlockResult {
+    let mut unlocked_tier_ids = save.unlocked_tier_ids.clone();
+    let eligibility = can_unlock_upgrade(node, levels_map, save, known_names);
+    let cost = eligibility.rev_unlock_cost.unwrap_or_else(|| get_tier_unlock_rev_cost(node.tier));
+    if eligibility.unlocked {
+        return UpgradeTierUnlockResult { purchased: false, cost, revolutions: save.revolutions, unlocked_tier_ids, reason: Some("Already unlocked".to_owned()) };
+    }
+    if eligibility.requires_tier_unlock != Some(true) {
+        return UpgradeTierUnlockResult { purchased: false, cost, revolutions: save.revolutions, unlocked_tier_ids, reason: eligibility.reason };
+    }
+    if save.revolutions < cost {
+        return UpgradeTierUnlockResult { purchased: false, cost, revolutions: save.revolutions, unlocked_tier_ids, reason: Some("Insufficient Revolutions".to_owned()) };
+    }
+    if !unlocked_tier_ids.iter().any(|id| id == &node.id) {
+        unlocked_tier_ids.push(node.id.clone());
+    }
+    UpgradeTierUnlockResult { purchased: true, cost, revolutions: save.revolutions - cost, unlocked_tier_ids, reason: None }
+}
