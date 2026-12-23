@@ -67,10 +67,50 @@ const dispatchedChecksum = JSON.parse(wasm.process_json(JSON.stringify({
 assert.equal(typeof dispatchedChecksum.checksum, 'string');
 assert.ok(dispatchedChecksum.checksum.length > 0);
 
+const effectiveStatsCatalog = JSON.stringify({
+  materials: [{
+    id: 'test_material', name: 'Test material', tier: 1,
+    density: 1, stiffness: 1, roughness: 0.5, metalness: 0,
+    colorHex: 16777215, accentHex: 16777215, acousticPitch: 1,
+    acousticDamping: 1, unlockCost: 0, costCurrency: 'spinPoints',
+    description: '', tradeoff: '', stats: {},
+  }],
+  bearingUpgrades: {}, bodyUpgrades: {}, equipment: [], evolutions: [],
+  research: [], prestigeTiers: [], prestigeUpgrades: [], calibrations: [], tunings: [],
+});
+const dispatchedEffectiveStats = JSON.parse(wasm.process_json(JSON.stringify({
+  operation: 'computeEffectiveStats',
+  catalog: JSON.parse(effectiveStatsCatalog),
+  save: { selectedMaterialId: 'test_material' },
+})));
+assert.equal(dispatchedEffectiveStats.bodyMaterial.id, 'test_material');
+assert.equal(dispatchedEffectiveStats.massGrams, 22);
+
+const missingEffectiveStatsCatalog = JSON.parse(wasm.process_json(JSON.stringify({
+  operation: 'computeEffectiveStats',
+})));
+assert.equal(missingEffectiveStatsCatalog.error, 'Missing catalog for computeEffectiveStats operation');
+
 const unknownOperation = JSON.parse(wasm.process_json(JSON.stringify({ operation: 'notAnOperation' })));
 assert.match(unknownOperation.error, /Unknown operation/);
 const malformedDispatch = JSON.parse(wasm.process_json('{invalid-json'));
 assert.equal(typeof malformedDispatch.error, 'string');
+
+const missingOperation = JSON.parse(wasm.process_json('{}'));
+assert.equal(missingOperation.error, 'Missing operation');
+const unknownWithMalformedUnusedField = JSON.parse(wasm.process_json(JSON.stringify({
+  operation: 'notAnOperation',
+  state: 17,
+})));
+assert.equal(unknownWithMalformedUnusedField.error, 'Unknown operation: notAnOperation');
+const missingSavePayload = JSON.parse(wasm.process_json(JSON.stringify({
+  operation: 'normalizeSave',
+})));
+assert.equal(missingSavePayload.error, 'Missing saveJson for normalizeSave operation');
+const missingStepState = JSON.parse(wasm.process_json(JSON.stringify({
+  operation: 'step',
+})));
+assert.match(missingStepState.error, /Invalid step request/);
 
 const normalizedSave = JSON.parse(wasm.normalize_save_json('{"version":1,"currencies":{}}', 1700000000000));
 assert.equal(normalizedSave.savedAt, 1700000000000);
@@ -91,4 +131,4 @@ assert.throws(
   'malformed JSON should be rejected at the WASM boundary',
 );
 
-console.log('Rust WASM JavaScript smoke test passed: physics and save exports, dispatcher defaults, envelope round-trip, checksum, and JSON error handling.');
+console.log('Rust WASM JavaScript smoke test passed: physics, save, effective-stats dispatch, envelope round-trip, checksum, and JSON error handling.');

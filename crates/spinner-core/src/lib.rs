@@ -12,6 +12,8 @@ pub mod wasm_api;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native_api;
 
+pub mod api;
+
 pub mod physics_math;
 pub mod effective_stats;
 pub mod catalog_runtime;

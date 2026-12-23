@@ -12,6 +12,18 @@ static char *copy_output(const uint8_t *output, size_t length) {
     return text;
 }
 
+static void assert_error_response(const char *request, const char *expected) {
+    size_t length = 0;
+    uint8_t *output = spinner_core_process_json(
+        (const uint8_t *)request, strlen(request), &length);
+    assert(output != NULL && length > 0);
+    char *text = copy_output(output, length);
+    assert(strstr(text, "\"error\"") != NULL);
+    assert(strstr(text, expected) != NULL);
+    free(text);
+    spinner_core_free_buffer(output, length);
+}
+
 int main(void) {
     const char *request =
         "{\"operation\":\"brake\",\"state\":{"
@@ -70,6 +82,29 @@ int main(void) {
     free(text);
     spinner_core_free_buffer(output, length);
 
+    const char *effective_stats_request =
+        "{\"operation\":\"computeEffectiveStats\","
+        "\"catalog\":{\"materials\":[{"
+        "\"id\":\"test_material\",\"name\":\"Test material\",\"tier\":1,"
+        "\"density\":1,\"stiffness\":1,\"roughness\":0.5,\"metalness\":0,"
+        "\"colorHex\":16777215,\"accentHex\":16777215,\"acousticPitch\":1,"
+        "\"acousticDamping\":1,\"unlockCost\":0,\"costCurrency\":\"spinPoints\","
+        "\"description\":\"\",\"tradeoff\":\"\",\"stats\":{}}],"
+        "\"bearingUpgrades\":{},\"bodyUpgrades\":{},\"equipment\":[],"
+        "\"evolutions\":[],\"research\":[],\"prestigeTiers\":[],"
+        "\"prestigeUpgrades\":[],\"calibrations\":[],\"tunings\":[]},"
+        "\"save\":{\"selectedMaterialId\":\"test_material\"}}";
+    length = 0;
+    output = spinner_core_process_json(
+        (const uint8_t *)effective_stats_request, strlen(effective_stats_request), &length);
+    assert(output != NULL && length > 0);
+    text = copy_output(output, length);
+    assert(strstr(text, "\"bodyMaterial\":{") != NULL);
+    assert(strstr(text, "\"id\":\"test_material\"") != NULL);
+    assert(strstr(text, "\"massGrams\":22") != NULL);
+    free(text);
+    spinner_core_free_buffer(output, length);
+
     const char *unknown_request = "{\"operation\":\"notAnOperation\"}";
     length = 0;
     output = spinner_core_process_json(
@@ -91,6 +126,17 @@ int main(void) {
     free(text);
     spinner_core_free_buffer(output, length);
 
-    puts("Native C ABI smoke test passed: ABI, physics, save normalization/encoding, checksum, and error handling.");
+    assert_error_response("{}", "Missing operation");
+    assert_error_response(
+        "{\"operation\":\"notAnOperation\",\"state\":17}",
+        "Unknown operation: notAnOperation");
+    assert_error_response(
+        "{\"operation\":\"normalizeSave\"}",
+        "Missing saveJson for normalizeSave operation");
+    assert_error_response(
+        "{\"operation\":\"step\"}",
+        "Invalid step request");
+
+    puts("Native C ABI smoke test passed: ABI, physics, save normalization/encoding, effective-stats dispatch, checksum, and error handling.");
     return 0;
 }
