@@ -2,7 +2,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use spinner_core::upgrade_rules::{
     can_unlock_upgrade, get_tier_unlock_rev_cost, get_upgrade_cost,
-    is_tier_node_unlocked, purchase_upgrade_tier_unlock, UpgradeNode, UpgradeRuleSave,
+    is_tier_node_unlocked, purchase_upgrade_tier_unlock, purchase_upgrade_level, UpgradeNode, UpgradeRuleSave,
 };
 use std::collections::BTreeMap;
 use std::io::{self, BufRead};
@@ -15,6 +15,7 @@ struct Request {
     save: UpgradeRuleSave,
     known_names: BTreeMap<String, String>,
     cost_levels: Vec<f64>,
+    purchase_balance: f64,
 }
 
 fn main() {
@@ -35,6 +36,7 @@ fn main() {
             "eligibility": eligibility,
             "tierUnlockCost": get_tier_unlock_rev_cost(request.node.tier),
             "tierUnlockPurchase": purchase_upgrade_tier_unlock(&request.node, &request.levels_map, &request.save, &request.known_names),
+            "upgradePurchase": purchase_upgrade_level(&request.node, &request.levels_map, &request.save, &request.known_names, request.purchase_balance),
         }));
     }
 }
