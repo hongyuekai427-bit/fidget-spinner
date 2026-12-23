@@ -213,8 +213,8 @@ pub fn equip_best_loadout(
     })
 }
 
-/// Mirrors the compatibility helper unlockAllContent, including all research
-/// nodes and the minimum sandbox prestige tier.
+/// Mirrors the TypeScript compatibility helper exactly: unlocks the five
+/// progression categories and does not alter research or prestige state.
 pub fn unlock_all_content(
     save: &mut Value,
     catalog: &EffectiveStatsCatalog,
@@ -223,11 +223,6 @@ pub fn unlock_all_content(
     for category in ["bearings", "body", "equipment", "evolution", "engineering"] {
         unlock_category_content(save, catalog, category, now_ms)?;
     }
-    let research = ensure_array(save, "research");
-    for item in &catalog.research { insert_unique(research, &item.id); }
-    let root = save.as_object_mut().expect("save must be a JSON object");
-    let current_tier = root.get("prestigeTier").and_then(Value::as_f64).unwrap_or(0.0);
-    if current_tier < 2.0 { root.insert("prestigeTier".into(), json!(2)); }
     Ok(())
 }
 
@@ -275,6 +270,26 @@ mod tests {
         assert_eq!(result.unlocked_count, 1);
         assert_eq!(save["evolutionHistory"][0], json!({"id":"evo_a","stage":1,"timestamp":456.0}));
         assert_eq!(save["evolutionHistory"][1]["id"], "prior");
+    }
+
+    #[test]
+    fn unlock_all_content_only_runs_the_five_category_helpers() {
+        let c = catalog();
+        let mut save = json!({
+            "unlockedTierIds":[],"bearingUpgrades":{},"bodyUpgrades":{},
+            "unlockedMaterials":["m1"],"unlockedEquipment":[],
+            "evolutions":{},"evolutionHistory":[],"unlockedTunings":["tune_balanced"],
+            "calibrationLevels":{},"research":["keep_research"],
+            "prestigeTier":7
+        });
+        unlock_all_content(&mut save, &c, 789.0).unwrap();
+        assert_eq!(save["research"], json!(["keep_research"]));
+        assert_eq!(save["prestigeTier"], 7);
+        assert_eq!(save["bearingUpgrades"]["br_a"], 1);
+        assert_eq!(save["bodyUpgrades"]["body_a"], 1);
+        assert_eq!(save["unlockedEquipment"], json!(["e_old","e_best"]));
+        assert_eq!(save["evolutions"]["evo_a"], 1);
+        assert_eq!(save["calibrationLevels"]["cal_a"], 1);
     }
 
     #[test]
