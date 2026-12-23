@@ -184,7 +184,7 @@ mod tests {
     fn effective_stats_dispatch_uses_canonical_catalog_runtime() {
         let request = json!({
             "operation": "computeEffectiveStats",
-            "catalog": serde_json::from_str(TEST_CATALOG).unwrap(),
+            "catalog": serde_json::from_str::<Value>(TEST_CATALOG).unwrap(),
             "save": json!({"selectedMaterialId": "test_material"})
         });
         let result = process_json(&request.to_string()).expect("effective stats should compute");
@@ -200,7 +200,7 @@ mod tests {
         );
         let missing_save = json!({
             "operation": "computeEffectiveStats",
-            "catalog": serde_json::from_str(TEST_CATALOG).unwrap()
+            "catalog": serde_json::from_str::<Value>(TEST_CATALOG).unwrap()
         });
         assert_eq!(
             process_json(&missing_save.to_string()).unwrap_err(),
