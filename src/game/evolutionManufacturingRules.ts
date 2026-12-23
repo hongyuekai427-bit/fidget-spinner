@@ -89,3 +89,37 @@ export function buyAllEvolutionsHighestTierFirst(
   }
   return { purchases, highestTier, topName, topId, topFamilyId };
 }
+
+export interface EvolutionPurchaseResult {
+  purchased: boolean;
+  stage: number;
+  cost: ReturnType<typeof getCost> | null;
+}
+
+/** Performs one evolution purchase; presentation and persistence remain host responsibilities. */
+export function purchaseEvolution(
+  save: EvolutionManufacturingSave,
+  evoId: string,
+  nowMs = Date.now(),
+): EvolutionPurchaseResult {
+  const evo = EVOLUTIONS.find((item) => item.id === evoId);
+  if (!evo) return { purchased: false, stage: 0, cost: null };
+  const stage = save.evolutions[evoId] ?? 0;
+  if (stage >= evo.stages || !canUnlockEvolution(evo, save)) return { purchased: false, stage, cost: null };
+  const cost = getCost(evo, stage);
+  if (save.currencies.spinPoints < cost.spinPoints
+    || save.currencies.researchData < cost.researchData
+    || save.currencies.materials < cost.materials
+    || save.currencies.revolutions < cost.revolutions
+    || save.currencies.prestigeTokens < cost.prestigeTokens) {
+    return { purchased: false, stage, cost };
+  }
+  save.currencies.spinPoints -= cost.spinPoints;
+  save.currencies.researchData -= cost.researchData;
+  save.currencies.materials -= cost.materials;
+  save.currencies.revolutions -= cost.revolutions;
+  save.currencies.prestigeTokens -= cost.prestigeTokens;
+  save.evolutions[evoId] = stage + 1;
+  save.evolutionHistory.unshift({ id: evoId, stage: stage + 1, timestamp: nowMs });
+  return { purchased: true, stage: stage + 1, cost };
+}
