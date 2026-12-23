@@ -23,7 +23,7 @@ pub struct BearingKinematics {
 /// Exact no-slip rolling ratios for a stationary inner race and rotating outer race.
 pub fn compute_bearing_kinematics(pitch_r: f64, ball_r: f64) -> BearingKinematics {
     let safe_pitch = pitch_r.max(1e-5);
-    let safe_ball = ball_r.max(1e-5).min(safe_pitch * 0.99);
+    let safe_ball = ball_r.min(safe_pitch * 0.99).max(1e-5);
     let cage_ratio = (safe_pitch + safe_ball) / (2.0 * safe_pitch);
     let ball_spin_per_cage_ratio = (safe_pitch - safe_ball) / safe_ball;
     let ball_spin_per_outer_ratio = cage_ratio * ball_spin_per_cage_ratio;
