@@ -4,7 +4,7 @@
 //! adapters from drifting in accepted inputs, defaults, and error responses.
 
 use crate::catalog_runtime::EffectiveStatsRuntime;
-use crate::effective_stats::EffectiveStats;
+use crate::effective_stats::{EffectiveStats, EffectiveStatsCatalog, EffectiveStatsSave};
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics};
 use crate::save_data::{compute_save_checksum, decode_save_payload, encode_save_envelope};
 use crate::{PhysicsState, SpinTechniqueId};
@@ -60,9 +60,9 @@ struct ChecksumRequest {
 #[serde(rename_all = "camelCase")]
 struct EffectiveStatsRequest {
     #[serde(default)]
-    catalog_json: Option<String>,
+    catalog: Option<Value>,
     #[serde(default)]
-    save_json: Option<String>,
+    save: Option<Value>,
 }
 
 fn decode_request<T: DeserializeOwned>(request: &Value, operation: &str) -> Result<T, String> {
@@ -127,16 +127,18 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
         }
         "computeEffectiveStats" => {
             let request: EffectiveStatsRequest = decode_request(&request, operation)?;
-            let catalog_json = request.catalog_json.ok_or_else(||
-                "Missing catalogJson for computeEffectiveStats operation".to_owned())?;
-            let save_json = request.save_json.ok_or_else(||
-                "Missing saveJson for computeEffectiveStats operation".to_owned())?;
-            let runtime = EffectiveStatsRuntime::from_catalog_json(&catalog_json)
-                .map_err(|error| format!("Could not load effective-stats catalog: {error}"))?;
-            let result = runtime.compute_json(&save_json)
-                .map_err(|error| error.to_string())?;
-            serde_json::from_str(&result)
-                .map_err(|error| format!("Could not decode effective-stats result: {error}"))
+            let catalog: EffectiveStatsCatalog = serde_json::from_value(
+                request.catalog.ok_or_else(||
+                    "Missing catalog for computeEffectiveStats operation".to_owned())?
+            ).map_err(|error| format!("Could not load effective-stats catalog: {error}"))?;
+            let save: EffectiveStatsSave = serde_json::from_value(
+                request.save.ok_or_else(||
+                    "Missing save for computeEffectiveStats operation".to_owned())?
+            ).map_err(|error| format!("Invalid effective-stats save snapshot: {error}"))?;
+            let runtime = EffectiveStatsRuntime::from_catalog(catalog);
+            let result = runtime.compute(&save);
+            serde_json::to_value(result)
+                .map_err(|error| format!("Could not encode effective stats: {error}"))
         }
         "checksum" => {
             let request: ChecksumRequest = decode_request(&request, operation)?;
@@ -182,8 +184,8 @@ mod tests {
     fn effective_stats_dispatch_uses_canonical_catalog_runtime() {
         let request = json!({
             "operation": "computeEffectiveStats",
-            "catalogJson": TEST_CATALOG,
-            "saveJson": r#"{"selectedMaterialId":"test_material"}"#
+            "catalog": serde_json::from_str(TEST_CATALOG).unwrap(),
+            "save": json!({"selectedMaterialId": "test_material"})
         });
         let result = process_json(&request.to_string()).expect("effective stats should compute");
         assert_eq!(result["bodyMaterial"]["id"], "test_material");
@@ -194,15 +196,15 @@ mod tests {
     fn effective_stats_dispatch_validates_required_inputs() {
         assert_eq!(
             process_json(r#"{"operation":"computeEffectiveStats"}"#).unwrap_err(),
-            "Missing catalogJson for computeEffectiveStats operation"
+            "Missing catalog for computeEffectiveStats operation"
         );
         let missing_save = json!({
             "operation": "computeEffectiveStats",
-            "catalogJson": TEST_CATALOG
+            "catalog": serde_json::from_str(TEST_CATALOG).unwrap()
         });
         assert_eq!(
             process_json(&missing_save.to_string()).unwrap_err(),
-            "Missing saveJson for computeEffectiveStats operation"
+            "Missing save for computeEffectiveStats operation"
         );
     }
 
