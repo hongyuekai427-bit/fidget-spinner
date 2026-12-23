@@ -5,7 +5,7 @@ import { createDefaultSave } from '../src/game/physics';
 
 const nodes = EVOLUTIONS.map(({ id, category, name, stages, prerequisites, minPrestige, minBearingNodes, minBodyNodes, costSpinPoints, costResearch, costMaterials, costRevolutions, costPrestige }) =>
   ({ id, category, name, stages, prerequisites, minPrestige, minBearingNodes, minBodyNodes, costSpinPoints, costResearch, costMaterials, costRevolutions, costPrestige }));
-const scenarios = [
+const scenarios: Array<{ label: string; action: 'buy' | 'upgrade'; funds: number[]; prestige: number; bearing: number; body: number; evolutions: Record<string, number> }> = [
   { label: 'no resources', action: 'buy', funds: [0, 0, 0, 0, 0], prestige: 0, bearing: 0, body: 0, evolutions: {} },
   { label: 'starter purchase eligibility', action: 'buy', funds: [10000, 100, 100, 1000, 0], prestige: 0, bearing: 12, body: 12, evolutions: {} },
   { label: 'shared resource constraints', action: 'buy', funds: [50000, 500, 500, 3000, 0], prestige: 0, bearing: 30, body: 30, evolutions: { evo_br_endurance: 1 } },
