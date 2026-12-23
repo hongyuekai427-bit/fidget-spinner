@@ -141,6 +141,58 @@ pub fn buy_all_evolutions_highest_tier_first(
         currencies: state.currencies, evolutions: state.evolutions, evolution_history: state.evolution_history }
 }
 
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvolutionPurchaseResult {
+    pub purchased: bool,
+    pub stage: u32,
+    pub cost: Option<EvolutionPurchaseCost>,
+    pub currencies: Currencies,
+    pub evolutions: BTreeMap<String, u32>,
+    pub evolution_history: Vec<EvolutionRecord>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvolutionPurchaseCost {
+    pub spin_points: f64,
+    pub research_data: f64,
+    pub materials: f64,
+    pub revolutions: f64,
+    pub prestige_tokens: f64,
+}
+
+pub fn purchase_evolution(
+    nodes: &[EvolutionManufacturingNode],
+    save: &EvolutionManufacturingSave,
+    evo_id: &str,
+    now_ms: f64,
+) -> EvolutionPurchaseResult {
+    let mut state = save.clone();
+    let Some(node) = nodes.iter().find(|node| node.id == evo_id) else {
+        return EvolutionPurchaseResult { purchased:false, stage:0, cost:None, currencies:state.currencies, evolutions:state.evolutions, evolution_history:state.evolution_history };
+    };
+    let stage = state.evolutions.get(evo_id).copied().unwrap_or(0);
+    if stage >= node.stages || !eligible(node, &state) {
+        return EvolutionPurchaseResult { purchased:false, stage, cost:None, currencies:state.currencies, evolutions:state.evolutions, evolution_history:state.evolution_history };
+    }
+    let c = cost(node, stage);
+    let reported_cost = EvolutionPurchaseCost { spin_points:c.spin_points, research_data:c.research_data, materials:c.materials, revolutions:c.revolutions, prestige_tokens:c.prestige_tokens };
+    if state.currencies.spin_points < c.spin_points || state.currencies.research_data < c.research_data || state.currencies.materials < c.materials
+        || state.currencies.revolutions < c.revolutions || state.currencies.prestige_tokens < c.prestige_tokens {
+        return EvolutionPurchaseResult { purchased:false, stage, cost:Some(reported_cost), currencies:state.currencies, evolutions:state.evolutions, evolution_history:state.evolution_history };
+    }
+    state.currencies.spin_points -= c.spin_points;
+    state.currencies.research_data -= c.research_data;
+    state.currencies.materials -= c.materials;
+    state.currencies.revolutions -= c.revolutions;
+    state.currencies.prestige_tokens -= c.prestige_tokens;
+    state.evolutions.insert(evo_id.to_string(), stage + 1);
+    state.evolution_history.insert(0, EvolutionRecord { id:evo_id.to_string(), stage:stage+1, timestamp:now_ms });
+    EvolutionPurchaseResult { purchased:true, stage:stage+1, cost:Some(reported_cost), currencies:state.currencies, evolutions:state.evolutions, evolution_history:state.evolution_history }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
