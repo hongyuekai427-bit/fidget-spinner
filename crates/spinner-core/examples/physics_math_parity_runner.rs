@@ -24,8 +24,14 @@ fn main() {
             Ok(value) => value,
             Err(error) => { println!("{}", json!({"error": error.to_string()})); continue; }
         };
+        let bearing = compute_bearing_kinematics(request.pitch_r, request.ball_r);
         println!("{}", json!({
-            "bearingKinematics": compute_bearing_kinematics(request.pitch_r, request.ball_r),
+            "bearingKinematics": {
+                "cageRatio": bearing.cage_ratio,
+                "ballSpinPerOuterRatio": bearing.ball_spin_per_outer_ratio,
+                "ballSpinPerCageRatio": bearing.ball_spin_per_cage_ratio,
+                "ballWorldSpinRatio": bearing.ball_world_spin_ratio,
+            },
             "swipeStrength": compute_swipe_strength(request.swipe_speed),
             "spinQualityGrade": spin_quality_grade(request.stability, request.rpm),
         }));
