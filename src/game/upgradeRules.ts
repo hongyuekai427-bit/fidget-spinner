@@ -1,0 +1,59 @@
+import { BEARING_UPGRADE_MAP } from './data/bearings';
+import { BODY_UPGRADE_MAP } from './data/bodyWeights';
+import { getTierUnlockRevCost } from './data/engineering';
+import { UpgradeNodeDef, SaveDataV1 } from './types';
+
+function formatUpgradeRuleNumber(value: number): string {
+  const abs = Math.abs(value);
+  if (abs >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
+  if (abs >= 1e4) return `${(value / 1e3).toFixed(1)}K`;
+  if (abs >= 100) return Math.round(value).toLocaleString('en-US');
+  if (abs >= 10 || abs > 0) return value.toFixed(1);
+  return '0';
+}
+
+export function getUpgradeCost(node: UpgradeNodeDef, currentLevel: number): number {
+  return Math.round(node.baseCost * Math.pow(node.costGrowth, currentLevel));
+}
+
+export function isTierNodeUnlocked(
+  node: UpgradeNodeDef,
+  levelsMap: Record<string, number>,
+  save: SaveDataV1,
+): boolean {
+  if (node.tier <= 1) return true;
+  if ((levelsMap[node.id] ?? 0) > 0) return true;
+  return save.unlockedTierIds?.includes(node.id) ?? false;
+}
+
+export function canUnlockUpgrade(
+  node: UpgradeNodeDef,
+  levelsMap: Record<string, number>,
+  save: SaveDataV1,
+): { unlocked: boolean; reason?: string; requiresTierUnlock?: boolean; revUnlockCost?: number } {
+  if (node.minPrestige && save.prestigeTier < node.minPrestige) {
+    return { unlocked: false, reason: `Requires Prestige Tier ${node.minPrestige}` };
+  }
+  for (const preId of node.prerequisites) {
+    const preLvl = levelsMap[preId] ?? 0;
+    if (preLvl <= 0) {
+      const preNode = BEARING_UPGRADE_MAP[preId] ?? BODY_UPGRADE_MAP[preId];
+      return { unlocked: false, reason: `Requires ${preNode?.name ?? preId}` };
+    }
+  }
+  if (!isTierNodeUnlocked(node, levelsMap, save)) {
+    const revUnlockCost = getTierUnlockRevCost(node.tier);
+    if (revUnlockCost > 0) {
+      return {
+        unlocked: false,
+        requiresTierUnlock: true,
+        revUnlockCost,
+        reason: `Unlock Tier ${node.tier} (${formatUpgradeRuleNumber(revUnlockCost)} REV)`,
+      };
+    }
+  }
+  return { unlocked: true };
+}
+
+
