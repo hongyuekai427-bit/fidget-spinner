@@ -24,6 +24,6 @@ Not ported yet:
 
 ## Two logic crates
 
-- `spinner-core`: merged from the `rust-port` branch (commit 9c9802e). Before `cargo test --workspace`,
+- `spinner-core`: merged from the `rust-port` branch (commit cacd080). Before `cargo test --workspace`,
   run `npm run export:rust-catalog`.
 - `spinner-game`: drives the desktop app. Moving the app onto `spinner-core` is still to do.
