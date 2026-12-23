@@ -183,6 +183,7 @@ mod tests {
             tier: 2,
             base_cost: 72.0,
             cost_growth: 1.52,
+            max_level: 0,
             prerequisites: vec!["br_raceway_1".into()],
             min_prestige: None,
         }
