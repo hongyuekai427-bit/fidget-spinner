@@ -6,7 +6,7 @@
 use crate::catalog_runtime::EffectiveStatsRuntime;
 use crate::effective_stats::{EffectiveStats, EffectiveStatsCatalog, EffectiveStatsSave};
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics};
-use crate::progression_helpers::{equip_best_loadout, unlock_category_content};
+use crate::progression_helpers::{equip_best_loadout, unlock_all_content, unlock_category_content};
 use crate::save_data::{compute_save_checksum, decode_save_payload, encode_save_envelope};
 use crate::{PhysicsState, SpinTechniqueId};
 use serde::{de::DeserializeOwned, Deserialize};
@@ -163,6 +163,15 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let category = request.category.ok_or_else(|| "Missing category for unlockCategoryContent operation".to_owned())?;
             let result = unlock_category_content(&mut save, &catalog, &category, request.now_ms.unwrap_or(0.0))?;
             Ok(json!({ "save": save, "unlockedCount": result.unlocked_count, "label": result.label }))
+        }
+        "unlockAllContent" => {
+            let request: ProgressionRequest = decode_request(&request, operation)?;
+            let catalog: EffectiveStatsCatalog = serde_json::from_value(
+                request.catalog.ok_or_else(|| "Missing catalog for unlockAllContent operation".to_owned())?
+            ).map_err(|error| format!("Could not load progression catalog: {error}"))?;
+            let mut save = request.save.ok_or_else(|| "Missing save for unlockAllContent operation".to_owned())?;
+            unlock_all_content(&mut save, &catalog, request.now_ms.unwrap_or(0.0))?;
+            Ok(json!({ "save": save }))
         }
         "equipBestLoadout" => {
             let request: ProgressionRequest = decode_request(&request, operation)?;
