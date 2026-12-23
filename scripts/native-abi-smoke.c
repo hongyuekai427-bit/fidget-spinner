@@ -105,13 +105,13 @@ int main(void) {
 
     assert_error_response("{}", "Missing operation");
     assert_error_response(
-        "{\\\"operation\\\":\\\"notAnOperation\\\",\\\"state\\\":17}",
+        "{\"operation\":\"notAnOperation\",\"state\":17}",
         "Unknown operation: notAnOperation");
     assert_error_response(
-        "{\\\"operation\\\":\\\"normalizeSave\\\"}",
+        "{\"operation\":\"normalizeSave\"}",
         "Missing saveJson for normalizeSave operation");
     assert_error_response(
-        "{\\\"operation\\\":\\\"step\\\"}",
+        "{\"operation\":\"step\"}",
         "Invalid step request");
 
     puts("Native C ABI smoke test passed: ABI, physics, save normalization/encoding, checksum, and error handling.");
