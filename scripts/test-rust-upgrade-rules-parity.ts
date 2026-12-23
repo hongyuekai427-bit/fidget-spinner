@@ -44,9 +44,10 @@ for (const node of nodes) {
 
 // Bulk purchasing: exercise both action modes against each canonical family.
 const bulkDefaults = createDefaultSave();
-const bulkBalances = Object.fromEntries(
-  Object.keys(bulkDefaults.currencies).map((currency) => [currency, 1_000_000_000_000]),
-) as typeof bulkDefaults.currencies;
+const bulkBalances = { ...bulkDefaults.currencies };
+for (const currency of Object.keys(bulkBalances) as Array<keyof typeof bulkBalances>) {
+  bulkBalances[currency] = 1_000_000_000_000;
+}
 for (const familyNodes of [BEARING_UPGRADES, BODY_UPGRADES]) {
   for (const action of ['buy', 'upgrade'] as const) {
     const levelsMap = action === 'buy'
