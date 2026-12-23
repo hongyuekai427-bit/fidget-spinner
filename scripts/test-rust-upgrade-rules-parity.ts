@@ -22,9 +22,9 @@ for (const node of nodes) {
   const prerequisiteLevels = Object.fromEntries(node.prerequisites.map((id) => [id, 1]));
   const scenarios = [
     { prestigeTier: 0, unlockedTierIds: [] as string[], revolutions: 100000, purchaseBalance: 1_000_000_000, levelsMap: {} as Record<string, number> },
-    { prestigeTier: node.minPrestige ?? 0, unlockedTierIds: [], revolutions: 100000, levelsMap: prerequisiteLevels },
-    { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [node.id], revolutions: 100000, levelsMap: prerequisiteLevels },
-    { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [], revolutions: 100000, levelsMap: { ...prerequisiteLevels, [node.id]: 1 } },
+    { prestigeTier: node.minPrestige ?? 0, unlockedTierIds: [], revolutions: 100000, purchaseBalance: 1_000_000_000, levelsMap: prerequisiteLevels },
+    { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [node.id], revolutions: 100000, purchaseBalance: 1_000_000_000, levelsMap: prerequisiteLevels },
+    { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [], revolutions: 100000, purchaseBalance: 1_000_000_000, levelsMap: { ...prerequisiteLevels, [node.id]: 1 } },
     { prestigeTier: Math.max(5, node.minPrestige ?? 0), unlockedTierIds: [], revolutions: 0, purchaseBalance: 0, levelsMap: prerequisiteLevels },
   ];
   for (const scenario of scenarios) {
