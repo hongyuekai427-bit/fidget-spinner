@@ -148,4 +148,4 @@ for (let index = 0; index < cases.length; index++) {
     throw new Error(`Effective-stats parity failed for ${cases[index].name}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
-console.log(`Rust/TypeScript effective-stats parity passed: ${cases.length} scenarios (relative tolerance ${tolerance}).`);
+console.log(`Rust dispatcher/TypeScript effective-stats parity passed: ${cases.length} scenarios (relative tolerance ${tolerance}).`);
