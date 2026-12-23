@@ -224,8 +224,8 @@ pub fn equip_best_loadout(
     })
 }
 
-/// Mirrors the TypeScript compatibility helper exactly: unlocks the five
-/// progression categories and does not alter research or prestige state.
+/// Mirrors unlockAllContent: unlocks all five categories, all research nodes,
+/// and raises prestigeTier to at least the sandbox threshold of 2.
 pub fn unlock_all_content(
     save: &mut Value,
     catalog: &EffectiveStatsCatalog,
@@ -234,13 +234,19 @@ pub fn unlock_all_content(
     for category in ["bearings", "body", "equipment", "evolution", "engineering"] {
         unlock_category_content(save, catalog, category, now_ms)?;
     }
+    let research = ensure_array(save, "research");
+    dedupe_preserving_order(research);
+    for item in &catalog.research { insert_unique(research, &item.id); }
+    let root = save.as_object_mut().expect("save must be a JSON object");
+    let current_tier = root.get("prestigeTier").and_then(Value::as_f64).unwrap_or(0.0);
+    if current_tier < 2.0 { root.insert("prestigeTier".into(), json!(2)); }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::effective_stats::{CalibrationCatalogItem, EquipmentCatalogItem, EvolutionCatalogItem, MaterialStats, TuningCatalogItem};
+    use crate::effective_stats::{CalibrationCatalogItem, EquipmentCatalogItem, EvolutionCatalogItem, MaterialStats, ResearchCatalogItem, TuningCatalogItem};
 
     fn catalog() -> EffectiveStatsCatalog {
         EffectiveStatsCatalog {
@@ -257,6 +263,7 @@ mod tests {
             evolutions: vec![EvolutionCatalogItem { id:"evo_a".into(), ..Default::default() }],
             calibrations: vec![CalibrationCatalogItem { id:"cal_a".into(), ..Default::default() }],
             tunings: vec![TuningCatalogItem { id:"tune_balanced".into(), ..Default::default() }, TuningCatalogItem { id:"tune_x".into(), ..Default::default() }],
+            research: vec![ResearchCatalogItem { id:"research_a".into(), ..Default::default() }],
             ..Default::default()
         }
     }
@@ -284,18 +291,18 @@ mod tests {
     }
 
     #[test]
-    fn unlock_all_content_only_runs_the_five_category_helpers() {
+    fn unlock_all_content_includes_research_and_minimum_prestige_tier() {
         let c = catalog();
         let mut save = json!({
             "unlockedTierIds":[],"bearingUpgrades":{},"bodyUpgrades":{},
             "unlockedMaterials":["m1"],"unlockedEquipment":[],
             "evolutions":{},"evolutionHistory":[],"unlockedTunings":["tune_balanced"],
-            "calibrationLevels":{},"research":["keep_research"],
-            "prestigeTier":7
+            "calibrationLevels":{},"research":["keep_research","keep_research"],
+            "prestigeTier":1
         });
         unlock_all_content(&mut save, &c, 789.0).unwrap();
-        assert_eq!(save["research"], json!(["keep_research"]));
-        assert_eq!(save["prestigeTier"], 7);
+        assert_eq!(save["research"], json!(["keep_research","research_a"]));
+        assert_eq!(save["prestigeTier"], 2);
         assert_eq!(save["bearingUpgrades"]["br_a"], 1);
         assert_eq!(save["bodyUpgrades"]["body_a"], 1);
         assert_eq!(save["unlockedEquipment"], json!(["e_old","e_best"]));
