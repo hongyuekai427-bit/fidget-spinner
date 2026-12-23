@@ -417,4 +417,71 @@ mod tests {
             "Missing saveJson for normalizeSave operation"
         );
     }
+    #[test]
+    fn newly_exposed_equipment_research_and_prestige_operations_dispatch() {
+        let equipment = process_json(&json!({
+            "operation":"purchaseEquipmentUpgrade",
+            "node":{"id":"eq_test","maxUpgradeLevel":3.0,"upgradeBaseCost":120.0},
+            "save":{"spinPoints":120.0,"unlockedEquipment":["eq_test"],"equipmentLevels":{}}
+        }).to_string()).expect("equipment upgrade should dispatch");
+        assert_eq!(equipment["purchased"], true);
+        assert_eq!(equipment["spinPoints"], 0.0);
+        assert_eq!(equipment["equipmentLevels"]["eq_test"], 1.0);
+
+        let research = process_json(&json!({
+            "operation":"purchaseResearch",
+            "node":{"id":"res_test","name":"Test","cost":25.0,"prerequisites":[]},
+            "save":{"research":[],"prestigeTier":0,"researchData":25.0}
+        }).to_string()).expect("research purchase should dispatch");
+        assert_eq!(research["purchased"], true);
+        assert_eq!(research["save"]["research"], json!(["res_test"]));
+        assert_eq!(research["save"]["researchData"], 0.0);
+
+        let prestige = process_json(&json!({
+            "operation":"purchasePrestigeUpgrade",
+            "node":{"id":"prestige_test","baseCost":10.0,"costGrowth":2.0,"maxLevel":3.0,"minPrestigeTier":1.0},
+            "save":{"prestigeTier":1.0,"prestigeTokens":10.0,"prestigeUpgrades":{}}
+        }).to_string()).expect("prestige upgrade should dispatch");
+        assert_eq!(prestige["purchased"], true);
+        assert_eq!(prestige["prestigeTokens"], 0.0);
+        assert_eq!(prestige["prestigeUpgrades"]["prestige_test"], 1.0);
+    }
+
+    #[test]
+    fn newly_exposed_engineering_economy_and_maintenance_operations_dispatch() {
+        let calibration = process_json(&json!({
+            "operation":"purchaseCalibration",
+            "id":"cal_test","baseCostRev":5.0,"costGrowth":2.0,"maxLevel":3.0,
+            "save":{"currencies":{"revolutions":5.0},"calibrationLevels":{}}
+        }).to_string()).expect("calibration purchase should dispatch");
+        assert_eq!(calibration["purchased"], true);
+        assert_eq!(calibration["level"], 1.0);
+        assert_eq!(calibration["save"]["currencies"]["revolutions"], 0.0);
+
+        let tuning = process_json(&json!({
+            "operation":"unlockTuning","id":"tune_test","cost":4.0,
+            "save":{"currencies":{"revolutions":4.0},"research":[]}
+        }).to_string()).expect("tuning unlock should dispatch");
+        assert_eq!(tuning["purchased"], true);
+        assert_eq!(tuning["save"]["activeTuningId"], "tune_test");
+
+        let reward = process_json(&json!({
+            "operation":"applyFixedRevolutionReward","signedRevolutionsDelta":1.25,
+            "save":{"stats":{"fractionalRevolutions":0.0,"totalRevolutions":0.0},"currencies":{"revolutions":0.0}}
+        }).to_string()).expect("revolution reward should dispatch");
+        assert_eq!(reward["earned"], 1.0);
+        assert_eq!(reward["save"]["stats"]["totalRevolutions"], 1.0);
+        assert_eq!(reward["save"]["currencies"]["revolutions"], 1.0);
+
+        let maintenance = process_json(&json!({
+            "operation":"purchaseMaintenance",
+            "save":{"bearingCondition":50.0,"mechanicalCondition":50.0,"prestigeTier":0,
+                "currencies":{"spinPoints":100.0},"stats":{"totalMaintenanceCount":0}}
+        }).to_string()).expect("maintenance purchase should dispatch");
+        assert_eq!(maintenance["purchased"], true);
+        assert_eq!(maintenance["save"]["bearingCondition"], 100.0);
+        assert_eq!(maintenance["save"]["mechanicalCondition"], 100.0);
+        assert_eq!(maintenance["save"]["stats"]["totalMaintenanceCount"], 1);
+    }
+
 }
