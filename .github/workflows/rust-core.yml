@@ -80,5 +80,8 @@ jobs:
       - name: Compare TypeScript and Rust maintenance rules
         run: bun run test:rust-maintenance-parity
 
+      - name: Compare TypeScript and Rust engineering rules
+        run: bun run test:rust-engineering-parity
+
       - name: Check Rust workspace
         run: cargo check --workspace
