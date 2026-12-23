@@ -4,13 +4,14 @@ import { getTierUnlockRevCost } from './data/engineering';
 import { UpgradeNodeDef, SaveDataV1 } from './types';
 
 function formatUpgradeRuleNumber(value: number): string {
+  if (!Number.isFinite(value)) return '0';
   const abs = Math.abs(value);
   if (abs >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
   if (abs >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
   if (abs >= 1e4) return `${(value / 1e3).toFixed(1)}K`;
   if (abs >= 100) return Math.round(value).toLocaleString('en-US');
-  if (abs >= 10 || abs > 0) return value.toFixed(1);
-  return '0';
+  if (abs >= 10) return value.toFixed(1);
+  return value.toFixed(abs === 0 ? 0 : 1);
 }
 
 export function getUpgradeCost(node: UpgradeNodeDef, currentLevel: number): number {
