@@ -95,6 +95,15 @@ jobs:
       - name: Check Rust workspace
         run: cargo check --workspace
 
+      - name: Build native shared library
+        run: cargo build -p spinner-core --release
+
+      - name: Compile and run native C ABI smoke test
+        shell: bash
+        run: |
+          cc scripts/native-abi-smoke.c -I crates/spinner-core/include -L target/release -lspinner_core -Wl,-rpath,"$PWD/target/release" -o target/native-abi-smoke
+          ./target/native-abi-smoke
+
       - name: Install WebAssembly compilation target
         run: rustup target add wasm32-unknown-unknown
 
@@ -113,3 +122,17 @@ jobs:
 
       - name: Smoke-test generated JavaScript bindings
         run: bun run test:rust-wasm-smoke
+
+  native-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build native Windows DLL
+        run: cargo build -p spinner-core --release --target x86_64-pc-windows-msvc
