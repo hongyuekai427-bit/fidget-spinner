@@ -196,6 +196,11 @@ pub struct EffectiveStatsSave {
 #[serde(rename_all = "camelCase")]
 pub struct EffectiveStatsCatalog {
     pub materials: Vec<MaterialStats>,
+    /// Ordered IDs preserve the canonical TypeScript catalog insertion order.
+    #[serde(default)]
+    pub bearing_upgrade_ids: Vec<String>,
+    #[serde(default)]
+    pub body_upgrade_ids: Vec<String>,
     /// Bearing and body upgrade IDs share one catalog; prefix and family
     /// metadata are retained in the key and the effect-per-level payload.
     pub bearing_upgrades: BTreeMap<String, StatEffect>,
