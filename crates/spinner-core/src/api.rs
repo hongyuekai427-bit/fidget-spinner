@@ -248,6 +248,40 @@ mod tests {
     }
 
     #[test]
+    fn progression_helpers_are_available_through_shared_dispatcher() {
+        let catalog = json!({
+            "materials": [{
+                "id":"m1","name":"Base","tier":1,"density":1.0,"stiffness":1.0,
+                "roughness":0.5,"metalness":0.0,"colorHex":16777215,"accentHex":16777215,
+                "acousticPitch":1.0,"acousticDamping":1.0,"unlockCost":0.0,
+                "costCurrency":"spinPoints","description":"","tradeoff":"","stats":{}
+            }],
+            "bearingUpgradeIds":["br_a"],"bodyUpgradeIds":[],
+            "bearingUpgrades":{"br_a":{}},"bodyUpgrades":{},
+            "equipment":[{"id":"eq_best","slot":"bearing","name":"Best","quality":99.0,"unlockCost":10.0}],
+            "evolutions":[],"research":[],"prestigeTiers":[],"prestigeUpgrades":[],
+            "calibrations":[],"tunings":[{"id":"tune_balanced","effect":{}}]
+        });
+        let unlock = json!({
+            "operation":"unlockCategoryContent","catalog":catalog,
+            "save":{"bearingUpgrades":{},"unlockedTierIds":[]},"category":"bearings","nowMs":42.0
+        });
+        let unlocked = process_json(&unlock.to_string()).expect("category unlock should dispatch");
+        assert_eq!(unlocked["unlockedCount"], 2);
+        assert_eq!(unlocked["save"]["bearingUpgrades"]["br_a"], 1);
+
+        let equip = json!({
+            "operation":"equipBestLoadout","catalog":catalog,
+            "save":{"unlockedEquipment":["eq_best"],"equipmentLevels":{},
+                "equipped":{},"unlockedMaterials":["m1"],"selectedMaterialId":"m1",
+                "activeTuningId":"tune_balanced"}
+        });
+        let equipped = process_json(&equip.to_string()).expect("equip-best should dispatch");
+        assert_eq!(equipped["save"]["equipped"]["bearing"], "eq_best");
+        assert_eq!(equipped["result"]["equipmentChanged"], 1);
+    }
+
+    #[test]
     fn missing_operation_payload_has_stable_error() {
         assert_eq!(
             process_json(r#"{"operation":"normalizeSave"}"#).unwrap_err(),
