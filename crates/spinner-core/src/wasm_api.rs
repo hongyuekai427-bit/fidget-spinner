@@ -109,6 +109,43 @@ pub fn compute_save_checksum_json(json_text: &str) -> String {
     compute_save_checksum(json_text)
 }
 
+/// Shared operation dispatcher matching the native C ABI JSON contract.
+/// Physics operations accept state/stats fields; save operations accept saveJson/nowMs.
+#[wasm_bindgen]
+pub fn process_json(request_json: &str) -> Result<String, JsValue> {
+    let request: Value = serde_json::from_str(request_json)
+        .map_err(|error| js_error("Invalid core request JSON", error))?;
+    let operation = request.get("operation").and_then(Value::as_str)
+        .ok_or_else(|| JsValue::from_str("Missing operation"))?;
+    match operation {
+        "step" => step_physics_json(request_json),
+        "manualSpin" => apply_manual_spin_json(request_json),
+        "brake" => apply_brake_stop_json(request_json),
+        "normalizeSave" => {
+            let save_json = request.get("saveJson").and_then(Value::as_str)
+                .ok_or_else(|| JsValue::from_str("Missing saveJson for normalizeSave operation"))?;
+            let now_ms = request.get("nowMs").and_then(Value::as_f64).unwrap_or(0.0);
+            let normalized = normalize_save_json(save_json, now_ms)?;
+            let save: Value = serde_json::from_str(&normalized)
+                .map_err(|error| js_error("Could not decode normalized save", error))?;
+            encode(&json!({ "save": save }))
+        }
+        "encodeSave" => {
+            let save_json = request.get("saveJson").and_then(Value::as_str)
+                .ok_or_else(|| JsValue::from_str("Missing saveJson for encodeSave operation"))?;
+            let now_ms = request.get("nowMs").and_then(Value::as_f64).unwrap_or(0.0);
+            let envelope = encode_save_envelope_json(save_json, now_ms)?;
+            encode(&json!({ "json": envelope }))
+        }
+        "checksum" => {
+            let json_text = request.get("json").and_then(Value::as_str)
+                .ok_or_else(|| JsValue::from_str("Missing json for checksum operation"))?;
+            encode(&json!({ "checksum": compute_save_checksum_json(json_text) }))
+        }
+        other => Err(JsValue::from_str(&format!("Unknown operation: {other}"))),
+    }
+}
+
 /// Identifies the ABI version independently of the JavaScript package version.
 #[wasm_bindgen]
 pub fn core_abi_version() -> u32 {
