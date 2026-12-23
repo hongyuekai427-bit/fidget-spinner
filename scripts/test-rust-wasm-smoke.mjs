@@ -72,6 +72,22 @@ assert.match(unknownOperation.error, /Unknown operation/);
 const malformedDispatch = JSON.parse(wasm.process_json('{invalid-json'));
 assert.equal(typeof malformedDispatch.error, 'string');
 
+const missingOperation = JSON.parse(wasm.process_json('{}'));
+assert.equal(missingOperation.error, 'Missing operation');
+const unknownWithMalformedUnusedField = JSON.parse(wasm.process_json(JSON.stringify({
+  operation: 'notAnOperation',
+  state: 17,
+})));
+assert.equal(unknownWithMalformedUnusedField.error, 'Unknown operation: notAnOperation');
+const missingSavePayload = JSON.parse(wasm.process_json(JSON.stringify({
+  operation: 'normalizeSave',
+})));
+assert.equal(missingSavePayload.error, 'Missing saveJson for normalizeSave operation');
+const missingStepState = JSON.parse(wasm.process_json(JSON.stringify({
+  operation: 'step',
+})));
+assert.match(missingStepState.error, /Invalid step request/);
+
 const normalizedSave = JSON.parse(wasm.normalize_save_json('{"version":1,"currencies":{}}', 1700000000000));
 assert.equal(normalizedSave.savedAt, 1700000000000);
 assert.equal(normalizedSave.currencies.spinPoints, 0);
