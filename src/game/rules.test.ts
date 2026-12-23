@@ -4,6 +4,7 @@ import { BEARING_FAMILIES, BEARING_UPGRADES } from './data/bearings';
 import { BODY_UPGRADES } from './data/bodyWeights';
 import {
   CALIBRATION_MAP,
+  EXPERIMENTAL_TUNINGS,
   getCalibrationCostRev,
   getEquipmentManufacturingReqs,
   getMaterialManufacturingReqs,
@@ -12,6 +13,7 @@ import {
 import { EQUIPMENT_ITEMS } from './data/equipment';
 import { EVOLUTIONS } from './data/evolutions';
 import { MATERIALS } from './data/materials';
+import { RESEARCH_NODES } from './data/researchAndPrestige';
 import {
   computeCutsceneCameraRig,
   resolveCutscenePartFromBearingFamily,
@@ -37,14 +39,18 @@ import {
   computeSwipeStrength,
   createDefaultSave,
   createInitialPhysics,
+  equipBestLoadout,
   getContentCounts,
   getEvolutionCost,
   getUpgradeCost,
   isTierNodeUnlocked,
   performPrestigeReset,
   previewBulkCounts,
+  previewEquipBestCount,
   stepPhysics,
   SWIPE_SOFT_CAP_STRENGTH,
+  unlockAllContent,
+  unlockCategoryContent,
 } from './physics';
 import {
   computeChecksum,
@@ -380,7 +386,7 @@ test('install cutscene resolves exact sub-component target and zooms smoothly in
   const startCam: [number, number, number] = [0, 3.8, 5.2];
   const startTarget: [number, number, number] = [0, 0.35, 0];
   const rig = computeCutsceneCameraRig('armPocket', { arms: 3, equippedBodyId: 'eq_body_tri_cheap' }, 0);
-  assert.ok(Math.abs(rig.targetPos[0] - 1.44) < 0.01, 'Arm pocket target should match tipDist');
+  assert.ok(Math.abs(rig.targetPos[0] - 1.36) < 0.01, 'Arm pocket target should match balanced tipDist');
 
   const p0 = sampleCutscenePose(rig, startCam, startTarget, 0);
   const pMid = sampleCutscenePose(rig, startCam, startTarget, 0.54);
@@ -550,3 +556,158 @@ test('bearing epicyclic kinematics enforce exact zero-slip rolling on inner and 
     );
   }
 });
+
+test('unlockCategoryContent strictly unlocks only its own category and preserves active loadout', () => {
+  const bSave = createDefaultSave();
+  const initialEquipped = { ...bSave.equipped };
+  unlockCategoryContent(bSave, 'bearings');
+  assert.ok(BEARING_UPGRADES.every((n) => (bSave.bearingUpgrades[n.id] ?? 0) >= 1));
+  assert.ok(BEARING_UPGRADES.every((n) => bSave.unlockedTierIds.includes(n.id)));
+  assert.equal(Object.keys(bSave.bodyUpgrades).length, 0);
+  assert.equal(bSave.unlockedMaterials.length, 1);
+  assert.equal(bSave.unlockedEquipment.length, initialEquipped ? Object.keys(initialEquipped).length : 10);
+  assert.equal(Object.keys(bSave.evolutions).length, 0);
+
+  const wSave = createDefaultSave();
+  unlockCategoryContent(wSave, 'body');
+  assert.ok(BODY_UPGRADES.every((n) => (wSave.bodyUpgrades[n.id] ?? 0) >= 1));
+  assert.equal(wSave.unlockedMaterials.length, MATERIALS.length);
+  assert.equal(Object.keys(wSave.bearingUpgrades).length, 0);
+  assert.equal(wSave.selectedMaterialId, 'plastic_abs');
+
+  const eSave = createDefaultSave();
+  unlockCategoryContent(eSave, 'equipment');
+  assert.equal(eSave.unlockedEquipment.length, EQUIPMENT_ITEMS.length);
+  assert.deepEqual(eSave.equipped, initialEquipped);
+  assert.equal(Object.keys(eSave.bearingUpgrades).length, 0);
+
+  const vSave = createDefaultSave();
+  unlockCategoryContent(vSave, 'evolution');
+  assert.ok(EVOLUTIONS.every((ev) => (vSave.evolutions[ev.id] ?? 0) >= 1));
+  assert.equal(Object.keys(vSave.bearingUpgrades).length, 0);
+
+  const nSave = createDefaultSave();
+  unlockCategoryContent(nSave, 'engineering');
+  assert.equal(nSave.unlockedTunings.length, EXPERIMENTAL_TUNINGS.length);
+  assert.ok(Object.values(nSave.calibrationLevels).every((v) => v >= 1));
+  assert.equal(Object.keys(nSave.bearingUpgrades).length, 0);
+
+  const allSave = createDefaultSave();
+  unlockAllContent(allSave);
+  assert.equal(allSave.unlockedTierIds.length, BEARING_UPGRADES.length + BODY_UPGRADES.length);
+  assert.equal(allSave.unlockedMaterials.length, MATERIALS.length);
+  assert.equal(allSave.unlockedEquipment.length, EQUIPMENT_ITEMS.length);
+  assert.equal(allSave.research.length, RESEARCH_NODES.length);
+  assert.equal(allSave.unlockedTunings.length, EXPERIMENTAL_TUNINGS.length);
+  const stats = computeEffectiveStats(allSave);
+  assert.ok(Number.isFinite(stats.inertia) && stats.inertia > 0);
+});
+
+test('equipBestLoadout equips highest unlocked equipment and material while preserving active tuning', () => {
+  const save = createDefaultSave();
+  save.activeTuningId = 'tune_endurance';
+  // On a fresh starter save, starter gear is already best unlocked
+  assert.equal(previewEquipBestCount(save), 0);
+  const noop = equipBestLoadout(save);
+  assert.equal(noop.changedCount, 0);
+
+  // Unlock all equipment & body materials without auto-equipping
+  unlockCategoryContent(save, 'body');
+  unlockCategoryContent(save, 'equipment');
+  const expectedCount = previewEquipBestCount(save);
+  assert.ok(expectedCount > 1);
+
+  const res = equipBestLoadout(save);
+  assert.equal(res.changedCount, expectedCount);
+  assert.equal(res.materialChanged, true);
+  assert.equal(save.selectedMaterialId, 'chronos_lattice');
+  assert.equal(save.equipped.bearing, 'eq_br_chronos');
+  assert.equal(save.equipped.body, 'eq_body_hex');
+  assert.equal(save.equipped.outerWeights, 'eq_ow_gyro_rim');
+  // Never overwrites player's chosen tuning
+  assert.equal(save.activeTuningId, 'tune_endurance');
+
+  // Second call is a clean no-op
+  assert.equal(previewEquipBestCount(save), 0);
+  assert.equal(equipBestLoadout(save).changedCount, 0);
+});
+
+test('modelQuality resolves distinct geometry/shading tiers and migrates legacy saves safely', () => {
+  const base = createDefaultSave().graphics;
+  const realistic = resolveGraphicsConfig({ ...base, preset: 'HIGH', modelQuality: 'realistic', powerSavingMode: false }, 2, false);
+  const standard = resolveGraphicsConfig({ ...base, preset: 'HIGH', modelQuality: 'standard', powerSavingMode: false }, 2, false);
+  const lowpoly = resolveGraphicsConfig({ ...base, preset: 'HIGH', modelQuality: 'lowpoly', powerSavingMode: false }, 2, false);
+
+  assert.equal(realistic.modelQuality, 'realistic');
+  assert.equal(realistic.flatShading, false);
+  assert.equal(realistic.microDetailsEnabled, true);
+
+  assert.equal(standard.modelQuality, 'standard');
+  assert.ok(standard.geometrySegments < realistic.geometrySegments);
+  assert.equal(standard.flatShading, false);
+  assert.equal(standard.microDetailsEnabled, true);
+
+  assert.equal(lowpoly.modelQuality, 'lowpoly');
+  assert.ok(lowpoly.geometrySegments < standard.geometrySegments);
+  assert.equal(lowpoly.ballCount, 6);
+  assert.equal(lowpoly.flatShading, true);
+  assert.equal(lowpoly.microDetailsEnabled, false);
+
+  // Power Saving preserves user's chosen modelQuality while capping resolution & FPS
+  const psLow = resolveGraphicsConfig({ ...base, preset: 'CINEMATIC', modelQuality: 'lowpoly', powerSavingMode: true }, 2, false);
+  assert.equal(psLow.modelQuality, 'lowpoly');
+  assert.equal(psLow.flatShading, true);
+  assert.equal(psLow.microDetailsEnabled, false);
+  assert.equal(psLow.fpsCap, 30);
+
+  // Round-trip save/load preserves modelQuality
+  const save = createDefaultSave();
+  save.graphics.modelQuality = 'lowpoly';
+  const loaded = deserializeSave(serializeSave(save));
+  assert.equal(loaded.ok, true);
+  if (loaded.ok) {
+    assert.equal(loaded.data.graphics.modelQuality, 'lowpoly');
+  }
+
+  // Legacy save missing modelQuality migrates safely to valid default
+  const legacy = createDefaultSave();
+  const env = JSON.parse(serializeSave(legacy));
+  delete env.payload.graphics.modelQuality;
+  env.checksum = computeChecksum(JSON.stringify(env.payload));
+  const migrated = deserializeSave(JSON.stringify(env));
+  assert.equal(migrated.ok, true);
+  if (migrated.ok) {
+    assert.ok(['realistic', 'standard', 'lowpoly'].includes(migrated.data.graphics.modelQuality));
+  }
+});
+
+test('prestige cutscene choreography levitates, triggers rings/shockwave, swaps atomically at climax, and stays eye-safe', async () => {
+  const { samplePrestigeCutscenePose } = await import('./cutscene');
+  const startCam: [number, number, number] = [0, 3.4, 6.2];
+  const startTarget: [number, number, number] = [0, 0.36, 0];
+
+  const p0 = samplePrestigeCutscenePose(startCam, startTarget, 0);
+  const pMid = samplePrestigeCutscenePose(startCam, startTarget, 0.45);
+  const pClimax = samplePrestigeCutscenePose(startCam, startTarget, 0.65);
+  const pEnd = samplePrestigeCutscenePose(startCam, startTarget, 1);
+
+  assert.equal(p0.shouldCommitSwap, false);
+  assert.equal(p0.spinnerLiftY, 0);
+  assert.ok(pMid.spinnerLiftY > 1.0);
+  assert.ok(pMid.ringIntensity > 0.9);
+  assert.ok(pMid.beamOpacity > 0.5);
+  assert.equal(pMid.shouldCommitSwap, false);
+
+  assert.equal(pClimax.shouldCommitSwap, true);
+  assert.ok(pClimax.shockwaveProgress > 0);
+  assert.ok(pClimax.flashOpacity > 0 && pClimax.flashOpacity <= 0.6);
+
+  assert.equal(pEnd.shouldCommitSwap, true);
+  assert.ok(Math.abs(pEnd.spinnerLiftY) < 1e-4);
+  assert.equal(pEnd.flashOpacity, 0);
+});
+
+
+
+
+

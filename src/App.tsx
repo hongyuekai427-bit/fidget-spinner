@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCheck,
   ChevronDown,
   ChevronUp,
   Film,
+  Unlock,
   Volume2,
   VolumeX,
   Wrench,
@@ -11,6 +13,7 @@ import {
 import { AsmrAudioEngine } from './game/audio';
 import {
   CutsceneTargetPart,
+  PrestigeCutsceneInfo,
   resolveCutscenePartFromBearingFamily,
   resolveCutscenePartFromBodyFamily,
   resolveCutscenePartFromEquipmentSlot,
@@ -41,19 +44,24 @@ import {
   canUnlockEvolution,
   canUnlockUpgrade,
   computeEffectiveStats,
+  computePrestigeReward,
   createDefaultSave,
   createInitialPhysics,
+  equipBestLoadout,
   evaluateMilestonesAndChallenges,
   formatDuration,
   formatNum,
   getEquipmentUpgradeCost,
   getEvolutionCost,
   getMaintenanceCost,
+  getNextPrestigeTier,
   getUpgradeCost,
   isTierNodeUnlocked,
   performPrestigeReset,
   previewBulkCounts,
+  previewEquipBestCount,
   stepPhysics,
+  unlockCategoryContent,
 } from './game/physics';
 import {
   clearStoredSave,
@@ -133,6 +141,12 @@ export default function App() {
   const [activeNav, setActiveNav] = useState<NavSection>('spinner');
   const [upgradeTab, setUpgradeTab] = useState<UpgradeSubTab>('bearings');
   const [cutsceneActive, setCutsceneActive] = useState(false);
+  const [prestigeOverlay, setPrestigeOverlay] = useState<{
+    active: boolean;
+    flashOpacity: number;
+    titleOpacity: number;
+    info: PrestigeCutsceneInfo | null;
+  }>({ active: false, flashOpacity: 0, titleOpacity: 0, info: null });
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [saveSnapshot, setSaveSnapshot] = useState<SaveDataV1>(() => ({ ...initialLoad.data }));
   const [physicsSnapshot, setPhysicsSnapshot] = useState<PhysicsState>(() => ({ ...physicsRef.current }));
@@ -639,6 +653,37 @@ export default function App() {
     }
   }, [upgradeTab, recalcStats, performSave, showToast, triggerInstallCutscene]);
 
+  const handleUnlockAll = useCallback(() => {
+    const res = unlockCategoryContent(saveRef.current, upgradeTab);
+    if (res.unlockedCount <= 0) {
+      showToast(`All ${res.label} items are already unlocked`);
+      return;
+    }
+    audioRef.current?.playEvolutionChord();
+    showToast(`Unlocked ${res.label} (${res.unlockedCount} unlocked)`);
+    recalcStats();
+    performSave(false);
+  }, [upgradeTab, recalcStats, performSave, showToast]);
+
+  const handleEquipBest = useCallback(() => {
+    const res = equipBestLoadout(saveRef.current);
+    if (res.changedCount <= 0) {
+      showToast('Already wearing your best unlocked gear and material');
+      return;
+    }
+    audioRef.current?.playUpgradeChime(5);
+    showToast(
+      `Equipped best loadout (${res.changedCount} changed)${res.topName ? ` · Top: ${res.topName}` : ''}`,
+    );
+    recalcStats();
+    performSave(false);
+    if (res.topEquipmentSlot) {
+      triggerInstallCutscene(resolveCutscenePartFromEquipmentSlot(res.topEquipmentSlot));
+    } else if (res.materialChanged) {
+      triggerInstallCutscene('body');
+    }
+  }, [recalcStats, performSave, showToast, triggerInstallCutscene]);
+
   const handleUnlockResearch = useCallback((id: string) => {
     const node = RESEARCH_NODES.find((r) => r.id === id);
     const s = saveRef.current;
@@ -655,12 +700,46 @@ export default function App() {
   }, [recalcStats, performSave, showToast]);
 
   const handlePrestige = useCallback(() => {
-    saveRef.current = performPrestigeReset(saveRef.current);
-    physicsRef.current = createInitialPhysics(saveRef.current);
-    audioRef.current?.playEvolutionChord();
-    showToast(`Prestige Ascension ${saveRef.current.prestigeCount} complete!`);
-    recalcStats();
-    performSave(false);
+    const curSave = saveRef.current;
+    const nextTier = getNextPrestigeTier(curSave);
+    const rewardTokens = computePrestigeReward(curSave);
+    const previewInfo: PrestigeCutsceneInfo = {
+      prestigeCount: curSave.prestigeCount + 1,
+      prestigeTier: nextTier ? Math.max(curSave.prestigeTier, nextTier.tier) : curSave.prestigeTier,
+      tierName: nextTier ? nextTier.name : `Ascension Tier ${curSave.prestigeTier}`,
+      rewardTokens,
+    };
+
+    const scene = sceneRef.current;
+    if (!scene) {
+      saveRef.current = performPrestigeReset(saveRef.current);
+      physicsRef.current = createInitialPhysics(saveRef.current);
+      audioRef.current?.playPrestigeAscension();
+      showToast(`Prestige Ascension ${saveRef.current.prestigeCount} complete!`);
+      recalcStats();
+      performSave(false);
+      return;
+    }
+
+    setCutsceneActive(true);
+    audioRef.current?.playPrestigeAscension();
+    scene.playPrestigeCutscene(
+      previewInfo,
+      () => {
+        saveRef.current = performPrestigeReset(saveRef.current);
+        physicsRef.current = createInitialPhysics(saveRef.current);
+        recalcStats();
+        performSave(false);
+      },
+      () => {
+        setCutsceneActive(false);
+        setPrestigeOverlay({ active: false, flashOpacity: 0, titleOpacity: 0, info: null });
+        showToast(`Prestige Ascension ${saveRef.current.prestigeCount} complete!`);
+      },
+      (ui) => {
+        setPrestigeOverlay(ui);
+      },
+    );
   }, [recalcStats, performSave, showToast]);
 
   const handleBuyPrestigeUpgrade = useCallback((id: string) => {
@@ -746,6 +825,10 @@ export default function App() {
     ),
     [activeNav, saveSnapshot, upgradeTab],
   );
+  const equipBestCount = useMemo(
+    () => (activeNav === 'upgrades' ? previewEquipBestCount(saveSnapshot) : 0),
+    [activeNav, saveSnapshot],
+  );
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#0b0e14] select-none">
@@ -792,19 +875,62 @@ export default function App() {
         </div>
       )}
 
-      {/* Silent click-to-skip catcher while all HUD/UI is hidden during install cutscene */}
+      {/* Silent click-to-skip catcher while all HUD/UI is hidden during install or prestige cutscene */}
       {phase === 'playing' && cutsceneActive && (
         <div
           className="fixed inset-0 z-50 cursor-pointer"
-          data-testid="cutscene-active-layer"
-          aria-label="Install cutscene playing"
+          data-testid={prestigeOverlay.active ? 'prestige-cutscene-layer' : 'cutscene-active-layer'}
+          aria-label={prestigeOverlay.active ? 'Prestige Ascension cutscene playing' : 'Install cutscene playing'}
           onClick={() => sceneRef.current?.skipCutscene()}
-        />
+        >
+          {/* Eye-safe radial gold-ivory climax pulse during Singularity Ascent */}
+          {prestigeOverlay.active && prestigeOverlay.flashOpacity > 0.01 && (
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                opacity: prestigeOverlay.flashOpacity,
+                background:
+                  'radial-gradient(circle at 50% 46%, rgba(255,235,180,0.88) 0%, rgba(242,188,88,0.42) 32%, rgba(92,186,255,0.14) 58%, transparent 80%)',
+              }}
+            />
+          )}
+
+          {/* Cinematic Ascension Emblem & Title Reveal */}
+          {prestigeOverlay.active && prestigeOverlay.info && prestigeOverlay.titleOpacity > 0.02 && (
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-[14%] flex flex-col items-center text-center px-6"
+              style={{ opacity: prestigeOverlay.titleOpacity }}
+              data-testid="prestige-title-card"
+            >
+              <div className="text-[11px] sm:text-xs font-semibold tracking-[0.38em] text-amber-300/95 uppercase drop-shadow">
+                Ascension {prestigeOverlay.info.prestigeCount}
+              </div>
+              <div className="mt-1.5 font-display text-3xl sm:text-5xl font-bold tracking-[0.06em] text-[#fff6df] drop-shadow-[0_4px_24px_rgba(242,180,72,0.55)]">
+                {prestigeOverlay.info.tierName}
+              </div>
+              <div className="mt-2 font-mono-num text-xs sm:text-sm tracking-[0.14em] text-sky-200/95 uppercase">
+                +{prestigeOverlay.info.rewardTokens} PT · Tier {prestigeOverlay.info.prestigeTier}
+              </div>
+            </div>
+          )}
+
+          {/* Subtle skip hint pill strictly for the long Prestige sequence */}
+          {prestigeOverlay.active && (
+            <div className="pointer-events-none absolute bottom-4 inset-x-0 flex justify-center">
+              <span className="px-3 py-1 rounded-full bg-[#050811]/70 border border-white/10 text-[11px] tracking-[0.18em] text-slate-200/80 uppercase">
+                Click or press Esc to skip
+              </span>
+            </div>
+          )}
+        </div>
       )}
 
-      {/* MAIN PLAYING HUD */}
-      {phase === 'playing' && !cutsceneActive && (
-        <>
+      {/* MAIN PLAYING HUD (kept mounted during cutscenes so sub-tabs, sub-sections & scroll persist) */}
+      {phase === 'playing' && (
+        <div
+          className={cutsceneActive ? 'invisible pointer-events-none opacity-0 fixed inset-0 overflow-hidden' : 'contents'}
+          aria-hidden={cutsceneActive}
+        >
           {/* TOP BAR (left telemetry + right currencies & utilities) */}
           <div className="pointer-events-none fixed top-0 left-0 right-0 z-20 flex flex-wrap items-start justify-between gap-3 p-3 sm:p-4">
             {/* Top-Left Primary Spin Readout */}
@@ -929,37 +1055,36 @@ export default function App() {
             >
               {activeNav === 'upgrades' && (
                 <div className="flex flex-col flex-1 min-h-0">
-                  <div
-                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-[#0a0d13] shrink-0"
-                  >
-                    <div
-                      className="flex items-center gap-1 overflow-x-auto lab-scroll"
-                      role="tablist"
-                      aria-label="Upgrade categories"
-                    >
-                      {UPGRADE_SUB_TABS.map((sub) => {
-                        const active = upgradeTab === sub.id;
-                        return (
-                          <button
-                            key={sub.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={active}
-                            data-testid={`upgrade-subtab-${sub.id}`}
-                            onClick={() => setUpgradeTab(sub.id)}
-                            className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-                              active
-                                ? 'bg-amber-500/20 text-amber-200 border border-amber-500/45'
-                                : 'text-slate-300 hover:bg-white/6 border border-transparent'
-                            }`}
-                          >
-                            {sub.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                  <div className="border-b border-white/10 bg-[#0a0d13] shrink-0">
+                    {/* Line 1: Category tabs + Cutscene toggle only */}
+                    <div className="flex items-center justify-between gap-2 px-3 py-2">
+                      <div
+                        className="flex items-center gap-1 overflow-x-auto lab-scroll min-w-0"
+                        role="tablist"
+                        aria-label="Upgrade categories"
+                      >
+                        {UPGRADE_SUB_TABS.map((sub) => {
+                          const active = upgradeTab === sub.id;
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={active}
+                              data-testid={`upgrade-subtab-${sub.id}`}
+                              onClick={() => setUpgradeTab(sub.id)}
+                              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                                active
+                                  ? 'bg-amber-500/20 text-amber-200 border border-amber-500/45'
+                                  : 'text-slate-300 hover:bg-white/6 border border-transparent'
+                              }`}
+                            >
+                              {sub.label}
+                            </button>
+                          );
+                        })}
+                      </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         data-testid="cutscene-toggle-btn"
@@ -979,6 +1104,38 @@ export default function App() {
                       >
                         <Film className="w-3.5 h-3.5" />
                         <span>Cutscene: {saveSnapshot.graphics.installCutsceneEnabled ? 'On' : 'Off'}</span>
+                      </button>
+                    </div>
+
+                    {/* Line 2: All action buttons */}
+                    <div
+                      className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-t border-white/6 bg-[#080b10]"
+                      data-testid="upgrade-actions-row"
+                    >
+                      <button
+                        type="button"
+                        data-testid="unlock-all-btn"
+                        onClick={handleUnlockAll}
+                        title={`Unlock all items and tier gates in ${UPGRADE_SUB_TABS.find((t) => t.id === upgradeTab)?.label ?? upgradeTab}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border bg-violet-500/18 border-violet-400/45 text-violet-200 hover:bg-violet-500/28 whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <Unlock className="w-3.5 h-3.5" />
+                        <span>Unlock {UPGRADE_SUB_TABS.find((t) => t.id === upgradeTab)?.label ?? 'All'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="equip-best-btn"
+                        disabled={equipBestCount <= 0}
+                        onClick={handleEquipBest}
+                        title="Equip highest-quality unlocked item in every slot and highest-tier unlocked body material"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border whitespace-nowrap shrink-0 transition-colors ${
+                          equipBestCount > 0
+                            ? 'bg-emerald-500/18 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/28'
+                            : 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
+                        }`}
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        <span>Equip Best{equipBestCount > 0 ? ` (${equipBestCount})` : ''}</span>
                       </button>
                       {upgradeTab !== 'engineering' && (
                         <>
@@ -1169,7 +1326,7 @@ export default function App() {
               })}
             </nav>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

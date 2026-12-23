@@ -304,6 +304,75 @@ export class AsmrAudioEngine {
     });
   }
 
+  public playPrestigeAscension(): void {
+    this.unlock();
+    if (!this.ctx || !this.masterGain || this.settings.muted) return;
+    const now = this.ctx.currentTime;
+    const climaxAt = now + 3.92;
+
+    // 1. Deep rising sub-bass charge swell into the Singularity
+    const subOsc = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(46, now);
+    subOsc.frequency.exponentialRampToValueAtTime(98, climaxAt);
+    subGain.gain.setValueAtTime(0.001, now);
+    subGain.gain.linearRampToValueAtTime(0.18, now + 2.8);
+    subGain.gain.linearRampToValueAtTime(0.24, climaxAt - 0.04);
+    subGain.gain.exponentialRampToValueAtTime(0.001, climaxAt + 1.4);
+    subOsc.connect(subGain);
+    subGain.connect(this.masterGain);
+    subOsc.start(now);
+    subOsc.stop(climaxAt + 1.5);
+
+    // 2. Ascending celestial shimmer arpeggio (D minor -> D major lift)
+    const arp = [293.66, 349.23, 440, 523.25, 587.33, 659.25, 739.99, 880, 1174.66];
+    arp.forEach((freq, i) => {
+      const t = now + 0.55 + i * 0.34;
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.042 + i * 0.004, t + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 1.05);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + 1.1);
+    });
+
+    // 3. Climax Singularity impact boom
+    const boom = this.ctx.createOscillator();
+    const boomGain = this.ctx.createGain();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(142, climaxAt);
+    boom.frequency.exponentialRampToValueAtTime(34, climaxAt + 1.25);
+    boomGain.gain.setValueAtTime(0.001, climaxAt);
+    boomGain.gain.linearRampToValueAtTime(0.28, climaxAt + 0.025);
+    boomGain.gain.exponentialRampToValueAtTime(0.001, climaxAt + 1.65);
+    boom.connect(boomGain);
+    boomGain.connect(this.masterGain);
+    boom.start(climaxAt);
+    boom.stop(climaxAt + 1.7);
+
+    // 4. Resonant golden rebirth chord
+    const chord = [293.66, 440, 587.33, 739.99, 880, 1174.66];
+    chord.forEach((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = idx < 2 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, climaxAt + 0.02);
+      gain.gain.setValueAtTime(0.001, climaxAt + 0.02);
+      gain.gain.linearRampToValueAtTime(idx < 2 ? 0.075 : 0.048, climaxAt + 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, climaxAt + 2.35);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(climaxAt + 0.02);
+      osc.stop(climaxAt + 2.45);
+    });
+  }
+
   public dispose(): void {
     try {
       this.noiseSource?.stop();
