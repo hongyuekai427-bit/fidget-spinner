@@ -9,6 +9,9 @@ assert.equal(wasm.core_abi_version(), 1, 'unexpected WASM ABI version');
 assert.equal(typeof wasm.step_physics_json, 'function');
 assert.equal(typeof wasm.apply_manual_spin_json, 'function');
 assert.equal(typeof wasm.apply_brake_stop_json, 'function');
+assert.equal(typeof wasm.normalize_save_json, 'function');
+assert.equal(typeof wasm.encode_save_envelope_json, 'function');
+assert.equal(typeof wasm.compute_save_checksum_json, 'function');
 
 const idleState = {
   angularVelocity: 0,
@@ -39,9 +42,20 @@ assert.equal(brake.state.angularVelocity, 0);
 assert.equal(brake.state.isSpinning, false);
 assert.equal(brake.state.temperatureC, 24);
 
+const normalizedSave = JSON.parse(wasm.normalize_save_json('{"version":1,"currencies":{}}', 1700000000000));
+assert.equal(normalizedSave.savedAt, 1700000000000);
+assert.equal(normalizedSave.currencies.spinPoints, 0);
+
+const encodedSave = wasm.encode_save_envelope_json(JSON.stringify(normalizedSave), 1700000000001);
+const envelope = JSON.parse(encodedSave);
+assert.equal(envelope.magic, 'INFINITE_SPIN_SAVE');
+assert.equal(envelope.payload.savedAt, 1700000000001);
+assert.equal(envelope.checksum, wasm.compute_save_checksum_json(JSON.stringify(envelope.payload)));
+assert.deepEqual(JSON.parse(wasm.normalize_save_json(encodedSave, 1700000000002)), normalizedSave);
+
 assert.throws(
   () => wasm.step_physics_json('{invalid-json'),
   'malformed JSON should be rejected at the WASM boundary',
 );
 
-console.log('Rust WASM JavaScript smoke test passed: ABI, exports, brake call, and invalid-input handling.');
+console.log('Rust WASM JavaScript smoke test passed: physics and save exports, envelope round-trip, checksum, and invalid-input handling.');
