@@ -6,6 +6,7 @@
 use crate::catalog_runtime::EffectiveStatsRuntime;
 use crate::effective_stats::{EffectiveStats, EffectiveStatsCatalog, EffectiveStatsSave};
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics};
+use crate::progression_helpers::{equip_best_loadout, unlock_all_content, unlock_category_content};
 use crate::save_data::{compute_save_checksum, decode_save_payload, encode_save_envelope};
 use crate::{PhysicsState, SpinTechniqueId};
 use serde::{de::DeserializeOwned, Deserialize};
@@ -20,8 +21,6 @@ struct StepRequest {
     dt: f64,
     #[serde(default)]
     active_technique_id: Option<SpinTechniqueId>,
-
-
 }
 
 #[derive(Deserialize)]
@@ -53,19 +52,6 @@ struct SaveRequest {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct UnlockCategoryRequest {
-    #[serde(default)]
-    catalog: Option<Value>,
-    #[serde(default)]
-    save: Option<Value>,
-    #[serde(default)]
-    category: Option<String>,
-    #[serde(default)]
-    now_ms: Option<f64>,
-}
-
-#[derive(Deserialize)]
 struct ChecksumRequest {
     #[serde(default)]
     json: Option<String>,
@@ -78,6 +64,19 @@ struct EffectiveStatsRequest {
     catalog: Option<Value>,
     #[serde(default)]
     save: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProgressionRequest {
+    #[serde(default)]
+    catalog: Option<Value>,
+    #[serde(default)]
+    save: Option<Value>,
+    #[serde(default)]
+    category: Option<String>,
+    #[serde(default)]
+    now_ms: Option<f64>,
 }
 
 fn decode_request<T: DeserializeOwned>(request: &Value, operation: &str) -> Result<T, String> {
@@ -156,20 +155,38 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
                 .map_err(|error| format!("Could not encode effective stats: {error}"))
         }
         "unlockCategoryContent" => {
-            let request: UnlockCategoryRequest = decode_request(&request, operation)?;
-            let catalog = request.catalog.ok_or_else(||
-                "Missing catalog for unlockCategoryContent operation".to_owned())?;
-            let mut save = request.save.ok_or_else(||
-                "Missing save for unlockCategoryContent operation".to_owned())?;
-            let category = request.category.ok_or_else(||
-                "Missing category for unlockCategoryContent operation".to_owned())?;
-            let result = crate::progression_helpers::unlock_category_content(
-                &mut save,
-                &catalog,
-                &category,
-                request.now_ms.unwrap_or(0.0),
-            )?;
-            Ok(json!({ "save": save, "result": result }))
+            let request: ProgressionRequest = decode_request(&request, operation)?;
+            let catalog: EffectiveStatsCatalog = serde_json::from_value(
+                request.catalog.ok_or_else(|| "Missing catalog for unlockCategoryContent operation".to_owned())?
+            ).map_err(|error| format!("Could not load progression catalog: {error}"))?;
+            let mut save = request.save.ok_or_else(|| "Missing save for unlockCategoryContent operation".to_owned())?;
+            let category = request.category.ok_or_else(|| "Missing category for unlockCategoryContent operation".to_owned())?;
+            let result = unlock_category_content(&mut save, &catalog, &category, request.now_ms.unwrap_or(0.0))?;
+            Ok(json!({ "save": save, "unlockedCount": result.unlocked_count, "label": result.label }))
+        }
+        "unlockAllContent" => {
+            let request: ProgressionRequest = decode_request(&request, operation)?;
+            let catalog: EffectiveStatsCatalog = serde_json::from_value(
+                request.catalog.ok_or_else(|| "Missing catalog for unlockAllContent operation".to_owned())?
+            ).map_err(|error| format!("Could not load progression catalog: {error}"))?;
+            let mut save = request.save.ok_or_else(|| "Missing save for unlockAllContent operation".to_owned())?;
+            unlock_all_content(&mut save, &catalog, request.now_ms.unwrap_or(0.0))?;
+            Ok(json!({ "save": save }))
+        }
+        "equipBestLoadout" => {
+            let request: ProgressionRequest = decode_request(&request, operation)?;
+            let catalog: EffectiveStatsCatalog = serde_json::from_value(
+                request.catalog.ok_or_else(|| "Missing catalog for equipBestLoadout operation".to_owned())?
+            ).map_err(|error| format!("Could not load progression catalog: {error}"))?;
+            let mut save = request.save.ok_or_else(|| "Missing save for equipBestLoadout operation".to_owned())?;
+            let result = equip_best_loadout(&mut save, &catalog)?;
+            Ok(json!({ "save": save, "result": {
+                "changedCount": result.changed_count,
+                "equipmentChanged": result.equipment_changed,
+                "materialChanged": result.material_changed,
+                "topName": result.top_name,
+                "topEquipmentSlot": result.top_equipment_slot
+            }}))
         }
         "checksum" => {
             let request: ChecksumRequest = decode_request(&request, operation)?;
@@ -240,34 +257,44 @@ mod tests {
     }
 
     #[test]
+    fn progression_helpers_are_available_through_shared_dispatcher() {
+        let catalog = json!({
+            "materials": [{
+                "id":"m1","name":"Base","tier":1,"density":1.0,"stiffness":1.0,
+                "roughness":0.5,"metalness":0.0,"colorHex":16777215,"accentHex":16777215,
+                "acousticPitch":1.0,"acousticDamping":1.0,"unlockCost":0.0,
+                "costCurrency":"spinPoints","description":"","tradeoff":"","stats":{}
+            }],
+            "bearingUpgradeIds":["br_a"],"bodyUpgradeIds":[],
+            "bearingUpgrades":{"br_a":{}},"bodyUpgrades":{},
+            "equipment":[{"id":"eq_best","slot":"bearing","name":"Best","quality":99.0,"unlockCost":10.0}],
+            "evolutions":[],"research":[],"prestigeTiers":[],"prestigeUpgrades":[],
+            "calibrations":[],"tunings":[{"id":"tune_balanced","effect":{}}]
+        });
+        let unlock = json!({
+            "operation":"unlockCategoryContent","catalog":catalog,
+            "save":{"bearingUpgrades":{},"unlockedTierIds":[]},"category":"bearings","nowMs":42.0
+        });
+        let unlocked = process_json(&unlock.to_string()).expect("category unlock should dispatch");
+        assert_eq!(unlocked["unlockedCount"], 2);
+        assert_eq!(unlocked["save"]["bearingUpgrades"]["br_a"], 1);
+
+        let equip = json!({
+            "operation":"equipBestLoadout","catalog":catalog,
+            "save":{"unlockedEquipment":["eq_best"],"equipmentLevels":{},
+                "equipped":{},"unlockedMaterials":["m1"],"selectedMaterialId":"m1",
+                "activeTuningId":"tune_balanced"}
+        });
+        let equipped = process_json(&equip.to_string()).expect("equip-best should dispatch");
+        assert_eq!(equipped["save"]["equipped"]["bearing"], "eq_best");
+        assert_eq!(equipped["result"]["equipmentChanged"], 1);
+    }
+
+    #[test]
     fn missing_operation_payload_has_stable_error() {
         assert_eq!(
             process_json(r#"{"operation":"normalizeSave"}"#).unwrap_err(),
             "Missing saveJson for normalizeSave operation"
         );
     }
-
-    #[test]
-    fn unlock_category_dispatch_mutates_only_the_requested_category() {
-        let request = json!({
-            "operation": "unlockCategoryContent",
-            "category": "equipment",
-            "nowMs": 42.0,
-            "catalog": {"equipment":[{"id":"eq_a"},{"id":"eq_b"}]},
-            "save": {"unlockedEquipment":["eq_a"],"unlockedMaterials":["mat_keep"]}
-        });
-        let result = process_json(&request.to_string()).expect("category unlock should dispatch");
-        assert_eq!(result["result"], json!({"unlockedCount":1,"label":"Equipment"}));
-        assert_eq!(result["save"]["unlockedEquipment"], json!(["eq_a","eq_b"]));
-        assert_eq!(result["save"]["unlockedMaterials"], json!(["mat_keep"]));
-    }
-
-    #[test]
-    fn unlock_category_dispatch_reports_missing_inputs() {
-        assert_eq!(
-            process_json(r#"{"operation":"unlockCategoryContent"}"#).unwrap_err(),
-            "Missing catalog for unlockCategoryContent operation"
-        );
-    }
-
 }

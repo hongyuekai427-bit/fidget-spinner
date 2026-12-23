@@ -40,7 +40,7 @@ fn default_audio() -> Value {
 fn default_graphics() -> Value {
     serde_json::json!({"preset":"HIGH","powerSavingMode":false,"resolutionScale":1.0,"shadowsEnabled":true,
       "postProcessingEnabled":true,"bloomEnabled":true,"motionBlurEnabled":false,"installCutsceneEnabled":true,
-      "adaptiveQuality":false,"cameraPreset":"studio"})
+      "adaptiveQuality":false,"cameraPreset":"studio","modelQuality":"realistic"})
 }
 fn default_stats() -> Value {
     serde_json::json!({"totalSpins":0,"totalRevolutions":0,"fractionalRevolutions":0,"totalSpinTimeSec":0,
@@ -451,6 +451,7 @@ mod tests {
         assert_eq!(s["savedAt"], 1700000000000.0);
         assert_eq!(s["mechanicalCondition"], 88.0);
         assert_eq!(s["audio"]["masterVolume"], 0.72);
+        assert_eq!(s["graphics"]["modelQuality"], "realistic");
     }
     #[test]
     fn malformed_optional_fields_are_repaired() {

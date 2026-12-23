@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { GRAPHICS_PRESET_SPECS, resolveGraphicsConfig } from '../game/graphicsConfig';
+import { GRAPHICS_PRESET_SPECS, MODEL_QUALITY_SPECS, resolveGraphicsConfig } from '../game/graphicsConfig';
 import {
   formatDuration,
   formatNum,
@@ -14,6 +14,7 @@ import {
   EffectiveStats,
   GraphicsPreset,
   GraphicsSettings,
+  ModelQuality,
   PhysicsState,
   RendererTelemetry,
   SaveDataV1,
@@ -253,6 +254,40 @@ export function SettingsPanel({
           </div>
           <p className="text-[11px] text-slate-400">{GRAPHICS_PRESET_SPECS[g.preset].summary}</p>
 
+          {/* Model Geometry Quality: Realistic <-> Low Poly */}
+          <div className="p-3 rounded border border-white/12 bg-[#0f131a] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-100">Model Quality</div>
+              <span className="text-[11px] text-slate-400">
+                {MODEL_QUALITY_SPECS[g.modelQuality ?? 'realistic'].label}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Model quality">
+              {(['realistic', 'standard', 'lowpoly'] as ModelQuality[]).map((mq) => {
+                const active = (g.modelQuality ?? 'realistic') === mq;
+                return (
+                  <button
+                    key={mq}
+                    type="button"
+                    data-testid={`model-quality-${mq}`}
+                    aria-pressed={active}
+                    onClick={() => onUpdateGraphics({ ...g, modelQuality: mq })}
+                    className={`px-2 py-1.5 text-xs font-semibold rounded border transition-colors ${
+                      active
+                        ? 'bg-amber-500/20 border-amber-500 text-amber-200'
+                        : 'bg-[#131720] border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    {MODEL_QUALITY_SPECS[mq].label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-slate-400">
+              {MODEL_QUALITY_SPECS[g.modelQuality ?? 'realistic'].summary}
+            </p>
+          </div>
+
           {/* Independent Power Saving Mode Toggle */}
           <div className={`p-3 rounded border flex items-start justify-between gap-3 ${
             g.powerSavingMode
@@ -391,7 +426,7 @@ export function SettingsPanel({
 
             <div className="pt-2 border-t border-white/8 text-[11px] font-mono-num text-slate-400 space-y-0.5">
               <div>Renderer: {telemetry.rendererName}</div>
-              <div>Active Tier: {resolved.materialTier} · {resolved.geometrySegments} segs · {resolved.ballCount} balls · {telemetry.drawCalls} calls · {telemetry.triangles.toLocaleString()} tris</div>
+              <div>Active Tier: {resolved.materialTier} · {MODEL_QUALITY_SPECS[resolved.modelQuality].label} · {resolved.geometrySegments} segs · {resolved.ballCount} balls · {telemetry.drawCalls} calls · {telemetry.triangles.toLocaleString()} tris</div>
             </div>
           </div>
         </section>

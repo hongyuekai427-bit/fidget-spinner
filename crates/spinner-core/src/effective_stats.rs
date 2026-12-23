@@ -81,6 +81,12 @@ pub struct EquipmentCatalogItem {
     pub id: String,
     pub slot: String,
     #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub quality: f64,
+    #[serde(default)]
+    pub unlock_cost: f64,
+    #[serde(default)]
     pub base_effect: StatEffect,
     #[serde(default)]
     pub effect_per_level: StatEffect,
@@ -190,6 +196,11 @@ pub struct EffectiveStatsSave {
 #[serde(rename_all = "camelCase")]
 pub struct EffectiveStatsCatalog {
     pub materials: Vec<MaterialStats>,
+    /// Ordered IDs preserve the canonical TypeScript catalog insertion order.
+    #[serde(default)]
+    pub bearing_upgrade_ids: Vec<String>,
+    #[serde(default)]
+    pub body_upgrade_ids: Vec<String>,
     /// Bearing and body upgrade IDs share one catalog; prefix and family
     /// metadata are retained in the key and the effect-per-level payload.
     pub bearing_upgrades: BTreeMap<String, StatEffect>,
@@ -504,7 +515,8 @@ mod tests {
                 friction_mul: Some(0.8), mass_add: Some(2.0), ..Default::default()
             })]),
             equipment: vec![EquipmentCatalogItem {
-                id: "bearing_test".into(), slot: "bearing".into(),
+                id: "bearing_test".into(), slot: "bearing".into(), name: "Bearing Test".into(),
+                quality: 50.0, unlock_cost: 100.0,
                 base_effect: StatEffect { friction_mul: Some(0.5), ..Default::default() },
                 effect_per_level: StatEffect { stability_add: Some(2.0), ..Default::default() },
                 visual_style: EquipmentVisualStyle { bearing_class: Some("steel".into()), color_hex: Some(0xabcdef), ..Default::default() },

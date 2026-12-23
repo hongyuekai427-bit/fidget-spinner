@@ -94,6 +94,9 @@ jobs:
       - name: Compare TypeScript and Rust engineering rules
         run: bun run test:rust-engineering-parity
 
+      - name: Compare TypeScript and Rust progression helpers
+        run: bun run test:rust-progression-parity
+
       - name: Check Rust workspace
         run: cargo check --workspace
 
