@@ -100,3 +100,16 @@ jobs:
 
       - name: Build shared core for WebAssembly
         run: cargo build -p spinner-core --release --target wasm32-unknown-unknown
+
+      - name: Install matching wasm-bindgen CLI
+        shell: bash
+        run: |
+          WASM_BINDGEN_VERSION="$(cargo tree -p spinner-core --target wasm32-unknown-unknown -i wasm-bindgen --prefix none | sed -n '1s/^wasm-bindgen v//p')"
+          test -n "$WASM_BINDGEN_VERSION"
+          cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
+
+      - name: Generate JavaScript bindings
+        run: wasm-bindgen target/wasm32-unknown-unknown/release/spinner_core.wasm --target web --out-dir target/wasm-pkg
+
+      - name: Smoke-test generated JavaScript bindings
+        run: bun run test:rust-wasm-smoke
