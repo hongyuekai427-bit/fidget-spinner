@@ -36,6 +36,13 @@ fn ensure_array<'a>(value: &'a mut Value, key: &str) -> &'a mut Vec<Value> {
     root.get_mut(key).and_then(Value::as_array_mut).expect("array inserted")
 }
 
+fn dedupe_preserving_order(items: &mut Vec<Value>) {
+    let mut seen = Vec::with_capacity(items.len());
+    items.retain(|value| {
+        if seen.contains(value) { false } else { seen.push(value.clone()); true }
+    });
+}
+
 fn insert_unique(items: &mut Vec<Value>, id: &str) -> bool {
     let value = Value::String(id.to_owned());
     if items.contains(&value) { false } else { items.push(value); true }
@@ -58,6 +65,7 @@ pub fn unlock_category_content(
     let label = match category {
         "bearings" => {
             let mut tier_ids = save.get("unlockedTierIds").and_then(Value::as_array).cloned().unwrap_or_default();
+            dedupe_preserving_order(&mut tier_ids);
             let mut upgrades = save.get("bearingUpgrades").and_then(Value::as_object).cloned().unwrap_or_default();
             for id in &catalog.bearing_upgrade_ids {
                 if insert_unique(&mut tier_ids, id) { unlocked_count += 1; }
@@ -83,6 +91,7 @@ pub fn unlock_category_content(
             save.as_object_mut().unwrap().insert("unlockedTierIds".into(), Value::Array(tier_ids));
             save.as_object_mut().unwrap().insert("bodyUpgrades".into(), Value::Object(upgrades));
             let materials = ensure_array(save, "unlockedMaterials");
+            dedupe_preserving_order(materials);
             for material in &catalog.materials {
                 if insert_unique(materials, &material.id) { unlocked_count += 1; }
             }
@@ -90,6 +99,7 @@ pub fn unlock_category_content(
         }
         "equipment" => {
             let unlocked = ensure_array(save, "unlockedEquipment");
+            dedupe_preserving_order(unlocked);
             for item in &catalog.equipment {
                 if insert_unique(unlocked, &item.id) { unlocked_count += 1; }
             }
@@ -116,6 +126,7 @@ pub fn unlock_category_content(
                 save.as_object_mut().unwrap().insert("unlockedTunings".into(), json!(["tune_balanced"]));
             }
             let tunings = ensure_array(save, "unlockedTunings");
+            dedupe_preserving_order(tunings);
             for item in &catalog.tunings {
                 if insert_unique(tunings, &item.id) { unlocked_count += 1; }
             }
