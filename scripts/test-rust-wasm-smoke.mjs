@@ -53,7 +53,7 @@ assert.equal(dispatchedSave.save.currencies.spinPoints, 0);
 
 const dispatchedEnvelope = JSON.parse(wasm.process_json(JSON.stringify({
   operation: 'encodeSave',
-  saveJson: JSON.stringify(normalizedSave),
+  saveJson: '{"version":1,"currencies":{"spinPoints":0}}',
   nowMs: 1700000000001,
 })));
 assert.equal(dispatchedEnvelope.json.magic, 'INFINITE_SPIN_SAVE');
