@@ -16,6 +16,8 @@ pub struct UpgradeNode {
     pub base_cost: f64,
     pub cost_growth: f64,
     #[serde(default)]
+    pub max_level: u32,
+    #[serde(default)]
     pub prerequisites: Vec<String>,
     #[serde(default)]
     pub min_prestige: Option<u32>,
@@ -267,4 +269,42 @@ pub fn purchase_upgrade_tier_unlock(
         unlocked_tier_ids.push(node.id.clone());
     }
     UpgradeTierUnlockResult { purchased: true, cost, revolutions: save.revolutions - cost, unlocked_tier_ids, reason: None }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeLevelPurchaseResult {
+    pub purchased: bool,
+    pub cost: f64,
+    pub level: f64,
+    pub balance: f64,
+    pub levels_map: BTreeMap<String, f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Pure single-level purchase transaction shared by bearing and body upgrades.
+pub fn purchase_upgrade_level(
+    node: &UpgradeNode,
+    levels_map: &BTreeMap<String, f64>,
+    save: &UpgradeRuleSave,
+    known_names: &BTreeMap<String, String>,
+    balance: f64,
+) -> UpgradeLevelPurchaseResult {
+    let current_level = levels_map.get(&node.id).copied().unwrap_or(0.0);
+    let cost = get_upgrade_cost(node, current_level);
+    let mut next_levels = levels_map.clone();
+    if node.max_level > 0 && current_level >= node.max_level as f64 {
+        return UpgradeLevelPurchaseResult { purchased: false, cost, level: current_level, balance, levels_map: next_levels, reason: Some("Maxed".to_owned()) };
+    }
+    let eligibility = can_unlock_upgrade(node, levels_map, save, known_names);
+    if !eligibility.unlocked {
+        return UpgradeLevelPurchaseResult { purchased: false, cost, level: current_level, balance, levels_map: next_levels, reason: eligibility.reason };
+    }
+    if balance < cost {
+        return UpgradeLevelPurchaseResult { purchased: false, cost, level: current_level, balance, levels_map: next_levels, reason: Some("Insufficient Funds".to_owned()) };
+    }
+    let level = current_level + 1.0;
+    next_levels.insert(node.id.clone(), level);
+    UpgradeLevelPurchaseResult { purchased: true, cost, level, balance: balance - cost, levels_map: next_levels, reason: None }
 }
