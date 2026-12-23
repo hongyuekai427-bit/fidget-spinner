@@ -68,5 +68,8 @@ jobs:
       - name: Compare TypeScript and Rust bulk material purchasing
         run: bun run test:rust-material-bulk-parity
 
+      - name: Compare TypeScript and Rust bulk evolution purchasing
+        run: bun run test:rust-evolution-bulk-parity
+
       - name: Check Rust workspace
         run: cargo check --workspace
