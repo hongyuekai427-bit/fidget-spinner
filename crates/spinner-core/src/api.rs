@@ -132,13 +132,13 @@ mod tests {
     #[test]
     fn missing_operation_has_a_stable_error() {
         assert_eq!(process_json("{}").unwrap_err(), "Missing operation");
-        assert_eq!(process_json("{\\\"operation\\\":null}").unwrap_err(), "Missing operation");
+        assert_eq!(process_json(r#"{"operation":null}"#).unwrap_err(), "Missing operation");
     }
 
     #[test]
     fn unknown_operation_is_resolved_before_unrelated_fields() {
         assert_eq!(
-            process_json("{\\\"operation\\\":\\\"notAnOperation\\\",\\\"state\\\":17}").unwrap_err(),
+            process_json(r#"{"operation":"notAnOperation","state":17}"#).unwrap_err(),
             "Unknown operation: notAnOperation"
         );
     }
@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn missing_operation_payload_has_stable_error() {
         assert_eq!(
-            process_json("{\\\"operation\\\":\\\"normalizeSave\\\"}").unwrap_err(),
+            process_json(r#"{"operation":"normalizeSave"}"#).unwrap_err(),
             "Missing saveJson for normalizeSave operation"
         );
     }
