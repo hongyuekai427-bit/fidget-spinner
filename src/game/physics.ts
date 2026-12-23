@@ -597,22 +597,7 @@ export function stepPhysics(
  * Uses a signed fractional accumulator persisted across spins and saves so tiny back-and-forth
  * oscillations cancel out instead of falsely earning full revolutions.
  */
-export function applyFixedRevolutionReward(save: SaveDataV1, signedRevolutionsDelta: number): number {
-  if (!Number.isFinite(signedRevolutionsDelta) || signedRevolutionsDelta === 0) return 0;
-  const prevFrac = Number.isFinite(save.stats.fractionalRevolutions) ? save.stats.fractionalRevolutions : 0;
-  const nextFrac = prevFrac + signedRevolutionsDelta;
-  const earned = Math.floor(Math.abs(nextFrac) + 1e-9);
-  if (earned > 0) {
-    const fracSign = nextFrac >= 0 ? 1 : -1;
-    const remainder = nextFrac - fracSign * earned;
-    save.stats.fractionalRevolutions = Math.abs(remainder) < 1e-9 ? 0 : remainder;
-    save.stats.totalRevolutions += earned;
-    save.currencies.revolutions += earned;
-    return earned;
-  }
-  save.stats.fractionalRevolutions = nextFrac;
-  return 0;
-}
+export { applyFixedRevolutionReward } from './economyRules';
 
 export const SWIPE_SOFT_CAP_STRENGTH = 1.05;
 export const SWIPE_MIN_STRENGTH = 0.03;
