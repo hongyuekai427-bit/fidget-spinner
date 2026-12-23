@@ -31,6 +31,7 @@ import { purchasePrestigeUpgrade } from './game/prestigeRules';
 import { purchaseEquipmentUpgrade } from './game/equipmentRules';
 import { manufactureEquipment } from './game/equipmentManufacturingRules';
 import { manufactureMaterial } from './game/materialManufacturingRules';
+import { purchaseEvolution } from './game/evolutionManufacturingRules';
 import { PRESTIGE_UPGRADES, RESEARCH_NODES, SPIN_TECHNIQUES } from './game/data/researchAndPrestige';
 import {
   applyBrakeStop,
@@ -543,31 +544,13 @@ export default function App() {
     const evo = EVOLUTION_MAP[evoId];
     const s = saveRef.current;
     if (!evo) return;
-    const stage = s.evolutions[evoId] ?? 0;
-    if (stage >= evo.stages) return;
-    if (!canUnlockEvolution(evo, s).unlocked) return;
-    const cost = getEvolutionCost(evo, stage);
-    if (
-      s.currencies.spinPoints < cost.spinPoints ||
-      s.currencies.researchData < cost.researchData ||
-      s.currencies.materials < cost.materials ||
-      s.currencies.revolutions < cost.revolutions ||
-      s.currencies.prestigeTokens < cost.prestigeTokens
-    ) {
-      return;
-    }
-    s.currencies.spinPoints -= cost.spinPoints;
-    s.currencies.researchData -= cost.researchData;
-    s.currencies.materials -= cost.materials;
-    s.currencies.revolutions -= cost.revolutions;
-    s.currencies.prestigeTokens -= cost.prestigeTokens;
-    s.evolutions[evoId] = stage + 1;
-    s.evolutionHistory.unshift({ id: evoId, stage: stage + 1, timestamp: Date.now() });
+    const result = purchaseEvolution(s, evoId);
+    if (!result.purchased) return;
     audioRef.current?.playEvolutionChord();
-    showToast(`Evolved ${evo.name} to Stage ${stage + 1}`);
+    showToast(`Evolved ${evo.name} to Stage ${result.stage}`);
     recalcStats();
     performSave(false);
-    if (stage === 0) {
+    if (result.stage === 1) {
       triggerInstallCutscene(resolveCutscenePartFromEvolutionCategory(evo.category));
     }
   }, [recalcStats, performSave, showToast, triggerInstallCutscene]);
