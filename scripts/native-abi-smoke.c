@@ -12,6 +12,18 @@ static char *copy_output(const uint8_t *output, size_t length) {
     return text;
 }
 
+static void assert_error_response(const char *request, const char *expected) {
+    size_t length = 0;
+    uint8_t *output = spinner_core_process_json(
+        (const uint8_t *)request, strlen(request), &length);
+    assert(output != NULL && length > 0);
+    char *text = copy_output(output, length);
+    assert(strstr(text, "\\\"error\\\"") != NULL);
+    assert(strstr(text, expected) != NULL);
+    free(text);
+    spinner_core_free_buffer(output, length);
+}
+
 int main(void) {
     const char *request =
         "{\"operation\":\"brake\",\"state\":{"
@@ -90,6 +102,17 @@ int main(void) {
     assert(strstr(text, "\"error\"") != NULL);
     free(text);
     spinner_core_free_buffer(output, length);
+
+    assert_error_response("{}", "Missing operation");
+    assert_error_response(
+        "{\\\"operation\\\":\\\"notAnOperation\\\",\\\"state\\\":17}",
+        "Unknown operation: notAnOperation");
+    assert_error_response(
+        "{\\\"operation\\\":\\\"normalizeSave\\\"}",
+        "Missing saveJson for normalizeSave operation");
+    assert_error_response(
+        "{\\\"operation\\\":\\\"step\\\"}",
+        "Invalid step request");
 
     puts("Native C ABI smoke test passed: ABI, physics, save normalization/encoding, checksum, and error handling.");
     return 0;
