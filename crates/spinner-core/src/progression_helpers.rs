@@ -11,7 +11,10 @@ fn string_ids(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn catalog_map_ids(catalog: &Value, key: &str) -> Result<Vec<String>, String> {
+fn catalog_map_ids(catalog: &Value, key: &str, ordered_key: &str) -> Result<Vec<String>, String> {
+    if let Some(items) = catalog.get(ordered_key).and_then(Value::as_array) {
+        return Ok(items.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+    }
     catalog.get(key).and_then(Value::as_object)
         .map(|items| items.keys().cloned().collect())
         .ok_or_else(|| format!("Missing {key} catalog map for unlockCategoryContent"))
@@ -40,6 +43,16 @@ fn ensure_array<'a>(save: &'a mut Value, key: &str, default: Option<Value>) -> R
 }
 
 fn append_unique_ids(target: &mut Vec<Value>, ids: &[String]) -> usize {
+    let mut unique = Vec::with_capacity(target.len());
+    for value in target.drain(..) {
+        // JSON save arrays are string-ID sets. Preserve non-string values rather
+        // than imposing JSON structural equality where JavaScript Set uses identity.
+        if !value.is_string() || !unique.contains(&value) {
+            unique.push(value);
+        }
+    }
+    *target = unique;
+
     let mut added = 0;
     for id in ids {
         let value = Value::String(id.clone());
@@ -53,10 +66,12 @@ fn append_unique_ids(target: &mut Vec<Value>, ids: &[String]) -> usize {
 
 fn js_number(value: Option<&Value>) -> f64 {
     match value {
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
-        Some(Value::String(s)) => s.trim().parse::<f64>().unwrap_or(0.0),
+        None | Some(Value::Null) => 0.0,
+        Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
+        Some(Value::String(s)) => s.trim().parse::<f64>().unwrap_or(f64::NAN),
         Some(Value::Bool(true)) => 1.0,
-        _ => 0.0,
+        Some(Value::Bool(false)) => 0.0,
+        Some(Value::Array(_)) | Some(Value::Object(_)) => f64::NAN,
     }
 }
 
@@ -75,7 +90,7 @@ pub fn unlock_category_content(
     match category {
         "bearings" | "body" => {
             let key = if category == "bearings" { "bearingUpgrades" } else { "bodyUpgrades" };
-            let ids = catalog_map_ids(catalog, key)?;
+            let ids = catalog_map_ids(catalog, key, if category == "bearings" { "bearingUpgradeIds" } else { "bodyUpgradeIds" })?;
             {
                 let tiers = ensure_array(save, "unlockedTierIds", None)?;
                 unlocked_count += append_unique_ids(tiers, &ids);
