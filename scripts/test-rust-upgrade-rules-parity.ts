@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { BEARING_UPGRADES } from '../src/game/data/bearings';
 import { BODY_UPGRADES } from '../src/game/data/bodyWeights';
-import { canUnlockUpgrade, getUpgradeCost, isTierNodeUnlocked, purchaseUpgradeLevel, purchaseUpgradeTierUnlock } from '../src/game/upgradeRules';
+import { canUnlockUpgrade, getUpgradeCost, isTierNodeUnlocked, purchaseBulkUpgradeNodes, purchaseUpgradeLevel, purchaseUpgradeTierUnlock } from '../src/game/upgradeRules';
 import { createDefaultSave } from '../src/game/physics';
 import type { UpgradeNodeDef } from '../src/game/types';
 
@@ -16,6 +16,9 @@ const requests: Array<{
   knownNames: Record<string, string>;
   costLevels: number[];
   purchaseBalance: number;
+  bulkNodes?: UpgradeNodeDef[];
+  bulkBalances?: Record<string, number>;
+  bulkAction?: 'buy' | 'upgrade';
 }> = [];
 
 for (const node of nodes) {
@@ -35,6 +38,34 @@ for (const node of nodes) {
       knownNames,
       costLevels,
       purchaseBalance: scenario.purchaseBalance,
+    });
+  }
+}
+
+// Bulk purchasing: exercise both action modes against each canonical family.
+const bulkDefaults = createDefaultSave();
+const bulkBalances = Object.fromEntries(
+  Object.keys(bulkDefaults.currencies).map((currency) => [currency, 1_000_000_000_000]),
+) as Record<string, number>;
+for (const familyNodes of [BEARING_UPGRADES, BODY_UPGRADES]) {
+  for (const action of ['buy', 'upgrade'] as const) {
+    const levelsMap = action === 'buy'
+      ? {}
+      : Object.fromEntries(familyNodes.map((node) => [node.id, 1]));
+    requests.push({
+      node: familyNodes[0],
+      levelsMap,
+      save: {
+        prestigeTier: 99,
+        unlockedTierIds: familyNodes.map((node) => node.id),
+        revolutions: 1_000_000_000_000,
+      },
+      knownNames,
+      costLevels,
+      purchaseBalance: 0,
+      bulkNodes: familyNodes,
+      bulkBalances,
+      bulkAction: action,
     });
   }
 }
@@ -94,6 +125,7 @@ for (let index = 0; index < requests.length; index += 1) {
     eligibility: tsEligibility,
     tierUnlockPurchase: purchaseUpgradeTierUnlock(request.node, request.levelsMap, save),
     upgradePurchase: purchaseUpgradeLevel(request.node, request.levelsMap, save),
+    ...(request.bulkNodes ? { bulkPurchase: purchaseBulkUpgradeNodes(request.bulkNodes, request.levelsMap, save, request.bulkAction!) } : {}),
     tierUnlockCost: request.node.tier <= 1 ? 0 : (
       request.node.tier <= 10
         ? [0, 0, 15, 45, 120, 280, 650, 1500, 3500, 8000, 18000][request.node.tier]
@@ -103,4 +135,4 @@ for (let index = 0; index < requests.length; index += 1) {
   compare(`case[${index}]`, expected, JSON.parse(rustLines[index]));
 }
 
-console.log(`Rust/TypeScript upgrade rules parity passed: ${requests.length} cases across ${nodes.length} canonical upgrade nodes.`);
+console.log(`Rust/TypeScript upgrade rules parity passed: ${requests.length} cases across ${nodes.length} canonical upgrade nodes, including 4 bulk-purchase scenarios.`);
