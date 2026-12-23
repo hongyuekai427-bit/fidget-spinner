@@ -687,48 +687,8 @@ export function applyBrakeStop(state: PhysicsState): number {
   return prevRpm;
 }
 
-export function getUpgradeCost(node: UpgradeNodeDef, currentLevel: number): number {
-  return Math.round(node.baseCost * Math.pow(node.costGrowth, currentLevel));
-}
-
-export function isTierNodeUnlocked(
-  node: UpgradeNodeDef,
-  levelsMap: Record<string, number>,
-  save: SaveDataV1,
-): boolean {
-  if (node.tier <= 1) return true;
-  if ((levelsMap[node.id] ?? 0) > 0) return true;
-  return save.unlockedTierIds?.includes(node.id) ?? false;
-}
-
-export function canUnlockUpgrade(
-  node: UpgradeNodeDef,
-  levelsMap: Record<string, number>,
-  save: SaveDataV1,
-): { unlocked: boolean; reason?: string; requiresTierUnlock?: boolean; revUnlockCost?: number } {
-  if (node.minPrestige && save.prestigeTier < node.minPrestige) {
-    return { unlocked: false, reason: `Requires Prestige Tier ${node.minPrestige}` };
-  }
-  for (const preId of node.prerequisites) {
-    const preLvl = levelsMap[preId] ?? 0;
-    if (preLvl <= 0) {
-      const preNode = BEARING_UPGRADE_MAP[preId] ?? BODY_UPGRADE_MAP[preId];
-      return { unlocked: false, reason: `Requires ${preNode?.name ?? preId}` };
-    }
-  }
-  if (!isTierNodeUnlocked(node, levelsMap, save)) {
-    const revUnlockCost = getTierUnlockRevCost(node.tier);
-    if (revUnlockCost > 0) {
-      return {
-        unlocked: false,
-        requiresTierUnlock: true,
-        revUnlockCost,
-        reason: `Unlock Tier ${node.tier} (${formatNum(revUnlockCost)} REV)`,
-      };
-    }
-  }
-  return { unlocked: true };
-}
+export { getUpgradeCost, isTierNodeUnlocked, canUnlockUpgrade } from './upgradeRules';
+import { getUpgradeCost, canUnlockUpgrade } from './upgradeRules';
 
 export function getBearingUpgradeTotalLevels(save: SaveDataV1): number {
   let sum = 0;
