@@ -63,3 +63,69 @@ export function purchasePrestigeUpgrade(
     eligibility: canPurchasePrestigeUpgrade(node, { ...save, prestigeTokens, prestigeUpgrades }),
   };
 }
+
+import { PRESTIGE_TIERS } from './data/researchAndPrestige';
+import type { SaveDataV1 } from './types';
+
+export function getNextPrestigeTier(save: Pick<SaveDataV1, 'prestigeTier'>) {
+  return PRESTIGE_TIERS.find((tier) => tier.tier === save.prestigeTier + 1) ?? null;
+}
+
+export function computePrestigeReward(save: SaveDataV1): number {
+  const next = getNextPrestigeTier(save);
+  const base = next ? next.tokenRewardBase : Math.max(5, Math.floor(save.prestigeTier * 12));
+  const lifetimeBonus = Math.floor(Math.log10(Math.max(1000, save.stats.lifetimeSpinPoints)) - 3);
+  return Math.max(1, base + Math.max(0, lifetimeBonus));
+}
+
+/** Pure prestige reset transaction. The host supplies time for deterministic parity. */
+export function performPrestigeReset(save: SaveDataV1, nowMs: number): SaveDataV1 {
+  const nextTier = getNextPrestigeTier(save);
+  const reward = computePrestigeReward(save);
+  return {
+    ...save,
+    currencies: {
+      spinPoints: 0,
+      researchData: Math.floor(save.currencies.researchData * 0.25),
+      materials: Math.floor(save.currencies.materials * 0.3),
+      revolutions: save.currencies.revolutions,
+      prestigeTokens: save.currencies.prestigeTokens + reward,
+    },
+    bearingUpgrades: {},
+    bodyUpgrades: {},
+    unlockedTierIds: [],
+    unlockedMaterials: ['plastic_abs'],
+    selectedMaterialId: 'plastic_abs',
+    unlockedEquipment: [
+      'eq_br_rusted',
+      'eq_body_tri_cheap',
+      'eq_aw_none',
+      'eq_hub_plastic',
+      'eq_ow_none',
+      'eq_lube_grease',
+      'eq_coat_raw',
+      'eq_bal_none',
+      'eq_stab_none',
+      'eq_acc_none',
+    ],
+    equipmentLevels: {},
+    equipped: {
+      bearing: 'eq_br_rusted',
+      body: 'eq_body_tri_cheap',
+      armWeights: 'eq_aw_none',
+      centerHub: 'eq_hub_plastic',
+      outerWeights: 'eq_ow_none',
+      lubricant: 'eq_lube_grease',
+      coating: 'eq_coat_raw',
+      balanceSystem: 'eq_bal_none',
+      stabilizer: 'eq_stab_none',
+      accessory: 'eq_acc_none',
+    },
+    // Evolutions and research intentionally persist through prestige.
+    prestigeCount: save.prestigeCount + 1,
+    prestigeTier: nextTier ? nextTier.tier : save.prestigeTier,
+    bearingCondition: 95,
+    mechanicalCondition: 98,
+    savedAt: nowMs,
+  };
+}
