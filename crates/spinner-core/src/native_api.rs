@@ -1,6 +1,6 @@
 //! Stable JSON-in/JSON-out C ABI for native desktop hosts.
 use crate::api::process_json;
-use serde_json::{json, Value};
+use serde_json::json;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::slice;
 
