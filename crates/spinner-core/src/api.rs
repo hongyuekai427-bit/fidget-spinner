@@ -24,8 +24,8 @@ use crate::evolution_manufacturing_rules::{
     EvolutionManufacturingNode, EvolutionManufacturingSave,
 };
 use crate::upgrade_rules::{
-    get_upgrade_cost, purchase_upgrade_tier_unlock, purchase_upgrade_level,
-    purchase_bulk_upgrade_nodes, UpgradeNode, UpgradeRuleSave,
+    get_upgrade_cost, get_tier_unlock_rev_cost, purchase_upgrade_tier_unlock,
+    purchase_upgrade_level, purchase_bulk_upgrade_nodes, UpgradeNode, UpgradeRuleSave,
 };
 use crate::prestige_rules::{
     can_purchase_prestige_upgrade, get_prestige_upgrade_cost, purchase_prestige_upgrade,
@@ -312,6 +312,10 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let now_ms: f64 = request.get("nowMs").and_then(Value::as_f64).unwrap_or(0.0);
             let result = buy_all_evolutions_highest_tier_first(&nodes, &save, &action, now_ms);
             serde_json::to_value(result).map_err(|error| format!("Could not encode bulk evolution manufacturing result: {error}"))
+        }
+        "getTierUnlockRevCost" => {
+            let tier: u32 = decode_field(&request, "tier", operation)?;
+            Ok(json!({ "cost": get_tier_unlock_rev_cost(tier) }))
         }
         "canUnlockUpgrade" => {
             let node: UpgradeNode = decode_field(&request, "node", operation)?;
@@ -701,6 +705,20 @@ mod tests {
         assert_eq!(bulk["evolutionHistory"][0]["timestamp"], 456.0);
     }
 
+
+    #[test]
+    fn tier_unlock_cost_dispatch_matches_reference_table() {
+        for (tier, expected) in [
+            (0, 0.0), (1, 0.0), (2, 15.0), (3, 45.0), (4, 120.0),
+            (5, 280.0), (6, 650.0), (7, 1500.0), (8, 3500.0),
+            (9, 8000.0), (10, 18000.0), (11, 39600.0),
+        ] {
+            let result = process_json(&json!({
+                "operation":"getTierUnlockRevCost","tier":tier
+            }).to_string()).expect("tier unlock cost should dispatch");
+            assert_eq!(result["cost"], expected);
+        }
+    }
 
     #[test]
     fn upgrade_purchase_operations_dispatch() {
