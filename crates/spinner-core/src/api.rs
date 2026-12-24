@@ -30,6 +30,7 @@ use crate::upgrade_rules::{
 use crate::prestige_rules::{
     can_purchase_prestige_upgrade, get_prestige_upgrade_cost, purchase_prestige_upgrade,
     PrestigeUpgradeNode, PrestigeUpgradeSave,
+    compute_prestige_reward, perform_prestige_reset, PrestigeTier,
 };
 use crate::research_rules::{
     can_unlock_research, purchase_research, ResearchNode, ResearchSave,
@@ -456,6 +457,21 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let signed_revolutions_delta: f64 = decode_field(&request, "signedRevolutionsDelta", operation)?;
             let earned = apply_fixed_revolution_reward(&mut save, signed_revolutions_delta);
             Ok(json!({ "save": save, "earned": earned }))
+        }
+        "computePrestigeReward" => {
+            let save: Value = decode_field(&request, "save", operation)?;
+            let tiers: Vec<PrestigeTier> = decode_field(&request, "tiers", operation)?;
+            Ok(json!({ "reward": compute_prestige_reward(&save, &tiers) }))
+        }
+        // Eligibility is the host's responsibility, as in TypeScript.
+        "performPrestigeReset" => {
+            let save: Value = decode_field(&request, "save", operation)?;
+            if !save.is_object() {
+                return Err(format!("Invalid save for {operation} operation: expected an object"));
+            }
+            let tiers: Vec<PrestigeTier> = decode_field(&request, "tiers", operation)?;
+            let now_ms: u64 = decode_field(&request, "nowMs", operation)?;
+            Ok(json!({ "save": perform_prestige_reset(&save, &tiers, now_ms) }))
         }
         "checksum" => {
             let request: ChecksumRequest = decode_request(&request, operation)?;
