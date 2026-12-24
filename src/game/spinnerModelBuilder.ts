@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CutsceneTargetPart } from './cutscene';
-import { PbrTextureLibrary, ProceduralMaterialKind } from './pbrTextures';
+import { BEARING_TEXTURE_RECIPES, MATERIAL_TEXTURE_RECIPES } from './metalTextures';
+import { PbrTextureLibrary, PbrTextureSet, ProceduralMaterialKind } from './pbrTextures';
 import { BEARING_BALL_R, BEARING_PITCH_R } from './physics';
 import { EffectiveStats, ResolvedGraphicsConfig } from './types';
 
@@ -12,8 +13,8 @@ function tagPart<T extends THREE.Object3D>(obj: T, partTag: CutsceneTargetPart):
 const _dummy = new THREE.Object3D();
 const _bearingFaceTexCache = new Map<string, THREE.CanvasTexture>();
 
-function getBearingFaceMarkingTexture(label: string, darkMode: boolean): THREE.CanvasTexture {
-  const key = `${label}|${darkMode ? 'd' : 'l'}`;
+function getBearingFaceMarkingTexture(label: string, darkMode: boolean, specText = 'R188-ISO'): THREE.CanvasTexture {
+  const key = `${label}|${specText}|${darkMode ? 'd' : 'l'}`;
   const cached = _bearingFaceTexCache.get(key);
   if (cached) return cached;
 
@@ -73,7 +74,7 @@ function getBearingFaceMarkingTexture(label: string, darkMode: boolean): THREE.C
   };
 
   drawArcText(label, -Math.PI / 2, false);
-  drawArcText('R188-ISO', Math.PI / 2, true);
+  drawArcText(specText, Math.PI / 2, true);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -241,12 +242,62 @@ export interface SpinnerBuildGroups {
   motionBlurGroup: THREE.Group;
 }
 
+interface MetalBearingVisualProfile {
+  raceColor: number;
+  raceRough: number;
+  raceMetal: number;
+  racePbr: ProceduralMaterialKind;
+  ballColor: number;
+  ballRough: number;
+  ballMetal: number;
+  ballPbr: ProceduralMaterialKind;
+  cageColor: number;
+  cageRough: number;
+  cageMetal: number;
+  cagePbr: ProceduralMaterialKind;
+  label: string;
+  specText: '608-ISO' | 'R188-ISO';
+  isDark: boolean;
+}
+
+const METAL_BEARING_VISUALS: Record<string, MetalBearingVisualProfile> = {
+  eq_br_cast_iron: { raceColor: 0x52565c, raceRough: 0.48, raceMetal: 0.78, racePbr: 'cast_zinc', ballColor: 0x828991, ballRough: 0.28, ballMetal: 0.9, ballPbr: 'brushed_metal', cageColor: 0x3f434a, cageRough: 0.45, cageMetal: 0.82, cagePbr: 'brushed_metal', label: 'FE-CAST', specText: '608-ISO', isDark: true },
+  eq_br_brass: { raceColor: 0xc89d54, raceRough: 0.2, raceMetal: 0.96, racePbr: 'brass_copper', ballColor: 0xe6c889, ballRough: 0.12, ballMetal: 0.98, ballPbr: 'brass_copper', cageColor: 0xa67c37, cageRough: 0.26, cageMetal: 0.92, cagePbr: 'brass_copper', label: 'C360-BR', specText: 'R188-ISO', isDark: false },
+  eq_br_bronze: { raceColor: 0xa87648, raceRough: 0.22, raceMetal: 0.95, racePbr: 'brass_copper', ballColor: 0xd4a168, ballRough: 0.14, ballMetal: 0.96, ballPbr: 'brass_copper', cageColor: 0x825732, cageRough: 0.28, cageMetal: 0.92, cagePbr: 'brass_copper', label: 'C510-BZ', specText: 'R188-ISO', isDark: false },
+  eq_br_copper: { raceColor: 0xc2704a, raceRough: 0.2, raceMetal: 0.97, racePbr: 'brass_copper', ballColor: 0xe39e74, ballRough: 0.12, ballMetal: 0.98, ballPbr: 'brass_copper', cageColor: 0x994f2f, cageRough: 0.25, cageMetal: 0.94, cagePbr: 'brass_copper', label: 'C110-CU', specText: 'R188-ISO', isDark: false },
+  eq_br_stainless_440c: { raceColor: 0xcfd6de, raceRough: 0.12, raceMetal: 0.98, racePbr: 'radial_lathe', ballColor: 0xeaf0f7, ballRough: 0.06, ballMetal: 1.0, ballPbr: 'lapped_mirror', cageColor: 0xb0bac4, cageRough: 0.24, cageMetal: 0.94, cagePbr: 'brushed_metal', label: '440C-SS', specText: 'R188-ISO', isDark: false },
+  eq_br_aluminum: { raceColor: 0xbac4cf, raceRough: 0.18, raceMetal: 0.92, racePbr: 'radial_lathe', ballColor: 0xdce4ed, ballRough: 0.1, ballMetal: 0.96, ballPbr: 'lapped_mirror', cageColor: 0x5c8ab5, cageRough: 0.24, cageMetal: 0.9, cagePbr: 'anodized_metal', label: '7075-AL', specText: 'R188-ISO', isDark: false },
+  eq_br_stainless_316l: { raceColor: 0xd6dde5, raceRough: 0.13, raceMetal: 0.98, racePbr: 'radial_lathe', ballColor: 0xeef3f8, ballRough: 0.06, ballMetal: 1.0, ballPbr: 'lapped_mirror', cageColor: 0x8ea0b2, cageRough: 0.22, cageMetal: 0.95, cagePbr: 'brushed_metal', label: '316L-SS', specText: 'R188-ISO', isDark: false },
+  eq_br_m50_tool: { raceColor: 0x7f8894, raceRough: 0.14, raceMetal: 0.97, racePbr: 'radial_lathe', ballColor: 0xbec8d4, ballRough: 0.07, ballMetal: 0.99, ballPbr: 'lapped_mirror', cageColor: 0xc99c52, cageRough: 0.24, cageMetal: 0.94, cagePbr: 'brass_copper', label: 'M50-STL', specText: 'R188-ISO', isDark: true },
+  eq_br_nickel_monel: { raceColor: 0xc4bfb2, raceRough: 0.16, raceMetal: 0.96, racePbr: 'radial_lathe', ballColor: 0xe0dbd0, ballRough: 0.08, ballMetal: 0.98, ballPbr: 'lapped_mirror', cageColor: 0x999284, cageRough: 0.24, cageMetal: 0.93, cagePbr: 'brushed_metal', label: 'MONEL400', specText: 'R188-ISO', isDark: false },
+  eq_br_titanium: { raceColor: 0x8d959e, raceRough: 0.18, raceMetal: 0.94, racePbr: 'radial_lathe', ballColor: 0xb8c6d4, ballRough: 0.08, ballMetal: 0.96, ballPbr: 'lapped_mirror', cageColor: 0x5c8ab5, cageRough: 0.22, cageMetal: 0.92, cagePbr: 'anodized_metal', label: 'TI-GR5', specText: 'R188-ISO', isDark: true },
+  eq_br_cobalt_chrome: { raceColor: 0xbac4cf, raceRough: 0.1, raceMetal: 0.99, racePbr: 'radial_lathe', ballColor: 0xe6eef5, ballRough: 0.05, ballMetal: 1.0, ballPbr: 'lapped_mirror', cageColor: 0x7a8a9c, cageRough: 0.2, cageMetal: 0.96, cagePbr: 'brushed_metal', label: 'COCRMO', specText: 'R188-ISO', isDark: false },
+  eq_br_silver: { raceColor: 0xebeef2, raceRough: 0.08, raceMetal: 1.0, racePbr: 'lapped_mirror', ballColor: 0xf7f9fc, ballRough: 0.04, ballMetal: 1.0, ballPbr: 'lapped_mirror', cageColor: 0xc9ced6, cageRough: 0.18, cageMetal: 0.98, cagePbr: 'lapped_mirror', label: 'AG-925', specText: 'R188-ISO', isDark: false },
+  eq_br_inconel: { raceColor: 0x7c838a, raceRough: 0.16, raceMetal: 0.96, racePbr: 'radial_lathe', ballColor: 0xb0b8c2, ballRough: 0.08, ballMetal: 0.98, ballPbr: 'lapped_mirror', cageColor: 0xc99c52, cageRough: 0.22, cageMetal: 0.94, cagePbr: 'brass_copper', label: 'INC-718', specText: 'R188-ISO', isDark: true },
+  eq_br_invar: { raceColor: 0x9aa0a6, raceRough: 0.14, raceMetal: 0.96, racePbr: 'radial_lathe', ballColor: 0xcfd6de, ballRough: 0.06, ballMetal: 0.98, ballPbr: 'lapped_mirror', cageColor: 0x628099, cageRough: 0.22, cageMetal: 0.94, cagePbr: 'anodized_metal', label: 'INVAR36', specText: 'R188-ISO', isDark: false },
+  eq_br_gold: { raceColor: 0xe6be5a, raceRough: 0.09, raceMetal: 1.0, racePbr: 'brass_copper', ballColor: 0xfae199, ballRough: 0.05, ballMetal: 1.0, ballPbr: 'lapped_mirror', cageColor: 0xc99b38, cageRough: 0.18, cageMetal: 0.98, cagePbr: 'brass_copper', label: 'AU-18K', specText: 'R188-ISO', isDark: false },
+  eq_br_tungsten_carbide: { raceColor: 0x4b5159, raceRough: 0.09, raceMetal: 0.97, racePbr: 'radial_lathe', ballColor: 0x2d3238, ballRough: 0.04, ballMetal: 0.95, ballPbr: 'lapped_mirror', cageColor: 0xd9a852, cageRough: 0.2, cageMetal: 0.96, cagePbr: 'brass_copper', label: 'WC-CO', specText: 'R188-ISO', isDark: true },
+  eq_br_platinum: { raceColor: 0xdce0e5, raceRough: 0.08, raceMetal: 1.0, racePbr: 'lapped_mirror', ballColor: 0xf4f6f9, ballRough: 0.04, ballMetal: 1.0, ballPbr: 'lapped_mirror', cageColor: 0xaab2ba, cageRough: 0.18, cageMetal: 0.98, cagePbr: 'lapped_mirror', label: 'PT-IR', specText: 'R188-ISO', isDark: false },
+  eq_br_osmium: { raceColor: 0x6f8fa8, raceRough: 0.08, raceMetal: 1.0, racePbr: 'lapped_mirror', ballColor: 0xaad4f5, ballRough: 0.04, ballMetal: 1.0, ballPbr: 'lapped_mirror', cageColor: 0x4b6982, cageRough: 0.16, cageMetal: 0.97, cagePbr: 'anodized_metal', label: 'OS-IR', specText: 'R188-ISO', isDark: true },
+};
+
 function getBodyPbrKind(materialId: string): ProceduralMaterialKind {
   switch (materialId) {
     case 'plastic_abs': return 'plastic_molded';
-    case 'zinc_alloy': return 'cast_zinc';
+    case 'zinc_alloy':
+    case 'cast_iron':
+    case 'pewter_alloy':
+    case 'lead_antimony': return 'cast_zinc';
     case 'brass_c360':
-    case 'copper_c110': return 'brass_copper';
+    case 'phosphor_bronze':
+    case 'beryllium_copper':
+    case 'copper_c110':
+    case 'gold_18k': return 'brass_copper';
+    case 'chromium_pure':
+    case 'silver_925':
+    case 'platinum_950':
+    case 'osmium_pure':
+    case 'iridium_pure': return 'lapped_mirror';
     case 'zirconia_ceramic': return 'ceramic_glass';
     case 'carbon_titanium': return 'carbon_weave';
     case 'metaglass_amorphous': return 'metaglass';
@@ -770,6 +821,8 @@ interface MakeMatOpts {
   emissive?: number;
   emissiveIntensity?: number;
   pbr?: ProceduralMaterialKind;
+  texSet?: PbrTextureSet;
+  directRoughness?: boolean;
   bumpScale?: number;
   useAlbedoMap?: boolean;
   transparent?: boolean;
@@ -795,7 +848,7 @@ export function buildUniqueSpinnerModel(
   const envI = cfg.envMapIntensity;
 
   const makeMat = (opts: MakeMatOpts): THREE.Material => {
-    const texSet = opts.pbr ? pbrLib.get(opts.pbr) : null;
+    const texSet = opts.texSet ?? (opts.pbr ? pbrLib.get(opts.pbr) : null);
     if (!usePhysical && !useStandard) {
       return new THREE.MeshLambertMaterial({
         color: opts.color,
@@ -828,6 +881,7 @@ export function buildUniqueSpinnerModel(
     };
 
     const isDirectRoughnessPbr =
+      Boolean(opts.directRoughness) ||
       opts.pbr === 'rusty' || opts.pbr === 'elastomer_rubber' || opts.pbr === 'lab_slate';
     const isRelativeRoughnessPbr =
       opts.pbr === 'lapped_mirror' ||
@@ -840,7 +894,7 @@ export function buildUniqueSpinnerModel(
     if (useStandard) {
       if (texSet) {
         baseProps.roughness = isDirectRoughnessPbr
-          ? 1.0
+          ? Math.min(1.0, Math.max(0.04, opts.roughness))
           : isRelativeRoughnessPbr
             ? Math.min(1.0, Math.max(0.03, opts.roughness * 1.18))
             : Math.min(1.0, Math.max(0.35, opts.roughness * 1.45));
@@ -849,9 +903,9 @@ export function buildUniqueSpinnerModel(
     }
 
     if (texSet) {
-      // Preserve authored direct maps (rusty/rubber/slate) & high-precision relative maps (mirror/ceramic/anodized/oil)
+      // Preserve authored direct maps (per-material/per-bearing/rusty/rubber/slate) & high-precision relative maps
       baseProps.roughness = isDirectRoughnessPbr
-        ? 1.0
+        ? Math.min(1.0, Math.max(0.04, opts.roughness))
         : isRelativeRoughnessPbr
           ? Math.min(1.0, Math.max(0.03, opts.roughness * 1.22))
           : Math.min(1.0, Math.max(0.35, opts.roughness * 1.55));
@@ -866,30 +920,29 @@ export function buildUniqueSpinnerModel(
     });
   };
 
-  // Resolve body PBR + coating tier overrides
+  // Resolve dedicated per-material PBR texture set + coating tier overrides
   const matDef = stats.bodyMaterial;
-  let bodyColor = matDef.colorHex;
-  let bodyRough = matDef.roughness;
+  const bodyRecipe = MATERIAL_TEXTURE_RECIPES[matDef.id];
+  const bodyTexSet = pbrLib.getMaterialTexture(matDef.id);
+  let bodyColor = 0xffffff;
+  let bodyRough = 1.0;
   let bodyMetal = matDef.metalness;
   let bodyClearcoat = matDef.clearcoat ?? 0;
   let bodyIridescence = 0;
-  let bodyPbr = getBodyPbrKind(matDef.id);
-  let bodyUseAlbedo =
-    bodyPbr === 'carbon_weave' || bodyPbr === 'chronos_lattice' || bodyPbr === 'metaglass' || bodyPbr === 'cast_zinc';
+  const bodyPbr = getBodyPbrKind(matDef.id);
 
   if (stats.equippedCoatingId === 'eq_coat_anodize') {
-    bodyRough = Math.min(0.65, bodyRough * 1.12);
+    bodyRough = 1.0;
     bodyClearcoat = Math.max(bodyClearcoat, 0.28);
   } else if (stats.equippedCoatingId === 'eq_coat_dlc') {
-    const tmp = new THREE.Color(bodyColor).lerp(new THREE.Color(0x1b1f26), 0.62);
-    bodyColor = tmp.getHex();
-    bodyRough = 0.14;
-    bodyMetal = 0.88;
+    // Dark DLC tint preserves underlying unique material texture grain on all tiers
+    bodyColor = 0x525a66;
+    bodyRough = 0.58;
+    bodyMetal = 0.92;
     bodyClearcoat = 1.0;
-    bodyUseAlbedo = false;
   } else if (stats.equippedCoatingId === 'eq_coat_vacuum') {
-    // Refined PVD vapor-deposited optical coating (subtle realistic sheen, zero neon green foil)
-    bodyRough = 0.08;
+    // Refined PVD vapor-deposited optical coating (subtle realistic sheen, preserves unique texture)
+    bodyRough = 0.45;
     bodyClearcoat = 1.0;
     bodyIridescence = 0.44;
   }
@@ -900,7 +953,7 @@ export function buildUniqueSpinnerModel(
   // Body surface finishing & alloy treatment affect the spinner body ONLY
   if (sc.bodyFinishTier > 0) {
     const f = sc.bodyFinishTier / 10;
-    bodyRough = Math.max(0.06, bodyRough * (1 - f * 0.58));
+    bodyRough = Math.max(0.32, bodyRough * (1 - f * 0.45));
     bodyClearcoat = Math.min(1.0, Math.max(bodyClearcoat, f * 0.65));
   }
   if (sc.alloyTier > 0 && bodyMetal > 0.25) {
@@ -925,9 +978,18 @@ export function buildUniqueSpinnerModel(
     iridescenceIOR: 1.72,
     emissive: matDef.emissiveHex,
     emissiveIntensity: matDef.emissiveIntensity,
+    texSet: bodyTexSet,
+    directRoughness: true,
     pbr: bodyPbr,
-    bumpScale: bodyPbr === 'chronos_lattice' ? 0.022 : bodyPbr === 'carbon_weave' ? 0.016 : bodyPbr === 'cast_zinc' ? 0.015 : 0.008,
-    useAlbedoMap: bodyUseAlbedo,
+    bumpScale:
+      bodyRecipe?.pattern === 'chronos_lattice'
+        ? 0.022
+        : bodyRecipe?.pattern === 'carbon_weave'
+          ? 0.016
+          : bodyRecipe && bodyRecipe.bumpContrast >= 0.65
+            ? 0.016
+            : 0.01,
+    useAlbedoMap: true,
   });
 
   const accentMaterial = makeMat({
@@ -955,7 +1017,7 @@ export function buildUniqueSpinnerModel(
   // while opening crisp CNC chamfers on both top and bottom faces.
   const bodyShape = createBodySilhouette(bodyId, arms, outlineSamples, boreTopR, bevelS);
 
-  const bodyUvScale = getMaterialUvScale(bodyPbr);
+  const bodyUvScale = bodyRecipe?.uvScale ?? getMaterialUvScale(bodyPbr);
   const accentUvScale = getMaterialUvScale('brushed_metal');
 
   const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
@@ -1191,10 +1253,10 @@ export function buildUniqueSpinnerModel(
                 ? makeMat({ color: 0xd4dce6, roughness: 0.18, metalness: 0.96, pbr: 'brushed_metal', bumpScale: 0.006 })
                 : sc.collarTier >= 1
                   ? makeMat({ color: 0x9aa4b0, roughness: 0.28, metalness: 0.92, pbr: 'brushed_metal', bumpScale: 0.009 })
-                  : matDef.id === 'brass_c360'
-                    ? makeMat({ color: 0xdca84a, roughness: 0.2, metalness: 0.96, pbr: 'brass_copper', bumpScale: 0.009 })
-                    : matDef.id === 'copper_c110'
-                      ? makeMat({ color: 0xc8744a, roughness: 0.22, metalness: 0.96, pbr: 'brass_copper', bumpScale: 0.009 })
+                  : matDef.id === 'brass_c360' || matDef.id === 'gold_18k'
+                    ? makeMat({ color: matDef.id === 'gold_18k' ? 0xf2cd6a : 0xdca84a, roughness: 0.18, metalness: 0.98, pbr: 'brass_copper', bumpScale: 0.008 })
+                    : matDef.id === 'copper_c110' || matDef.id === 'phosphor_bronze' || matDef.id === 'beryllium_copper'
+                      ? makeMat({ color: matDef.id === 'copper_c110' ? 0xc8744a : matDef.id === 'phosphor_bronze' ? 0xb5804d : 0xd69a5e, roughness: 0.2, metalness: 0.96, pbr: 'brass_copper', bumpScale: 0.008 })
                       : matDef.id === 'plastic_abs'
                         ? makeMat({ color: 0x343a44, roughness: 0.56, metalness: 0.14, pbr: 'plastic_molded', bumpScale: 0.008 })
                         : makeMat({ color: 0x6d7580, roughness: 0.36, metalness: 0.84, pbr: 'brushed_metal', bumpScale: 0.009 });
@@ -1557,74 +1619,198 @@ export function buildUniqueSpinnerModel(
   }
 
   // ── 4. INDEPENDENT BEARING SUB-COMPONENTS (RACE, BALLS, CAGE, LUBE, SEALS) ──
-  // Each sub-component resolves strictly from its own upgrade tier first, then equipped bearing preset.
-  const raceUseRust = sc.raceTier === 0 && isRustedBearing;
-  const raceMat = sc.raceTier > 0
-    ? (() => {
-        switch (sc.raceTier) {
-          case 1: return makeMat({ color: 0x5c6470, roughness: 0.42, metalness: 0.88, pbr: 'brushed_metal', bumpScale: 0.012, side: THREE.DoubleSide });
-          case 2: return makeMat({ color: 0x9aa4b0, roughness: 0.28, metalness: 0.94, pbr: 'radial_lathe', bumpScale: 0.008, side: THREE.DoubleSide });
-          case 3: return makeMat({ color: 0xcfd8e3, roughness: 0.18, metalness: 0.97, pbr: 'radial_lathe', bumpScale: 0.006, side: THREE.DoubleSide });
-          case 4: return makeMat({ color: 0xdde5ee, roughness: 0.13, metalness: 0.98, pbr: 'radial_lathe', bumpScale: 0.005, side: THREE.DoubleSide });
-          case 5: return makeMat({ color: 0xb6c6d8, roughness: 0.11, metalness: 0.98, pbr: 'radial_lathe', bumpScale: 0.004, side: THREE.DoubleSide });
-          case 6: return makeMat({ color: 0xeaf0f7, roughness: 0.08, metalness: 0.99, pbr: 'radial_lathe', clearcoat: 0.55, bumpScale: 0.003, side: THREE.DoubleSide });
-          case 7: return makeMat({ color: 0x95b8d1, roughness: 0.1, metalness: 0.98, pbr: 'radial_lathe', clearcoat: 0.65, bumpScale: 0.003, side: THREE.DoubleSide });
-          case 8: return makeMat({ color: 0xeef1f5, roughness: 0.08, metalness: 0.14, pbr: 'ceramic_glass', clearcoat: 1.0, bumpScale: 0.003, side: THREE.DoubleSide });
-          case 9: return makeMat({ color: 0xd9b36c, roughness: 0.12, metalness: 0.98, pbr: 'radial_lathe', clearcoat: 0.8, bumpScale: 0.004, side: THREE.DoubleSide });
-          default: return makeMat({ color: 0xf2b55c, roughness: 0.08, metalness: 1.0, pbr: 'chronos_lattice', bumpScale: 0.006, clearcoat: 0.95, emissive: 0x5c3c0e, emissiveIntensity: 0.4, side: THREE.DoubleSide });
-        }
-      })()
-    : isRustedBearing
+  // Every bearing core renders its own dedicated procedural texture set on ALL material tiers.
+  // Rusty 608 Hardware Bearing ALWAYS remains visibly rusty regardless of sub-component upgrades.
+  const bearingRecipe = BEARING_TEXTURE_RECIPES[stats.equippedBearingId];
+  const bearingTexSet = pbrLib.getBearingTexture(stats.equippedBearingId);
+  const metalBearingVisual = METAL_BEARING_VISUALS[stats.equippedBearingId] ?? null;
+  const raceUseRust = isRustedBearing;
+  const bearingBump = isRustedBearing
+    ? 0.032
+    : bearingRecipe?.pattern === 'chronos_lattice'
+      ? 0.018
+      : bearingRecipe && bearingRecipe.bumpContrast >= 0.6
+        ? 0.014
+        : 0.008;
+
+  const raceMat = isRustedBearing
+    ? makeMat({
+        color: 0xffffff,
+        roughness: 1.0,
+        metalness: 0.55,
+        clearcoat: 0,
+        texSet: bearingTexSet,
+        directRoughness: true,
+        pbr: 'rusty',
+        useAlbedoMap: true,
+        bumpScale: bearingBump,
+        side: THREE.DoubleSide,
+      })
+    : metalBearingVisual
       ? makeMat({
           color: 0xffffff,
           roughness: 1.0,
-          metalness: 0.8,
-          pbr: 'rusty',
+          metalness: metalBearingVisual.raceMetal,
+          texSet: bearingTexSet,
+          directRoughness: true,
           useAlbedoMap: true,
-          bumpScale: 0.032,
+          bumpScale: bearingBump,
+          clearcoat: metalBearingVisual.raceRough <= 0.12 ? 0.55 : 0.12,
           side: THREE.DoubleSide,
         })
       : isChromeBearing
-        ? makeMat({ color: 0xd8dfe8, roughness: 0.1, metalness: 0.99, pbr: 'radial_lathe', bumpScale: 0.005, side: THREE.DoubleSide })
+        ? makeMat({
+            color: 0xffffff,
+            roughness: sc.raceTier >= 9 ? 0.72 : sc.raceTier >= 6 ? 0.82 : 1.0,
+            metalness: 0.99,
+            texSet: bearingTexSet,
+            directRoughness: true,
+            useAlbedoMap: true,
+            clearcoat: sc.raceTier >= 6 ? 0.55 : 0.18,
+            bumpScale: bearingBump,
+            side: THREE.DoubleSide,
+          })
         : isHybridBearing
-          ? makeMat({ color: 0x7a8594, roughness: 0.18, metalness: 0.95, pbr: 'radial_lathe', bumpScale: 0.005, side: THREE.DoubleSide })
+          ? makeMat({
+              color: 0xffffff,
+              roughness: sc.raceTier >= 6 ? 0.78 : 1.0,
+              metalness: 0.95,
+              texSet: bearingTexSet,
+              directRoughness: true,
+              useAlbedoMap: true,
+              clearcoat: sc.raceTier >= 6 ? 0.48 : 0.18,
+              bumpScale: bearingBump,
+              side: THREE.DoubleSide,
+            })
           : isFullCeramicBearing
-            ? makeMat({ color: 0xeef1f5, roughness: 0.09, metalness: 0.12, clearcoat: 1.0, pbr: 'ceramic_glass', bumpScale: 0.004, side: THREE.DoubleSide })
+            ? makeMat({
+                color: 0xffffff,
+                roughness: 0.9,
+                metalness: 0.12,
+                clearcoat: 1.0,
+                texSet: bearingTexSet,
+                directRoughness: true,
+                useAlbedoMap: true,
+                bumpScale: bearingBump,
+                side: THREE.DoubleSide,
+              })
             : isMaglevBearing
-              ? makeMat({ color: 0x4b93b8, roughness: 0.16, metalness: 0.94, pbr: 'anodized_metal', bumpScale: 0.005, emissive: 0x164a66, emissiveIntensity: 0.55, side: THREE.DoubleSide })
-              : makeMat({ color: 0xf2b55c, roughness: 0.1, metalness: 1.0, pbr: 'chronos_lattice', bumpScale: 0.006, clearcoat: 0.9, emissive: 0x5c3c0e, emissiveIntensity: 0.45, side: THREE.DoubleSide });
+              ? makeMat({
+                  color: 0xffffff,
+                  roughness: 0.92,
+                  metalness: 0.94,
+                  texSet: bearingTexSet,
+                  directRoughness: true,
+                  useAlbedoMap: true,
+                  bumpScale: bearingBump,
+                  emissive: 0x164a66,
+                  emissiveIntensity: 0.55,
+                  side: THREE.DoubleSide,
+                })
+              : makeMat({
+                  color: 0xffffff,
+                  roughness: 0.9,
+                  metalness: 1.0,
+                  texSet: bearingTexSet,
+                  directRoughness: true,
+                  useAlbedoMap: true,
+                  bumpScale: bearingBump,
+                  clearcoat: 0.9,
+                  emissive: 0x5c3c0e,
+                  emissiveIntensity: 0.45,
+                  side: THREE.DoubleSide,
+                });
 
-  const ballUseRust = sc.ballTier === 0 && isRustedBearing;
-  const polishFactor = sc.ballFinishTier > 0 ? Math.max(0.38, 1 - sc.ballFinishTier * 0.062) : 1.0;
+  const ballUseRust = isRustedBearing;
+  const polishFactor = sc.ballFinishTier > 0 ? Math.max(0.45, 1 - sc.ballFinishTier * 0.055) : 1.0;
   const ballClearcoat = sc.ballFinishTier > 0 ? Math.min(1.0, 0.25 + sc.ballFinishTier * 0.075) : 0;
-  const ballMat = sc.ballTier > 0
-    ? (() => {
-        switch (sc.ballTier) {
-          case 1: return makeMat({ color: 0x6f7782, roughness: 0.38 * polishFactor, metalness: 0.92, clearcoat: ballClearcoat, pbr: 'brushed_metal', bumpScale: 0.008 });
-          case 2: return makeMat({ color: 0xeaf0f7, roughness: 0.08 * polishFactor, metalness: 1.0, clearcoat: Math.max(0.8, ballClearcoat), pbr: 'lapped_mirror', bumpScale: 0.002 });
-          case 3: return makeMat({ color: 0xdce1e6, roughness: 0.11 * polishFactor, metalness: 0.98, clearcoat: Math.max(0.75, ballClearcoat), pbr: 'lapped_mirror', bumpScale: 0.002 });
-          case 4: return makeMat({ color: 0xb0c2d4, roughness: 0.09 * polishFactor, metalness: 0.98, clearcoat: Math.max(0.8, ballClearcoat), pbr: 'lapped_mirror', bumpScale: 0.002 });
-          case 5: return makeMat({ color: 0x454b54, roughness: 0.08 * polishFactor, metalness: 0.97, clearcoat: Math.max(0.85, ballClearcoat), pbr: 'lapped_mirror', bumpScale: 0.002 });
-          case 6: return makeMat({ color: 0x181b20, roughness: 0.06 * polishFactor, metalness: 0.25, clearcoat: 1.0, pbr: 'ceramic_glass', bumpScale: 0.002 });
-          case 7: return makeMat({ color: 0xf4f6f9, roughness: 0.05 * polishFactor, metalness: 0.08, clearcoat: 1.0, pbr: 'ceramic_glass', bumpScale: 0.002 });
-          case 8: return makeMat({ color: 0x82c4ed, roughness: 0.04, metalness: 0.18, clearcoat: 1.0, iridescence: 0.75, pbr: 'ceramic_glass', bumpScale: 0.0018 });
-          case 9: return makeMat({ color: 0xe4f5ff, roughness: 0.03, metalness: 0.32, clearcoat: 1.0, iridescence: 1.0, pbr: 'lapped_mirror', bumpScale: 0.0015 });
-          default: return makeMat({ color: 0xffe09c, roughness: 0.05, metalness: 1.0, pbr: 'chronos_lattice', bumpScale: 0.005, emissive: 0xd99b43, emissiveIntensity: 0.75 });
-        }
-      })()
-    : isRustedBearing
-      ? makeMat({ color: 0xffffff, roughness: 0.9 * polishFactor, metalness: 0.6, clearcoat: ballClearcoat, pbr: 'rusty', useAlbedoMap: true, bumpScale: 0.025 })
+  const ballMat = isRustedBearing
+    ? makeMat({
+        color: 0xffffff,
+        roughness: 1.0,
+        metalness: 0.5,
+        clearcoat: 0,
+        texSet: bearingTexSet,
+        directRoughness: true,
+        pbr: 'rusty',
+        useAlbedoMap: true,
+        bumpScale: 0.028,
+      })
+    : metalBearingVisual
+      ? makeMat({
+          color: stats.equippedBearingId === 'eq_br_tungsten_carbide' ? 0x8f98a6 : 0xffffff,
+          roughness: Math.max(0.32, polishFactor * 0.8),
+          metalness: metalBearingVisual.ballMetal,
+          clearcoat: Math.max(metalBearingVisual.ballRough <= 0.1 ? 0.75 : 0.24, ballClearcoat * 0.8),
+          texSet: bearingTexSet,
+          directRoughness: true,
+          useAlbedoMap: true,
+          bumpScale: Math.max(0.004, bearingBump * 0.7),
+        })
       : isChromeBearing
-        ? makeMat({ color: 0xeaf0f7, roughness: 0.05 * polishFactor, metalness: 1.0, clearcoat: Math.max(0.8, ballClearcoat), pbr: 'lapped_mirror', bumpScale: 0.002 })
+        ? makeMat({
+            color: sc.ballTier >= 6 ? 0x3b424c : 0xffffff,
+            roughness: Math.max(0.3, polishFactor * 0.75),
+            metalness: sc.ballTier >= 6 ? 0.28 : 1.0,
+            clearcoat: Math.max(0.8, ballClearcoat),
+            iridescence: sc.ballTier >= 8 ? 0.7 : 0,
+            texSet: bearingTexSet,
+            directRoughness: true,
+            useAlbedoMap: true,
+            bumpScale: 0.005,
+          })
         : isHybridBearing
-          ? makeMat({ color: 0x181b20, roughness: 0.06 * polishFactor, metalness: 0.25, clearcoat: 1.0, pbr: 'ceramic_glass', bumpScale: 0.002 })
+          ? makeMat({
+              // Keep dark Si3N4 ceramic ball contrast while retaining the bearing's unique texture
+              color: 0x454c57,
+              roughness: Math.max(0.28, polishFactor * 0.72),
+              metalness: 0.25,
+              clearcoat: 1.0,
+              texSet: bearingTexSet,
+              directRoughness: true,
+              useAlbedoMap: true,
+              bumpScale: 0.005,
+            })
           : isFullCeramicBearing
-            ? makeMat({ color: 0xf5f6f8, roughness: 0.05 * polishFactor, metalness: 0.08, clearcoat: 1.0, pbr: 'ceramic_glass', bumpScale: 0.002 })
+            ? makeMat({
+                color: 0xffffff,
+                roughness: Math.max(0.28, polishFactor * 0.7),
+                metalness: 0.08,
+                clearcoat: 1.0,
+                texSet: bearingTexSet,
+                directRoughness: true,
+                useAlbedoMap: true,
+                bumpScale: 0.004,
+              })
             : isMaglevBearing
-              ? makeMat({ color: 0x89d3f2, roughness: 0.08, metalness: 0.88, pbr: 'anodized_metal', bumpScale: 0.002, emissive: 0x2279a3, emissiveIntensity: 0.65 })
-              : makeMat({ color: 0xffe09c, roughness: 0.05, metalness: 1.0, pbr: 'chronos_lattice', bumpScale: 0.005, emissive: 0xd99b43, emissiveIntensity: 0.85 });
+              ? makeMat({
+                  color: 0xcceeff,
+                  roughness: 0.62,
+                  metalness: 0.88,
+                  clearcoat: 0.85,
+                  texSet: bearingTexSet,
+                  directRoughness: true,
+                  useAlbedoMap: true,
+                  bumpScale: 0.006,
+                  emissive: 0x2279a3,
+                  emissiveIntensity: 0.65,
+                })
+              : makeMat({
+                  color: 0xffe8b0,
+                  roughness: 0.52,
+                  metalness: 1.0,
+                  clearcoat: 0.9,
+                  texSet: bearingTexSet,
+                  directRoughness: true,
+                  useAlbedoMap: true,
+                  bumpScale: 0.008,
+                  emissive: 0xd99b43,
+                  emissiveIntensity: 0.85,
+                });
 
-  const raceUvScale = raceUseRust ? getMaterialUvScale('rusty') : getMaterialUvScale('radial_lathe');
+  const raceUvScale =
+    bearingRecipe?.uvScale ??
+    (raceUseRust ? getMaterialUvScale('rusty') : getMaterialUvScale(metalBearingVisual?.racePbr ?? 'radial_lathe'));
   if ('side' in raceMat) raceMat.side = THREE.FrontSide;
   const raceFaceMat = raceMat;
 
@@ -1688,20 +1874,23 @@ export function buildUniqueSpinnerModel(
 
   // Subtle laser-etched designation ring on the flat ground top face of the outer race
   if (!raceUseRust && !isLowPoly) {
-    const faceLabel =
-      sc.raceTier >= 10 || isChronosBearing ? 'CHRONOS'
+    const faceLabel = metalBearingVisual
+      ? metalBearingVisual.label
+      : sc.raceTier >= 10 || isChronosBearing ? 'CHRONOS'
         : isMaglevBearing ? 'MAGLEV'
           : sc.raceTier >= 8 || isFullCeramicBearing ? 'ZRO2'
             : sc.raceTier >= 6 || isHybridBearing ? 'SI3N4'
               : 'ABEC-7';
-    const isDarkRace =
-      isMaglevBearing ||
-      (sc.raceTier === 0 && isHybridBearing) ||
-      sc.raceTier === 1;
+    const faceSpec = metalBearingVisual?.specText ?? 'R188-ISO';
+    const isDarkRace = metalBearingVisual
+      ? metalBearingVisual.isDark
+      : isMaglevBearing ||
+        (sc.raceTier === 0 && isHybridBearing) ||
+        sc.raceTier === 1;
     const faceDecal = tagPart(new THREE.Mesh(
       new THREE.RingGeometry(bOuterLandR + 0.012, bOuterR - bChamfer - 0.002, radialSegs),
       new THREE.MeshBasicMaterial({
-        map: getBearingFaceMarkingTexture(faceLabel, isDarkRace),
+        map: getBearingFaceMarkingTexture(faceLabel, isDarkRace, faceSpec),
         transparent: true,
         depthWrite: false,
         polygonOffset: true,
@@ -1754,7 +1943,7 @@ export function buildUniqueSpinnerModel(
       isLowPoly ? 6 : Math.max(16, Math.floor(segs * 0.65)),
     ),
     bBallR,
-    ballUseRust ? getMaterialUvScale('rusty') * 2.2 : 1.0,
+    ballUseRust ? getMaterialUvScale('rusty') * 2.2 : raceUvScale * 1.4,
   );
   const bearingBallsMesh = tagPart(new THREE.InstancedMesh(ballGeo, ballMat, ballCount), 'balls');
   const orbitR = bPitchR;
@@ -1771,34 +1960,47 @@ export function buildUniqueSpinnerModel(
   groups.cageGroup.add(bearingBallsMesh);
 
   // 4) Realistic scalloped snap-in crown / riveted ribbon cage (zero wire-through-balls!)
-  const cageUseRust = sc.cageTier === 0 && isRustedBearing;
-  const cageUvScale = cageUseRust ? getMaterialUvScale('rusty') : getMaterialUvScale('brushed_metal');
-  const retainerMat = sc.cageTier > 0
-    ? (() => {
-        switch (sc.cageTier) {
-          case 1: return makeMat({ color: 0x5c636e, roughness: 0.44, metalness: 0.86, pbr: 'brushed_metal', bumpScale: 0.01 });
-          case 2: return makeMat({ color: 0xa8b2be, roughness: 0.28, metalness: 0.94, pbr: 'brushed_metal', bumpScale: 0.008 });
-          case 3: return makeMat({ color: 0xc99c52, roughness: 0.24, metalness: 0.94, pbr: 'brass_copper', bumpScale: 0.007 });
-          case 4: return makeMat({ color: 0x3b424c, roughness: 0.5, metalness: 0.08, pbr: 'plastic_molded', bumpScale: 0.006 });
-          case 5: return makeMat({ color: 0xdce4ec, roughness: 0.34, metalness: 0.05, pbr: 'polymer_matte', bumpScale: 0.005 });
-          case 6: return makeMat({ color: 0xe6d6bf, roughness: 0.32, metalness: 0.08, pbr: 'polymer_matte', bumpScale: 0.005 });
-          case 7: return makeMat({ color: 0x8ea0b2, roughness: 0.2, metalness: 0.95, pbr: 'brushed_metal', bumpScale: 0.005 });
-          case 8: return makeMat({ color: 0x4e89ae, roughness: 0.22, metalness: 0.94, clearcoat: 0.4, pbr: 'anodized_metal', bumpScale: 0.006 });
-          case 9: return makeMat({ color: 0xd99b43, roughness: 0.2, metalness: 0.96, clearcoat: 0.45, pbr: 'brass_copper', bumpScale: 0.006 });
-          default: return makeMat({ color: 0x72d8ff, roughness: 0.16, metalness: 0.92, pbr: 'radial_lathe', bumpScale: 0.005, emissive: 0x1a5f80, emissiveIntensity: 0.55 });
-        }
-      })()
-    : isRustedBearing
-      ? makeMat({ color: 0xffffff, roughness: 0.92, metalness: 0.4, pbr: 'rusty', useAlbedoMap: true, bumpScale: 0.028 })
-      : isChromeBearing
-        ? makeMat({ color: 0xc99c52, roughness: 0.25, metalness: 0.94, pbr: 'brass_copper', bumpScale: 0.006 })
-        : isHybridBearing
-          ? makeMat({ color: 0x3b424c, roughness: 0.32, metalness: 0.9, pbr: 'brushed_metal', bumpScale: 0.006 })
-          : isFullCeramicBearing
-            ? makeMat({ color: 0xe6d6bf, roughness: 0.36, metalness: 0.1, pbr: 'polymer_matte', bumpScale: 0.005 })
-            : isMaglevBearing
-              ? makeMat({ color: 0x62a8d1, roughness: 0.18, metalness: 0.95, pbr: 'anodized_metal', bumpScale: 0.005, emissive: 0x1a5f80, emissiveIntensity: 0.5 })
-              : makeMat({ color: 0xf2b55c, roughness: 0.14, metalness: 1.0, pbr: 'radial_lathe', bumpScale: 0.005, emissive: 0x805110, emissiveIntensity: 0.65 });
+  const cageUseRust = isRustedBearing;
+  const cageUvScale = raceUvScale;
+  const cageTintHex = (() => {
+    if (isRustedBearing) return 0xffffff;
+    if (stats.equippedBearingId === 'eq_br_tungsten_carbide') return 0xf2d08a;
+    if (stats.equippedBearingId === 'eq_br_m50_tool' || stats.equippedBearingId === 'eq_br_inconel') return 0xe8c896;
+    if (
+      stats.equippedBearingId === 'eq_br_aluminum' ||
+      stats.equippedBearingId === 'eq_br_titanium' ||
+      stats.equippedBearingId === 'eq_br_invar' ||
+      stats.equippedBearingId === 'eq_br_osmium'
+    ) {
+      return 0xaec8e0;
+    }
+    if (isChromeBearing) return 0xe8d0a0;
+    if (isFullCeramicBearing) return 0xebe0ce;
+    return 0xd6dce4;
+  })();
+  const retainerMat = isRustedBearing
+    ? makeMat({
+        color: 0xffffff,
+        roughness: 1.0,
+        metalness: 0.4,
+        clearcoat: 0,
+        texSet: bearingTexSet,
+        directRoughness: true,
+        pbr: 'rusty',
+        useAlbedoMap: true,
+        bumpScale: 0.028,
+      })
+    : makeMat({
+        color: cageTintHex,
+        roughness: 1.0,
+        metalness: metalBearingVisual ? metalBearingVisual.cageMetal : isFullCeramicBearing ? 0.1 : 0.92,
+        texSet: bearingTexSet,
+        directRoughness: true,
+        useAlbedoMap: true,
+        bumpScale: Math.max(0.006, bearingBump * 0.85),
+        emissive: isMaglevBearing ? 0x1a5f80 : isChronosBearing ? 0x805110 : 0x000000,
+        emissiveIntensity: isMaglevBearing ? 0.5 : isChronosBearing ? 0.65 : 0,
+      });
 
   // Continuous precision backing spine ring cleanly BELOW balls (y = -0.118..-0.095, zero ball clipping)
   const cageInR = bInnerLandR + 0.015; // 0.339
@@ -1841,16 +2043,19 @@ export function buildUniqueSpinnerModel(
   const bridgesInst = tagPart(new THREE.InstancedMesh(bridgeGeo, retainerMat, ballCount), 'cage');
   const showRivets =
     isMicro && (
-      sc.cageTier === 1 || sc.cageTier === 2 || sc.cageTier === 3 || sc.cageTier >= 7 ||
-      (sc.cageTier === 0 && (isRustedBearing || isChromeBearing || isHybridBearing))
+      isRustedBearing || Boolean(metalBearingVisual) || sc.cageTier === 1 || sc.cageTier === 2 || sc.cageTier === 3 || sc.cageTier >= 7 ||
+      (sc.cageTier === 0 && (isChromeBearing || isHybridBearing))
     );
   const rivetMat = showRivets
     ? makeMat({
-        color: isRustedBearing && sc.cageTier === 0 ? 0x6e472c : (sc.cageTier === 3 || (sc.cageTier === 0 && isChromeBearing) ? 0xe0b25c : 0xd2dae4),
-        roughness: isRustedBearing && sc.cageTier === 0 ? 0.85 : 0.22,
-        metalness: isRustedBearing && sc.cageTier === 0 ? 0.45 : 0.96,
-        pbr: isRustedBearing && sc.cageTier === 0 ? 'rusty' : 'lapped_mirror',
-        bumpScale: 0.004,
+        color: isRustedBearing ? 0xffffff : cageTintHex,
+        roughness: isRustedBearing ? 1.0 : 0.85,
+        metalness: isRustedBearing ? 0.45 : 0.96,
+        texSet: bearingTexSet,
+        directRoughness: true,
+        pbr: isRustedBearing ? 'rusty' : undefined,
+        useAlbedoMap: true,
+        bumpScale: isRustedBearing ? 0.018 : 0.006,
       })
     : null;
   const rivetGeo = rivetMat ? new THREE.SphereGeometry(0.015, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55) : null;

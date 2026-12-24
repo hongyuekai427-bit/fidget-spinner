@@ -22,6 +22,7 @@ import {
   sampleCutscenePose,
 } from './cutscene';
 import { resolveGraphicsConfig } from './graphicsConfig';
+import { BEARING_TEXTURE_RECIPES, MATERIAL_TEXTURE_RECIPES } from './metalTextures';
 import {
   applyBrakeStop,
   applyFixedRevolutionReward,
@@ -37,6 +38,7 @@ import {
   computeBearingKinematics,
   computeEffectiveStats,
   computeSwipeStrength,
+  computeThermalFrictionStats,
   createDefaultSave,
   createInitialPhysics,
   equipBestLoadout,
@@ -557,41 +559,63 @@ test('bearing epicyclic kinematics enforce exact zero-slip rolling on inner and 
   }
 });
 
-test('unlockCategoryContent strictly unlocks only its own category and preserves active loadout', () => {
+test('unlockCategoryContent unlocks tier gates strictly within its category while consuming REV', () => {
+  // With 0 REV, nothing unlocks and no free upgrade levels are granted
+  const zeroSave = createDefaultSave();
+  zeroSave.currencies.revolutions = 0;
+  const zeroRes = unlockCategoryContent(zeroSave, 'bearings');
+  assert.equal(zeroRes.unlockedCount, 0);
+  assert.equal(zeroRes.revSpent, 0);
+  assert.ok(zeroRes.remainingLocked > 0);
+  assert.equal(zeroSave.unlockedTierIds.length, 0);
+  assert.equal(Object.keys(zeroSave.bearingUpgrades).length, 0);
+
+  // Partial REV unlocks only affordable lowest-tier gates and consumes exact REV
+  const partialSave = createDefaultSave();
+  partialSave.currencies.revolutions = 60;
+  const partialRes = unlockCategoryContent(partialSave, 'bearings');
+  assert.ok(partialRes.unlockedCount > 0);
+  assert.ok(partialRes.revSpent > 0 && partialRes.revSpent <= 60);
+  assert.equal(partialSave.currencies.revolutions, 60 - partialRes.revSpent);
+  assert.equal(partialSave.unlockedTierIds.length, partialRes.unlockedCount);
+  assert.equal(Object.keys(partialSave.bearingUpgrades).length, 0);
+  assert.equal(Object.keys(partialSave.bodyUpgrades).length, 0);
+
+  // Abundant REV unlocks all eligible bearing tier gates (respecting minPrestige) with exact REV deducted
   const bSave = createDefaultSave();
-  const initialEquipped = { ...bSave.equipped };
-  unlockCategoryContent(bSave, 'bearings');
-  assert.ok(BEARING_UPGRADES.every((n) => (bSave.bearingUpgrades[n.id] ?? 0) >= 1));
-  assert.ok(BEARING_UPGRADES.every((n) => bSave.unlockedTierIds.includes(n.id)));
+  bSave.prestigeTier = 5;
+  bSave.currencies.revolutions = 5_000_000;
+  const eligibleBearings = BEARING_UPGRADES.filter((n) => n.tier > 1);
+  const expectedBearingRev = eligibleBearings.reduce((acc, n) => acc + getTierUnlockRevCost(n.tier), 0);
+  const bRes = unlockCategoryContent(bSave, 'bearings');
+  assert.equal(bRes.unlockedCount, eligibleBearings.length);
+  assert.equal(bRes.revSpent, expectedBearingRev);
+  assert.equal(bSave.currencies.revolutions, 5_000_000 - expectedBearingRev);
+  assert.equal(Object.keys(bSave.bearingUpgrades).length, 0);
   assert.equal(Object.keys(bSave.bodyUpgrades).length, 0);
-  assert.equal(bSave.unlockedMaterials.length, 1);
-  assert.equal(bSave.unlockedEquipment.length, initialEquipped ? Object.keys(initialEquipped).length : 10);
-  assert.equal(Object.keys(bSave.evolutions).length, 0);
 
+  // Body & Weights category unlocks only body tier gates with REV (materials stay untouched)
   const wSave = createDefaultSave();
-  unlockCategoryContent(wSave, 'body');
-  assert.ok(BODY_UPGRADES.every((n) => (wSave.bodyUpgrades[n.id] ?? 0) >= 1));
-  assert.equal(wSave.unlockedMaterials.length, MATERIALS.length);
+  wSave.prestigeTier = 5;
+  wSave.currencies.revolutions = 5_000_000;
+  const eligibleBody = BODY_UPGRADES.filter((n) => n.tier > 1);
+  const expectedBodyRev = eligibleBody.reduce((acc, n) => acc + getTierUnlockRevCost(n.tier), 0);
+  const wRes = unlockCategoryContent(wSave, 'body');
+  assert.equal(wRes.unlockedCount, eligibleBody.length);
+  assert.equal(wRes.revSpent, expectedBodyRev);
+  assert.equal(wSave.unlockedMaterials.length, 1);
+  assert.equal(Object.keys(wSave.bodyUpgrades).length, 0);
   assert.equal(Object.keys(wSave.bearingUpgrades).length, 0);
-  assert.equal(wSave.selectedMaterialId, 'plastic_abs');
 
-  const eSave = createDefaultSave();
-  unlockCategoryContent(eSave, 'equipment');
-  assert.equal(eSave.unlockedEquipment.length, EQUIPMENT_ITEMS.length);
-  assert.deepEqual(eSave.equipped, initialEquipped);
-  assert.equal(Object.keys(eSave.bearingUpgrades).length, 0);
+  // Non-tier tabs perform no free unlocks
+  const eqSave = createDefaultSave();
+  eqSave.currencies.revolutions = 50000;
+  assert.equal(unlockCategoryContent(eqSave, 'equipment').unlockedCount, 0);
+  assert.equal(unlockCategoryContent(eqSave, 'evolution').unlockedCount, 0);
+  assert.equal(unlockCategoryContent(eqSave, 'engineering').unlockedCount, 0);
+  assert.equal(eqSave.currencies.revolutions, 50000);
 
-  const vSave = createDefaultSave();
-  unlockCategoryContent(vSave, 'evolution');
-  assert.ok(EVOLUTIONS.every((ev) => (vSave.evolutions[ev.id] ?? 0) >= 1));
-  assert.equal(Object.keys(vSave.bearingUpgrades).length, 0);
-
-  const nSave = createDefaultSave();
-  unlockCategoryContent(nSave, 'engineering');
-  assert.equal(nSave.unlockedTunings.length, EXPERIMENTAL_TUNINGS.length);
-  assert.ok(Object.values(nSave.calibrationLevels).every((v) => v >= 1));
-  assert.equal(Object.keys(nSave.bearingUpgrades).length, 0);
-
+  // Sandbox helper remains separate for test fixtures
   const allSave = createDefaultSave();
   unlockAllContent(allSave);
   assert.equal(allSave.unlockedTierIds.length, BEARING_UPGRADES.length + BODY_UPGRADES.length);
@@ -611,9 +635,9 @@ test('equipBestLoadout equips highest unlocked equipment and material while pres
   const noop = equipBestLoadout(save);
   assert.equal(noop.changedCount, 0);
 
-  // Unlock all equipment & body materials without auto-equipping
-  unlockCategoryContent(save, 'body');
-  unlockCategoryContent(save, 'equipment');
+  // Unlock all equipment & body materials explicitly without auto-equipping
+  save.unlockedMaterials = MATERIALS.map((m) => m.id);
+  save.unlockedEquipment = EQUIPMENT_ITEMS.map((e) => e.id);
   const expectedCount = previewEquipBestCount(save);
   assert.ok(expectedCount > 1);
 
@@ -707,7 +731,197 @@ test('prestige cutscene choreography levitates, triggers rings/shockwave, swaps 
   assert.equal(pEnd.flashOpacity, 0);
 });
 
+test('economy multipliers pool additively without runaway exponential SP inflation at endgame', async () => {
+  const { computePrestigeReward } = await import('./physics');
+  const { PRESTIGE_UPGRADES } = await import('./data/researchAndPrestige');
+  const starterSave = createDefaultSave();
+  const starterStats = computeEffectiveStats(starterSave);
+  assert.equal(starterStats.spinPointMult, 1);
+  assert.equal(starterStats.researchMult, 1);
+  assert.equal(starterStats.materialMult, 1);
 
+  // Max out every single category, level, stage, research node, and prestige tier
+  const maxed = createDefaultSave();
+  unlockAllContent(maxed);
+  for (const n of BEARING_UPGRADES) maxed.bearingUpgrades[n.id] = n.maxLevel;
+  for (const n of BODY_UPGRADES) maxed.bodyUpgrades[n.id] = n.maxLevel;
+  for (const eq of EQUIPMENT_ITEMS) maxed.equipmentLevels[eq.id] = eq.maxUpgradeLevel;
+  for (const ev of EVOLUTIONS) maxed.evolutions[ev.id] = ev.stages;
+  maxed.prestigeTier = 5;
+  for (const pu of PRESTIGE_UPGRADES) maxed.prestigeUpgrades[pu.id] = pu.maxLevel;
+  equipBestLoadout(maxed);
 
+  const maxedStats = computeEffectiveStats(maxed);
+  // Previously SP exploded to >1e30x; now it stays firmly in realistic progression range
+  assert.ok(maxedStats.spinPointMult > 50 && maxedStats.spinPointMult < 500, `Expected balanced SP mult, got ${maxedStats.spinPointMult}`);
+  assert.ok(maxedStats.researchMult > 10 && maxedStats.researchMult < 150, `Expected balanced RD mult, got ${maxedStats.researchMult}`);
+  assert.ok(maxedStats.materialMult > 8 && maxedStats.materialMult < 120, `Expected balanced MAT mult, got ${maxedStats.materialMult}`);
+  // Keep SP within a healthy ratio relative to RD and MAT
+  assert.ok(maxedStats.spinPointMult / maxedStats.researchMult < 12, 'SP mult must not dwarf RD mult');
+  assert.ok(maxedStats.spinPointMult / maxedStats.materialMult < 18, 'SP mult must not dwarf MAT mult');
 
+  // Even a legacy save with astronomical lifetime SP gets a bounded prestige bonus
+  maxed.stats.lifetimeSpinPoints = 1e24;
+  const ptReward = computePrestigeReward(maxed);
+  assert.ok(ptReward <= 80, `Expected bounded PT reward, got ${ptReward}`);
+});
 
+test('Air-Jet overdrive exceeds hand-flick RPM cap, heats uncapped to radiative equilibrium, and accelerates wear', async () => {
+  const {
+    AMBIENT_TEMP_C,
+    applyAirJetBoost,
+    applyBearingCleanCompletion,
+    computeThermalFrictionStats,
+  } = await import('./physics');
+
+  const save = createDefaultSave();
+  const stats = computeEffectiveStats(save);
+
+  const jetPhys = createInitialPhysics(save);
+  const coastPhys = createInitialPhysics(save);
+  applyManualSpin(coastPhys, stats, 'power', 1.05);
+  const startCond = jetPhys.bearingCondition;
+
+  // Hold air-jet for 20 seconds in 0.05s steps to check uncapped rise + realistic radiative equilibrium
+  let tempAt10 = 0;
+  for (let i = 0; i < 400; i++) {
+    applyAirJetBoost(jetPhys, stats, 0.05, 1);
+    stepPhysics(jetPhys, stats, 0.05, 'power');
+    stepPhysics(coastPhys, stats, 0.05, 'power');
+    if (i === 199) tempAt10 = jetPhys.temperatureC;
+  }
+
+  assert.ok(
+    jetPhys.rpm > stats.maxRpm * 1.15,
+    `Expected Air-Jet RPM (${jetPhys.rpm.toFixed(0)}) to exceed hand-flick maxRpm (${stats.maxRpm.toFixed(0)})`,
+  );
+  // Temperature is uncapped and climbs naturally past 95°C under sustained air overdrive
+  assert.ok(jetPhys.temperatureC > 110, `Expected uncapped temp > 110°C, got ${jetPhys.temperatureC}`);
+  assert.ok(Number.isFinite(jetPhys.temperatureC) && jetPhys.temperatureC < 600, `Expected physical radiative equilibrium, got ${jetPhys.temperatureC}`);
+  // Convection + T⁴ radiation naturally flattens climb rate as temp approaches steady state
+  assert.ok(jetPhys.temperatureC - tempAt10 < tempAt10 - AMBIENT_TEMP_C, 'Radiative cooling should flatten temperature climb toward equilibrium');
+
+  assert.ok(
+    startCond - jetPhys.bearingCondition > (startCond - coastPhys.bearingCondition) * 3,
+    'Air-jet should wear bearings significantly faster than normal coasting',
+  );
+
+  // Verify material-specific linear thermal expansion ΔD = D₀ · α · ΔT (608 = 22mm steel vs R188 = 12.7mm ceramic)
+  const steel608 = computeThermalFrictionStats({ temperatureC: 124 }, stats);
+  assert.equal(steel608.bearingSpec, '608');
+  assert.equal(steel608.bearingDiameterMm, 22);
+  assert.ok(Math.abs(steel608.expansionMicrons - 25.3) < 0.2, `Expected 608 ΔD ≈ 25.3µm for ΔT=100°C, got ${steel608.expansionMicrons}`);
+
+  const cerSave = createDefaultSave();
+  cerSave.equipped.bearing = 'eq_br_hybrid';
+  const cerStats = computeEffectiveStats(cerSave);
+  const ceramicR188 = computeThermalFrictionStats({ temperatureC: 124 }, cerStats);
+  assert.equal(ceramicR188.bearingSpec, 'R188');
+  assert.equal(ceramicR188.bearingDiameterMm, 12.7);
+  assert.ok(ceramicR188.expansionMicrons < steel608.expansionMicrons * 0.4, 'Ceramic R188 should expand far less than steel 608');
+  assert.ok(ceramicR188.thermalFrictionPct < steel608.thermalFrictionPct, 'Lower CTE ceramic should incur less thermal friction');
+
+  // Completing Clean Bearing mini-game restores 100% condition and cools to ambient
+  applyBearingCleanCompletion(jetPhys, save);
+  assert.equal(jetPhys.bearingCondition, 100);
+  assert.equal(jetPhys.mechanicalCondition, 100);
+  assert.equal(jetPhys.temperatureC, AMBIENT_TEMP_C);
+  assert.equal(save.bearingCondition, 100);
+  assert.equal(save.stats.totalMaintenanceCount, 1);
+});
+
+test('Clean Bearing mini-game helpers advance Soak/Dry holds and scrub grime spots cleanly', async () => {
+  const {
+    advanceHoldStepProgress,
+    createBearingGrimeSpots,
+    scrubGrimeAtPoint,
+  } = await import('./maintenance');
+
+  assert.equal(advanceHoldStepProgress(0, 0.5, 50), 7.5); // Clamps single dt spike at 0.15s
+  let pct = 0;
+  for (let i = 0; i < 5; i++) pct = advanceHoldStepProgress(pct, 0.1, 50);
+  assert.equal(pct, 25);
+  assert.equal(advanceHoldStepProgress(98, 0.1, 50), 100);
+
+  let spots = createBearingGrimeSpots(8, 40);
+  assert.equal(spots.length, 8);
+  let lastProgress = 0;
+  for (let i = 0; i < 8; i++) {
+    const s = spots[i];
+    const x = Math.cos(s.angleRad) * s.radiusNorm;
+    const y = Math.sin(s.angleRad) * s.radiusNorm;
+    for (let pass = 0; pass < 4; pass++) {
+      const res = scrubGrimeAtPoint(spots, x, y, 0.42, 0.45);
+      spots = res.spots;
+      lastProgress = res.progress;
+    }
+  }
+  assert.equal(Math.round(lastProgress), 100, `Expected all grime scrubbed clean, got ${lastProgress}`);
+});
+
+test('real-world metal roster covers popular metals with accurate CTE thermal expansion', () => {
+  assert.ok(MATERIALS.length >= 30, `Expected >=30 materials, got ${MATERIALS.length}`);
+  const matIds = new Set(MATERIALS.map((m) => m.id));
+  assert.equal(matIds.size, MATERIALS.length, 'Material IDs must be unique');
+
+  for (const requiredMat of [
+    'magnesium_az31', 'cast_iron', 'pewter_alloy', 'aluminum_6061', 'aluminum_7075',
+    'carbon_steel_1018', 'tool_steel_d2', 'stainless_316l', 'brass_c360', 'phosphor_bronze',
+    'beryllium_copper', 'copper_c110', 'lead_antimony', 'nickel_200', 'chromium_pure',
+    'cobalt_chrome', 'silver_925', 'titanium_grade5', 'invar_36', 'tantalum_pure',
+    'molybdenum_pure', 'tungsten_alloy', 'inconel_718', 'gold_18k', 'platinum_950',
+    'rhenium_pure', 'iridium_pure', 'osmium_pure',
+  ]) {
+    assert.ok(matIds.has(requiredMat), `Missing popular metal material: ${requiredMat}`);
+  }
+
+  const bearings = EQUIPMENT_ITEMS.filter((e) => e.slot === 'bearing');
+  assert.ok(bearings.length >= 22, `Expected >=22 bearing cores, got ${bearings.length}`);
+  const brIds = new Set(bearings.map((b) => b.id));
+  assert.equal(brIds.size, bearings.length, 'Bearing IDs must be unique');
+
+  const checkBearing = (id: string, expectedSpec: '608' | 'R188', expectedAlpha: number) => {
+    const s = createDefaultSave();
+    s.equipped.bearing = id;
+    const eff = computeEffectiveStats(s);
+    const t = computeThermalFrictionStats({ temperatureC: 124 }, eff);
+    assert.equal(t.bearingSpec, expectedSpec, `${id} spec`);
+    assert.ok(Math.abs(t.alphaPerC - expectedAlpha) < 1e-8, `${id} alpha expected ${expectedAlpha}, got ${t.alphaPerC}`);
+    return t;
+  };
+
+  const castIron608 = checkBearing('eq_br_cast_iron', '608', 10.5e-6);
+  const invar = checkBearing('eq_br_invar', 'R188', 1.2e-6);
+  const alum = checkBearing('eq_br_aluminum', 'R188', 23.0e-6);
+  const brass = checkBearing('eq_br_brass', 'R188', 19.0e-6);
+  const copper = checkBearing('eq_br_copper', 'R188', 16.5e-6);
+  const carbide = checkBearing('eq_br_tungsten_carbide', 'R188', 4.5e-6);
+
+  assert.equal(castIron608.bearingDiameterMm, 22.0);
+  assert.ok(invar.expansionMicrons < carbide.expansionMicrons);
+  assert.ok(carbide.expansionMicrons < copper.expansionMicrons);
+  assert.ok(copper.expansionMicrons < brass.expansionMicrons);
+  assert.ok(brass.expansionMicrons < alum.expansionMicrons);
+});
+
+test('every body material and bearing core has a dedicated uniquely seeded texture recipe', () => {
+  const seenSeeds = new Set<number>();
+  const validateRecipe = (id: string, recipe: (typeof MATERIAL_TEXTURE_RECIPES)[string] | undefined) => {
+    assert.ok(recipe, `Missing dedicated texture recipe for ${id}`);
+    assert.equal(recipe.id, id, `Recipe ID mismatch for ${id}`);
+    assert.ok(!seenSeeds.has(recipe.seed), `Duplicate texture seed ${recipe.seed} for ${id}`);
+    seenSeeds.add(recipe.seed);
+    assert.ok(recipe.roughMin >= 0 && recipe.roughMin <= recipe.roughMax && recipe.roughMax <= 1, `${id} roughness range`);
+    assert.ok(recipe.metalMin >= 0 && recipe.metalMin <= recipe.metalMax && recipe.metalMax <= 1, `${id} metalness range`);
+    assert.ok(recipe.uvScale > 0 && recipe.grainStrength > 0, `${id} uvScale/grainStrength`);
+  };
+
+  for (const mat of MATERIALS) {
+    validateRecipe(mat.id, MATERIAL_TEXTURE_RECIPES[mat.id]);
+  }
+  const bearings = EQUIPMENT_ITEMS.filter((e) => e.slot === 'bearing');
+  for (const br of bearings) {
+    validateRecipe(br.id, BEARING_TEXTURE_RECIPES[br.id]);
+  }
+  assert.equal(seenSeeds.size, MATERIALS.length + bearings.length);
+});

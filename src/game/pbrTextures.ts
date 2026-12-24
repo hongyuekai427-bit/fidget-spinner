@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  BEARING_TEXTURE_RECIPES,
+  MATERIAL_TEXTURE_RECIPES,
+  MaterialTextureRecipe,
+} from './metalTextures';
 
 export interface PbrTextureSet {
   map: THREE.CanvasTexture;
@@ -1186,8 +1191,275 @@ function buildLabSlateSet(size: number, maxAniso: number): PbrTextureSet {
   };
 }
 
+function hexToRgbTuple(hex: number): [number, number, number] {
+  return [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+}
+
+function buildRecipeTextureSet(
+  recipe: MaterialTextureRecipe,
+  size: number,
+  maxAniso: number,
+): PbrTextureSet {
+  if (recipe.pattern === 'rust_oxide') return buildRustySet(size, maxAniso);
+  if (recipe.pattern === 'carbon_weave') return buildCarbonWeaveSet(size, maxAniso);
+  if (recipe.pattern === 'chronos_lattice') return buildChronosLatticeSet(size, maxAniso);
+  if (recipe.pattern === 'metaglass_flow') return buildMetaGlassSet(size, maxAniso);
+
+  const [albedoC, aCtx] = makeCanvas(size);
+  const [roughC, rCtx] = makeCanvas(size);
+  const [bumpC, bCtx] = makeCanvas(size);
+  const [metalC, mCtx] = makeCanvas(size);
+
+  const aImg = aCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const bImg = bCtx.createImageData(size, size);
+  const mImg = mCtx.createImageData(size, size);
+
+  const s = recipe.seed;
+  const nMacro = makeTileableNoise(6, s + 11);
+  const nMid = makeTileableNoise(14, s + 29);
+  const nFine = makeTileableNoise(36, s + 53);
+  const nMicro = makeTileableNoise(64, s + 79);
+
+  // Precompute deterministic Voronoi-like cell centers for crystalline/sintered patterns
+  const useCells =
+    recipe.pattern === 'crystal_facet' ||
+    recipe.pattern === 'sintered_pebble' ||
+    recipe.pattern === 'graphite_flake';
+  const cellCount = recipe.pattern === 'crystal_facet' ? 68 : recipe.pattern === 'sintered_pebble' ? 84 : 112;
+  const cellPts: Array<{ x: number; y: number; shade: number }> = [];
+  if (useCells) {
+    const rand = mulberry32(s + 131);
+    for (let i = 0; i < cellCount; i++) {
+      cellPts.push({ x: rand(), y: rand(), shade: rand() });
+    }
+  }
+
+  const [baseR, baseG, baseB] = hexToRgbTuple(recipe.baseHex);
+  const [accR, accG, accB] = hexToRgbTuple(recipe.accentHex);
+  const [secR, secG, secB] = hexToRgbTuple(recipe.secondaryHex);
+
+  const freqStreak = Math.max(4, Math.round(recipe.streakDensity * 16));
+  const gs = recipe.grainStrength;
+  const pits = recipe.pitDensity;
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = (y * size + x) * 4;
+
+      const macro = nMacro(u, v, 3);
+      const mid = nMid(u, v, 3);
+      const fine = nFine(u, v, 2);
+      const micro = nMicro(u, v, 2);
+
+      let tone = 0.5; // 0 = secondaryHex, 0.5 = baseHex, 1 = accentHex
+      let height = 0.5;
+      let roughNorm = 0.5;
+      let metalNorm = 0.65;
+
+      switch (recipe.pattern) {
+        case 'linear_brush':
+        case 'radial_lathe': {
+          const streak = nFine(u * 0.25, v * freqStreak * 0.25, 2);
+          const band = 0.5 + 0.5 * Math.sin(v * Math.PI * 2 * Math.max(6, Math.round(freqStreak * 0.6)) + macro * 2.1);
+          const hairline = nMicro(u * 0.35, v * freqStreak * 0.55, 2);
+          tone = 0.2 + (streak * 0.45 + hairline * 0.3 + band * 0.15) * (0.6 + gs * 0.55);
+          height = 0.35 + streak * 0.35 + hairline * 0.3;
+          roughNorm = 1 - (streak * 0.55 + hairline * 0.45);
+          metalNorm = 0.55 + band * 0.3 + streak * 0.15;
+          break;
+        }
+        case 'mill_rolled': {
+          const roll = nMid(u * 0.5, v * freqStreak * 0.35, 3);
+          const scale = micro > 0.78 && macro > 0.45 ? (micro - 0.78) * 3.0 * pits : 0;
+          tone = 0.25 + roll * 0.55 + (fine - 0.5) * 0.25 - scale * 0.5;
+          height = 0.45 + (roll - 0.5) * 0.4 - scale * 0.45;
+          roughNorm = 0.35 + (1 - roll) * 0.35 + scale * 0.45;
+          metalNorm = 0.75 - scale * 0.55;
+          break;
+        }
+        case 'cnc_toolpath': {
+          const arcA = Math.sin((u * 3.0 + v * 0.5) * Math.PI * 2 + Math.sin(v * Math.PI * 2 * 2) * 0.45);
+          const arcB = Math.sin(Math.hypot(((u * 2) % 1) - 0.5, ((v * 2) % 1) - 0.5) * Math.PI * 2 * freqStreak * 0.42);
+          const ridge = 0.5 + 0.5 * (arcA * 0.35 + arcB * 0.65);
+          const microBrush = nFine(u * 0.5, v * freqStreak * 0.3, 2);
+          tone = 0.25 + ridge * 0.52 + microBrush * 0.2;
+          height = 0.28 + ridge * 0.54 + microBrush * 0.18;
+          roughNorm = 0.2 + (1 - ridge) * 0.55;
+          metalNorm = 0.68 + ridge * 0.32;
+          break;
+        }
+        case 'satined_alloy': {
+          const satinU = nFine(u * 0.35, v * freqStreak * 0.22, 3);
+          const satinV = nFine(u * freqStreak * 0.22, v * 0.35, 3);
+          const cross = satinU * 0.62 + satinV * 0.38;
+          tone = 0.2 + cross * 0.68 + (macro - 0.5) * 0.22;
+          height = 0.35 + cross * 0.45 + (fine - 0.5) * 0.2;
+          roughNorm = 0.25 + (1 - cross) * 0.6;
+          metalNorm = 0.58 + cross * 0.36;
+          break;
+        }
+        case 'pewter_swirl':
+        case 'turbine_swirl': {
+          const ang = (macro * 1.8 + mid * 1.4) * Math.PI * 2;
+          const swU = u + Math.cos(ang) * 0.045;
+          const swV = v + Math.sin(ang) * 0.045;
+          const flow = nFine(swU * 1.2, swV * 1.2, 3);
+          const sheen = 0.5 + 0.5 * Math.sin(ang * 2.0 + flow * 4.5);
+          tone = 0.18 + flow * 0.48 + sheen * 0.32;
+          height = 0.32 + flow * 0.42 + sheen * 0.24;
+          roughNorm = 0.2 + (1 - sheen) * 0.5 + (1 - flow) * 0.22;
+          metalNorm = 0.52 + sheen * 0.42;
+          break;
+        }
+        case 'mirror_wave': {
+          const wave = 0.5 + 0.5 * Math.sin((u * 1.0 + v * 1.0) * Math.PI * 2 * 2 + macro * 2.8);
+          const shimmer = nMid(u, v, 3);
+          const microLine = nMicro(u * 0.25, v * 2.5, 2);
+          tone = 0.34 + wave * 0.36 + shimmer * 0.2 + microLine * 0.12;
+          height = 0.44 + wave * 0.18 + microLine * 0.12;
+          roughNorm = 0.1 + (1 - wave) * 0.35 + (1 - shimmer) * 0.2;
+          metalNorm = 0.8 + wave * 0.2;
+          break;
+        }
+        case 'porcelain_glaze': {
+          const cloud = nMacro(u, v, 3) * 0.6 + nMid(u, v, 2) * 0.4;
+          const speck = micro > 0.94 ? 0.18 : 0;
+          tone = 0.38 + cloud * 0.55 - speck;
+          height = 0.46 + cloud * 0.14 - speck * 0.4;
+          roughNorm = 0.12 + (1 - cloud) * 0.32 + speck * 1.2;
+          metalNorm = 0.25 + cloud * 0.45;
+          break;
+        }
+        case 'mold_stipple':
+        case 'bead_blasted': {
+          const grit = micro * 0.6 + fine * 0.4;
+          const pit = micro < 0.22 * pits ? 0.32 : 0;
+          tone = 0.22 + macro * 0.18 + grit * 0.55 - pit;
+          height = 0.25 + grit * 0.65 - pit * 0.6;
+          roughNorm = 0.35 + (1 - grit) * 0.55 + pit * 0.4;
+          metalNorm = 0.5 + grit * 0.35 - pit * 0.3;
+          break;
+        }
+        case 'die_cast':
+        case 'lead_matte':
+        case 'carbide_speckle': {
+          const pore = micro < 0.28 * pits ? (0.28 * pits - micro) / Math.max(0.01, 0.28 * pits) : 0;
+          const bright = recipe.pattern === 'carbide_speckle' && fine > 0.72 ? (fine - 0.72) * 2.5 : 0;
+          tone = 0.26 + mid * 0.42 + (macro - 0.5) * 0.22 - pore * 0.6 + bright * 0.5;
+          height = 0.42 + mid * 0.28 - pore * 0.65 + bright * 0.38;
+          roughNorm = 0.32 + (1 - mid) * 0.38 + pore * 0.55 - bright * 0.35;
+          metalNorm = 0.68 - pore * 0.55 + bright * 0.3;
+          break;
+        }
+        case 'crystal_facet':
+        case 'sintered_pebble':
+        case 'graphite_flake':
+        default: {
+          let d1 = 99;
+          let d2 = 99;
+          let shade = 0.5;
+          for (let i = 0; i < cellPts.length; i++) {
+            const p = cellPts[i];
+            let dx = Math.abs(u - p.x);
+            let dy = Math.abs(v - p.y);
+            if (dx > 0.5) dx = 1 - dx;
+            if (dy > 0.5) dy = 1 - dy;
+            const d = dx * dx + dy * dy;
+            if (d < d1) {
+              d2 = d1;
+              d1 = d;
+              shade = p.shade;
+            } else if (d < d2) {
+              d2 = d;
+            }
+          }
+          const edge = Math.min(1, Math.sqrt(d2) - Math.sqrt(d1));
+          const border = edge < 0.012 ? 1 - edge / 0.012 : 0;
+          if (recipe.pattern === 'graphite_flake') {
+            const flake = shade > 0.62 && edge < 0.028 ? 0.5 : 0;
+            tone = 0.36 + mid * 0.24 + fine * 0.22 + micro * 0.14 - flake * 0.42 - border * 0.14;
+            height = 0.48 + (fine - 0.5) * 0.3 + (micro - 0.5) * 0.25 - flake * 0.38 - border * 0.16;
+            roughNorm = 0.38 + flake * 0.42 + border * 0.18 + (1 - fine) * 0.22;
+            metalNorm = 0.72 - flake * 0.48;
+          } else if (recipe.pattern === 'sintered_pebble') {
+            tone = 0.28 + shade * 0.42 + (fine - 0.5) * 0.22 - border * 0.24;
+            height = 0.36 + shade * 0.34 - border * 0.32;
+            roughNorm = 0.28 + (1 - shade) * 0.34 + border * 0.3;
+            metalNorm = 0.7 + shade * 0.22 - border * 0.25;
+          } else {
+            // crystal_facet: fine metallic grain facets (cobalt-chrome/tantalum/iridium/osmium)
+            tone = 0.28 + shade * 0.52 + (fine - 0.5) * 0.18 - border * 0.1;
+            height = 0.42 + shade * 0.24 - border * 0.16;
+            roughNorm = 0.18 + (1 - shade) * 0.44 + border * 0.16;
+            metalNorm = 0.76 + shade * 0.22;
+          }
+          break;
+        }
+      }
+
+      // Apply recipe grainStrength centered around neutral 0.5
+      const t = Math.max(0, Math.min(1, 0.5 + (tone - 0.5) * (0.65 + gs * 0.75)));
+      let r: number;
+      let g: number;
+      let b: number;
+      if (t < 0.5) {
+        const k = t * 2;
+        r = lerp(secR, baseR, k);
+        g = lerp(secG, baseG, k);
+        b = lerp(secB, baseB, k);
+      } else {
+        const k = (t - 0.5) * 2;
+        r = lerp(baseR, accR, k);
+        g = lerp(baseG, accG, k);
+        b = lerp(baseB, accB, k);
+      }
+
+      aImg.data[idx] = clampByte(r);
+      aImg.data[idx + 1] = clampByte(g);
+      aImg.data[idx + 2] = clampByte(b);
+      aImg.data[idx + 3] = 255;
+
+      const roughByte = clampByte(lerp(recipe.roughMin, recipe.roughMax, Math.max(0, Math.min(1, roughNorm))) * 255);
+      rImg.data[idx] = roughByte;
+      rImg.data[idx + 1] = roughByte;
+      rImg.data[idx + 2] = roughByte;
+      rImg.data[idx + 3] = 255;
+
+      const bumpCentered = 0.5 + (Math.max(0, Math.min(1, height)) - 0.5) * recipe.bumpContrast;
+      const bumpByte = clampByte(bumpCentered * 255);
+      bImg.data[idx] = bumpByte;
+      bImg.data[idx + 1] = bumpByte;
+      bImg.data[idx + 2] = bumpByte;
+      bImg.data[idx + 3] = 255;
+
+      const metalByte = clampByte(lerp(recipe.metalMin, recipe.metalMax, Math.max(0, Math.min(1, metalNorm))) * 255);
+      mImg.data[idx] = metalByte;
+      mImg.data[idx + 1] = metalByte;
+      mImg.data[idx + 2] = metalByte;
+      mImg.data[idx + 3] = 255;
+    }
+  }
+
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+  bCtx.putImageData(bImg, 0, 0);
+  mCtx.putImageData(mImg, 0, 0);
+
+  return {
+    map: configureTexture(albedoC, true, maxAniso, 1),
+    roughnessMap: configureTexture(roughC, false, maxAniso, 1),
+    bumpMap: configureTexture(bumpC, false, maxAniso, 1),
+    metalnessMap: configureTexture(metalC, false, maxAniso, 1),
+  };
+}
+
 export class PbrTextureLibrary {
   private cache = new Map<ProceduralMaterialKind, PbrTextureSet>();
+  private materialCache = new Map<string, PbrTextureSet>();
+  private bearingCache = new Map<string, PbrTextureSet>();
   private maxAniso: number;
 
   constructor(maxAniso: number) {
@@ -1262,13 +1534,52 @@ export class PbrTextureLibrary {
     return set;
   }
 
+  /**
+   * Returns a dedicated, uniquely seeded texture set for a specific body material ID.
+   * Works identically on Physical, Standard, and Lambert materials (with albedo map always authored).
+   */
+  public getMaterialTexture(materialId: string): PbrTextureSet {
+    const existing = this.materialCache.get(materialId);
+    if (existing) return existing;
+
+    const recipe = MATERIAL_TEXTURE_RECIPES[materialId];
+    const set = recipe
+      ? buildRecipeTextureSet(recipe, 256, this.maxAniso)
+      : this.get('brushed_metal');
+
+    this.materialCache.set(materialId, set);
+    return set;
+  }
+
+  /**
+   * Returns a dedicated, uniquely seeded texture set for a specific bearing core ID.
+   * Works identically on Physical, Standard, and Lambert materials (with albedo map always authored).
+   */
+  public getBearingTexture(bearingId: string): PbrTextureSet {
+    const existing = this.bearingCache.get(bearingId);
+    if (existing) return existing;
+
+    const recipe = BEARING_TEXTURE_RECIPES[bearingId];
+    const set = recipe
+      ? buildRecipeTextureSet(recipe, 256, this.maxAniso)
+      : this.get('radial_lathe');
+
+    this.bearingCache.set(bearingId, set);
+    return set;
+  }
+
   public dispose(): void {
-    for (const set of this.cache.values()) {
-      set.map.dispose();
-      set.roughnessMap.dispose();
-      set.bumpMap.dispose();
-      set.metalnessMap?.dispose();
-    }
-    this.cache.clear();
+    const disposeMap = (m: Map<string, PbrTextureSet>) => {
+      for (const set of m.values()) {
+        set.map.dispose();
+        set.roughnessMap.dispose();
+        set.bumpMap.dispose();
+        set.metalnessMap?.dispose();
+      }
+      m.clear();
+    };
+    disposeMap(this.cache as Map<string, PbrTextureSet>);
+    disposeMap(this.materialCache);
+    disposeMap(this.bearingCache);
   }
 }
