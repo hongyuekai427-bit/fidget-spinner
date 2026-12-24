@@ -8,7 +8,7 @@ mod session;
 use eframe::egui::{self, Color32, Pos2, RichText, Sense, Vec2};
 use format::{format_duration, format_num};
 use serde_json::Value;
-use session::{load_save, new_save, number, stored_form, Session, CONTENT};
+use session::{export_text, import_text, load_save, new_save, number, stored_form, Session, CONTENT};
 use spinner_core::physics_math::{compute_swipe_strength, default_bearing_kinematics};
 use spinner_core::physics_sim::apply_brake_stop;
 use std::f32::consts::TAU;
@@ -20,6 +20,7 @@ fn now_ms() -> f64 {
 }
 
 const SAVE_FILE: &str = "spinner-save.json";
+const BACKUP_FILE: &str = "spinner-save.backup.json";
 
 fn load() -> (Session, bool, String) {
     match std::fs::read_to_string(SAVE_FILE) {
@@ -63,6 +64,7 @@ struct App {
     since_save: f32,
     drag: Option<(f32, f64)>,
     confirm_prestige: bool,
+    import_box: String,
 }
 
 type Act = fn(&mut Value, &Value) -> bool;
@@ -211,6 +213,7 @@ impl App {
                 format!("Lv {}/{}", number(&s["prestigeUpgrades"][n["id"].as_str().unwrap_or("")]), n["maxLevel"])
             }),
             Tab::Engineer => {
+                ui.label(format!("Bearing {:.0}%    Mechanism {:.0}%", number(&save["bearingCondition"]), number(&save["mechanicalCondition"])));
                 if ui.add_enabled(actions::maintain(&mut save.clone()), egui::Button::new("Service bearing and mechanism")).clicked() {
                     actions::maintain(save);
                     self.game = Session::new(self.game.save.clone());
@@ -236,9 +239,47 @@ impl App {
         if changed {
             self.game.refresh_stats();
         }
+        if self.tab == Tab::Stats {
+            self.transfer(ui);
+        }
         if self.tab == Tab::Prestige {
             self.ascension(ui);
         }
+    }
+
+    /// Move progress between this app and the web game.
+    fn transfer(&mut self, ui: &mut egui::Ui) {
+        ui.separator();
+        ui.heading("Export");
+        if ui.button("Copy save to clipboard").clicked() {
+            ui.ctx().copy_text(export_text(&self.game.save, now_ms()));
+            self.note = "Save copied".into();
+        }
+        ui.heading("Import");
+        ui.label("Paste a save from the web game or this app. It replaces your progress.");
+        egui::ScrollArea::vertical().id_salt("import").max_height(120.0).show(ui, |ui| {
+            ui.add(egui::TextEdit::multiline(&mut self.import_box).desired_width(f32::INFINITY));
+        });
+        if ui.add_enabled(!self.import_box.trim().is_empty(), egui::Button::new("Import")).clicked() {
+            self.note = match self.import_save() {
+                Ok(()) => format!("Imported. Previous save kept in {BACKUP_FILE}"),
+                Err(e) => format!("Import failed: {e}"),
+            };
+        }
+    }
+
+    fn import_save(&mut self) -> Result<(), String> {
+        let save = import_text(&self.import_box, now_ms())?;
+        // Keep the old file first; if that fails, change nothing.
+        match std::fs::copy(SAVE_FILE, BACKUP_FILE) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        }
+        self.game = Session::new(save);
+        self.can_save = true;
+        self.import_box.clear();
+        self.save_now();
+        Ok(())
     }
 
     fn ascension(&mut self, ui: &mut egui::Ui) {
@@ -304,10 +345,10 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let dt = ctx.input(|i| i.stable_dt);
-        if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+        if !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::Space)) {
             self.game.flick(0.7, None);
         }
-        if ctx.input(|i| i.key_pressed(egui::Key::B)) {
+        if !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::B)) {
             apply_brake_stop(&mut self.game.physics);
         }
         if let Some(earned) = self.game.tick(f64::from(dt), now_ms()) {
@@ -376,7 +417,7 @@ impl App {
 
 fn main() -> eframe::Result {
     let (game, can_save, note) = load();
-    let app = App { game, can_save, note, tab: Tab::Bearings, since_save: 0.0, drag: None, confirm_prestige: false };
+    let app = App { game, can_save, note, tab: Tab::Bearings, since_save: 0.0, drag: None, confirm_prestige: false, import_box: String::new() };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1150.0, 720.0]),
         ..Default::default()

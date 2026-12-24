@@ -1,5 +1,7 @@
 //! The running game, built on spinner-core: what `App.tsx` does around the rules.
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -104,6 +106,26 @@ pub fn load_save(text: &str, now_ms: f64) -> Result<Value, String> {
 
 pub fn stored_form(save: &Value, now_ms: f64) -> String {
     encode_save_envelope(save, now_ms).expect("save is an object")
+}
+
+/// The same Base64 text the web game exports. Its `btoa` holds Latin-1 only, so a save
+/// with other characters is exported as plain JSON, which the web game also imports.
+pub fn export_text(save: &Value, now_ms: f64) -> String {
+    let json = stored_form(save, now_ms);
+    match json.chars().map(|c| u8::try_from(u32::from(c))).collect::<Result<Vec<u8>, _>>() {
+        Ok(bytes) => STANDARD.encode(bytes),
+        Err(_) => json,
+    }
+}
+
+/// Accepts a web or desktop export, as Base64 or JSON.
+pub fn import_text(text: &str, now_ms: f64) -> Result<Value, String> {
+    let text = text.trim();
+    if text.starts_with('{') {
+        return load_save(text, now_ms);
+    }
+    let bytes = STANDARD.decode(text).map_err(|_| "Not a save export.".to_owned())?;
+    load_save(&bytes.into_iter().map(char::from).collect::<String>(), now_ms)
 }
 
 fn stats_for(save: &Value) -> EffectiveStats {
@@ -300,6 +322,16 @@ mod tests {
         let loaded = load_save(&stored_form(&game.save, 3.0), 4.0).expect("own save loads");
         assert_eq!(loaded["currencies"], game.save["currencies"]);
         assert!(load_save("not json", 4.0).is_err());
+    }
+
+    #[test]
+    fn imports_a_web_export_and_round_trips() {
+        let web = import_text(include_str!("../fixtures/web-export.txt"), 5.0).expect("web export loads");
+        assert_eq!(number(&web["currencies"]["spinPoints"]), 1234.5);
+        assert_eq!(web["research"][0], "café");
+        let again = import_text(&export_text(&web, 6.0), 7.0).expect("own export loads");
+        assert_eq!(again["currencies"], web["currencies"]);
+        assert!(import_text("%%%", 1.0).is_err());
     }
 
     #[test]

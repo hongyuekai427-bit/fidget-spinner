@@ -17,4 +17,4 @@ After changing `src/game/data`, run `bunx tsx tools/export-app-data.ts` and comm
 
 ## Still to port to the desktop app
 
-3D scene and models, textures, cutscene, graphics settings, audio, save import and export.
+3D scene and models, textures, cutscene, graphics settings, audio.
