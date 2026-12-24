@@ -37,6 +37,11 @@ jobs:
       - name: Export canonical game catalog
         run: bun run export:rust-catalog
 
+      - name: Check the desktop app data matches the TypeScript data
+        run: |
+          bunx tsx tools/export-app-data.ts
+          git diff --exit-code crates/spinner-app/data
+
       - name: Run Rust tests
         run: cargo test --workspace
 

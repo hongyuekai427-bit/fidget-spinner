@@ -1,4 +1,6 @@
-use crate::{js_round, CurrencyKey};
+fn js_round(x: f64) -> f64 {
+    (x + 0.5).floor()
+}
 
 /// A number as JavaScript would print it.
 pub fn js_number(x: f64) -> String {
@@ -91,12 +93,19 @@ pub fn format_duration(sec: f64) -> String {
     }
 }
 
-pub fn currency_label(key: CurrencyKey) -> &'static str {
-    match key {
-        CurrencyKey::SpinPoints => "SP",
-        CurrencyKey::ResearchData => "RD",
-        CurrencyKey::Materials => "MAT",
-        CurrencyKey::Revolutions => "REV",
-        CurrencyKey::PrestigeTokens => "PT",
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Expected values are what formatNum and formatDuration print in the web game.
+    #[test]
+    fn matches_web_formatting() {
+        for (n, text) in [(0.0, "0"), (5.0, "5.0"), (99.95, "100.0"), (1234.0, "1,234"), (12_345.0, "12.3K"), (2_500_000.0, "2.50M")] {
+            assert_eq!(format_num(n), text, "{n}");
+        }
+        for (s, text) in [(0.0, "0.0s"), (59.94, "59.9s"), (61.0, "1m 01s"), (3700.0, "1h 01m")] {
+            assert_eq!(format_duration(s), text, "{s}");
+        }
     }
 }

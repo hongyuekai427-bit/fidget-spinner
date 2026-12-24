@@ -1,11 +1,13 @@
 //! Native desktop front end. Flat 2D for now; the 3D scene and audio are still to port.
 
+mod format;
+mod session;
+
+use format::{format_duration, format_num};
 use macroquad::prelude::*;
-use spinner_game::data::DATA;
-use spinner_game::economy::{self, Action, NodeGroup};
-use spinner_game::format::{format_duration, format_num};
-use spinner_game::session::Session;
-use spinner_game::{physics, save};
+use session::{load_save, new_save, number, stored_form, Session, CONTENT};
+use spinner_core::physics_math::{compute_swipe_strength, default_bearing_kinematics};
+use spinner_core::physics_sim::apply_brake_stop;
 use std::f32::consts::TAU;
 
 const SAVE_FILE: &str = "spinner-save.json";
@@ -16,11 +18,11 @@ fn now_ms() -> f64 {
 
 fn load() -> (Session, bool, String) {
     match std::fs::read_to_string(SAVE_FILE) {
-        Ok(text) => match save::deserialize(&text, now_ms()) {
+        Ok(text) => match load_save(&text, now_ms()) {
             Ok(s) => (Session::new(s), true, "Save loaded".into()),
             // Never overwrite a save that could not be read.
             Err(e) => (
-                Session::new(economy::create_default_save(now_ms())),
+                Session::new(new_save(now_ms())),
                 false,
                 format!("{SAVE_FILE}: {e} Autosave is off."),
             ),
@@ -28,7 +30,7 @@ fn load() -> (Session, bool, String) {
         Err(e) => {
             let fresh = e.kind() == std::io::ErrorKind::NotFound;
             (
-                Session::new(economy::create_default_save(now_ms())),
+                Session::new(new_save(now_ms())),
                 fresh,
                 "New game".into(),
             )
@@ -37,7 +39,7 @@ fn load() -> (Session, bool, String) {
 }
 
 fn store(game: &Session) -> std::io::Result<()> {
-    std::fs::write(SAVE_FILE, save::serialize(&game.save, now_ms()))
+    std::fs::write(SAVE_FILE, stored_form(&game.save, now_ms()))
 }
 
 fn rgb(hex: u32) -> Color {
@@ -64,7 +66,7 @@ fn draw_spinner(game: &Session, center: Vec2, size: f32) {
         rgb(game.stats.bearing_color_hex),
     );
     for i in 0..8 {
-        let ratio = physics::compute_bearing_kinematics(0.386, 0.088).cage_ratio as f32;
+        let ratio = default_bearing_kinematics().cage_ratio as f32;
         let a = angle * ratio + i as f32 * TAU / 8.0;
         let ball = center + vec2(a.cos(), a.sin()) * size * 0.25;
         draw_circle(ball.x, ball.y, size * 0.055, LIGHTGRAY);
@@ -93,9 +95,9 @@ async fn main() {
                 let (a, b) = (start - center, end - center);
                 let turn = a.perp_dot(b).atan2(a.dot(b)) as f64;
                 let speed = turn.abs() / (get_time() - at).max(0.016);
-                let strength = physics::compute_swipe_strength(speed);
+                let strength = compute_swipe_strength(speed);
                 if strength > 0.0 && turn.abs() > 0.05 {
-                    game.flick(strength, Some(turn.signum()));
+                    game.flick(strength, Some(if turn < 0.0 { -1 } else { 1 }));
                 }
             }
         }
@@ -103,7 +105,7 @@ async fn main() {
             game.flick(0.7, None);
         }
         if is_key_pressed(KeyCode::B) {
-            physics::apply_brake_stop(&mut game.physics);
+            apply_brake_stop(&mut game.physics);
         }
         let keys = [
             KeyCode::Key1,
@@ -112,41 +114,27 @@ async fn main() {
             KeyCode::Key4,
             KeyCode::Key5,
         ];
-        for (key, tech) in keys.into_iter().zip(&DATA.techniques) {
+        for (key, tech) in keys.into_iter().zip(&CONTENT.techniques) {
             if is_key_pressed(key) {
-                game.save.active_technique = tech.id.clone();
+                game.set_technique(&tech.id);
                 note = format!("Technique: {}", tech.name);
             }
         }
 
         let mut bought = None;
         if is_key_pressed(KeyCode::U) {
-            let s = &mut game.save;
-            let mut n = 0;
-            for group in [NodeGroup::Bearings, NodeGroup::Body] {
-                n += economy::buy_all_nodes(s, group, Action::Buy).purchases;
-                n += economy::buy_all_nodes(s, group, Action::Upgrade).purchases;
-            }
-            bought = Some(("parts", n));
+            bought = Some(("parts", game.buy_parts()));
         }
         if is_key_pressed(KeyCode::M) {
-            bought = Some((
-                "materials",
-                economy::buy_all_materials(&mut game.save).purchases,
-            ));
+            bought = Some(("materials", game.buy_materials()));
         }
         if is_key_pressed(KeyCode::E) {
-            let n = economy::buy_all_equipment(&mut game.save, Action::Buy).purchases
-                + economy::buy_all_equipment(&mut game.save, Action::Upgrade).purchases;
-            bought = Some(("equipment", n));
+            bought = Some(("equipment", game.buy_equipment()));
         }
         if is_key_pressed(KeyCode::V) {
-            let n = economy::buy_all_evolutions(&mut game.save, Action::Buy, now_ms()).purchases
-                + economy::buy_all_evolutions(&mut game.save, Action::Upgrade, now_ms()).purchases;
-            bought = Some(("evolutions", n));
+            bought = Some(("evolutions", game.buy_evolutions(now_ms())));
         }
         if let Some((what, n)) = bought {
-            game.refresh_stats();
             note = format!("Bought {n} {what}");
         }
 
@@ -168,15 +156,15 @@ async fn main() {
 
         clear_background(Color::from_rgba(14, 16, 22, 255));
         draw_spinner(&game, center, size);
-        let c = &game.save.currencies;
+        let c = &game.save["currencies"];
         let p = &game.physics;
         let lines = [
             format!(
                 "SP {}   RD {}   MAT {}   REV {}",
-                format_num(c.spin_points),
-                format_num(c.research_data),
-                format_num(c.materials),
-                format_num(c.revolutions)
+                format_num(number(&c["spinPoints"])),
+                format_num(number(&c["researchData"])),
+                format_num(number(&c["materials"])),
+                format_num(number(&c["revolutions"]))
             ),
             format!(
                 "RPM {}   Grade {:?}   Time {}",

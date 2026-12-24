@@ -1,29 +1,20 @@
-# Rust port
+# Rust crates
 
-`spinner-game` is the game logic from `src/game`: data tables, stats, physics, economy,
-saves and number formatting. The web app is unchanged and does not use it yet.
+- `spinner-core`: the game rules, shared by the web game (WebAssembly), native hosts and the desktop app.
+- `spinner-app`: a flat 2D desktop game built on `spinner-core`.
 
-    cargo run --release   # desktop game
-    cargo test
+## Desktop app
 
-After changing the TypeScript tables or rules, regenerate the data and reference outputs:
+```
+cargo run -p spinner-app --release
+```
 
-    for f in data fixtures; do
-      npx esbuild tools/export-rust-$f.ts --bundle --platform=node --format=esm --outfile=/tmp/$f.mjs && node /tmp/$f.mjs
-    done
+Space or drag to spin, B to brake, 1-5 for technique, U parts, M materials, E gear, V evolve.
+It saves to `spinner-save.json` in the folder you run it from.
 
-## Full Rust port: status
+After changing `src/game/data`, run `bunx tsx tools/export-app-data.ts` and commit `crates/spinner-app/data`.
 
-Done: game logic, saves, a basic 2D desktop window (`crates/spinner-app`).
+## Still to port to the desktop app
 
-Not ported yet:
-
-- 3D scene, spinner models, textures, cutscene, graphics settings
-- Audio
-- Menus and panels (research, prestige, calibration, maintenance, stats, save import/export)
-
-## Two logic crates
-
-- `spinner-core`: merged from the `rust-port` branch (commit 293bf26). Before `cargo test --workspace`,
-  run `npm run export:rust-catalog`.
-- `spinner-game`: drives the desktop app. Moving the app onto `spinner-core` is still to do.
+3D scene and models, textures, cutscene, graphics settings, audio, menus and panels,
+prestige, research, engineering and maintenance screens.

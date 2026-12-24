@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/spinner-core", "crates/spinner-game", "crates/spinner-app"]
-default-members = ["crates/spinner-game", "crates/spinner-app"]
+members = ["crates/spinner-core", "crates/spinner-app"]
+default-members = ["crates/spinner-core", "crates/spinner-app"]
 
 [workspace.package]
 edition = "2024"

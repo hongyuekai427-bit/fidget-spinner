@@ -1,0 +1,3517 @@
+{
+  "materials": [
+    {
+      "id": "plastic_abs",
+      "name": "Molded ABS Plastic",
+      "tier": 1,
+      "density": 1.04,
+      "stiffness": 0.25,
+      "roughness": 0.56,
+      "metalness": 0.06,
+      "colorHex": 3883339,
+      "accentHex": 6779006,
+      "acousticPitch": 0.62,
+      "acousticDamping": 0.78,
+      "unlockCost": 0,
+      "costCurrency": "spinPoints",
+      "description": "Injection-molded starter shell. Lightweight and quiet, but flexes easily and carries poor momentum.",
+      "tradeoff": "Very low inertia limits coast time despite fast initial acceleration.",
+      "stats": {
+        "massAdd": 24,
+        "inertiaAdd": 0.4,
+        "stabilityAdd": -6,
+        "imbalanceMul": 1.15,
+        "acousticClarity": 0.2
+      }
+    },
+    {
+      "id": "zinc_alloy",
+      "name": "Die-Cast Zinc Alloy",
+      "tier": 2,
+      "density": 6.6,
+      "stiffness": 0.42,
+      "roughness": 0.42,
+      "metalness": 0.72,
+      "colorHex": 8093831,
+      "accentHex": 10397101,
+      "acousticPitch": 0.78,
+      "acousticDamping": 0.58,
+      "unlockCost": 120,
+      "costCurrency": "spinPoints",
+      "description": "Cheap cast zinc body with noticeably greater rim mass than plastic.",
+      "tradeoff": "Casting porosity introduces mild balance jitter.",
+      "stats": {
+        "massAdd": 58,
+        "inertiaAdd": 1.35,
+        "stabilityAdd": 2,
+        "imbalanceMul": 1.05,
+        "spinPointMul": 1.12
+      }
+    },
+    {
+      "id": "aluminum_6061",
+      "name": "6061-T6 Aluminum",
+      "tier": 3,
+      "density": 2.7,
+      "stiffness": 0.62,
+      "roughness": 0.28,
+      "metalness": 0.88,
+      "colorHex": 11910340,
+      "accentHex": 14261059,
+      "anisotropy": 0.55,
+      "acousticPitch": 1.18,
+      "acousticDamping": 0.42,
+      "unlockCost": 480,
+      "costCurrency": "spinPoints",
+      "description": "CNC-machined aerospace aluminum. Snappy, nimble, and cleanly balanced.",
+      "tradeoff": "Low density requires heavier outer weights for maximum endurance.",
+      "stats": {
+        "massAdd": 42,
+        "inertiaAdd": 1.85,
+        "stabilityAdd": 9,
+        "imbalanceMul": 0.84,
+        "aeroDragMul": 0.94,
+        "thermalDissipationMul": 1.25,
+        "spinPointMul": 1.28
+      }
+    },
+    {
+      "id": "brass_c360",
+      "name": "Machined Brass C360",
+      "tier": 4,
+      "density": 8.5,
+      "stiffness": 0.68,
+      "roughness": 0.22,
+      "metalness": 0.95,
+      "colorHex": 13147476,
+      "accentHex": 15124617,
+      "anisotropy": 0.72,
+      "acousticPitch": 0.92,
+      "acousticDamping": 0.32,
+      "unlockCost": 1450,
+      "costCurrency": "spinPoints",
+      "description": "Dense free-machining brass with rich acoustic ring and hefty rotational inertia.",
+      "tradeoff": "Heavy feel reduces manual acceleration per flick.",
+      "stats": {
+        "massAdd": 96,
+        "inertiaAdd": 3.4,
+        "stabilityAdd": 13,
+        "imbalanceMul": 0.8,
+        "spinTorqueMul": 0.92,
+        "acousticClarity": 0.45,
+        "spinPointMul": 1.55
+      }
+    },
+    {
+      "id": "stainless_316l",
+      "name": "316L Stainless Steel",
+      "tier": 5,
+      "density": 8,
+      "stiffness": 0.78,
+      "roughness": 0.19,
+      "metalness": 0.96,
+      "colorHex": 13554906,
+      "accentHex": 8099506,
+      "anisotropy": 0.78,
+      "acousticPitch": 1.08,
+      "acousticDamping": 0.28,
+      "unlockCost": 4200,
+      "costCurrency": "spinPoints",
+      "description": "Corrosion-resistant surgical steel with crisp concentric tolerances and minimal flex.",
+      "tradeoff": "Lower thermal conductivity than copper or aluminum.",
+      "stats": {
+        "massAdd": 92,
+        "inertiaAdd": 3.65,
+        "stabilityAdd": 18,
+        "imbalanceMul": 0.72,
+        "durabilityMul": 1.4,
+        "thermalDissipationMul": 0.92,
+        "spinPointMul": 1.85
+      }
+    },
+    {
+      "id": "copper_c110",
+      "name": "OFHC Tellurium Copper",
+      "tier": 6,
+      "density": 8.96,
+      "stiffness": 0.66,
+      "roughness": 0.24,
+      "metalness": 0.97,
+      "colorHex": 12742730,
+      "accentHex": 14917236,
+      "anisotropy": 0.68,
+      "acousticPitch": 0.84,
+      "acousticDamping": 0.36,
+      "unlockCost": 11500,
+      "costCurrency": "spinPoints",
+      "description": "Ultra-pure copper delivering massive thermal dissipation and warm low resonance.",
+      "tradeoff": "Softer alloy accumulates micro-dings more quickly without coating.",
+      "stats": {
+        "massAdd": 108,
+        "inertiaAdd": 4.3,
+        "stabilityAdd": 15,
+        "thermalDissipationMul": 1.85,
+        "durabilityMul": 0.92,
+        "acousticClarity": 0.65,
+        "spinPointMul": 2.35
+      }
+    },
+    {
+      "id": "titanium_grade5",
+      "name": "Grade 5 Titanium (Ti-6Al-4V)",
+      "tier": 7,
+      "density": 4.43,
+      "stiffness": 0.88,
+      "roughness": 0.26,
+      "metalness": 0.92,
+      "colorHex": 9278878,
+      "accentHex": 6465745,
+      "anisotropy": 0.84,
+      "acousticPitch": 1.42,
+      "acousticDamping": 0.18,
+      "unlockCost": 28000,
+      "costCurrency": "spinPoints",
+      "description": "Extreme strength-to-weight aerospace alloy. Silky harmonic ping and supreme balance.",
+      "tradeoff": "Moderate mass needs perimeter tungsten inserts to rival pure heavy builds.",
+      "stats": {
+        "massAdd": 68,
+        "inertiaAdd": 4.8,
+        "stabilityAdd": 26,
+        "imbalanceMul": 0.56,
+        "vibrationMul": 0.65,
+        "aeroDragMul": 0.86,
+        "durabilityMul": 1.75,
+        "acousticClarity": 0.85,
+        "spinPointMul": 3.1
+      }
+    },
+    {
+      "id": "tungsten_alloy",
+      "name": "W-Ni-Fe Tungsten Heavy",
+      "tier": 8,
+      "density": 18.2,
+      "stiffness": 0.92,
+      "roughness": 0.3,
+      "metalness": 0.94,
+      "colorHex": 4936025,
+      "accentHex": 14261059,
+      "anisotropy": 0.6,
+      "acousticPitch": 0.68,
+      "acousticDamping": 0.16,
+      "unlockCost": 85000,
+      "costCurrency": "spinPoints",
+      "description": "Colossal angular momentum density. Holds speed with monumental flywheel authority.",
+      "tradeoff": "Substantial inertia slows spin-up and demands low-friction bearing races.",
+      "stats": {
+        "massAdd": 184,
+        "inertiaAdd": 9.8,
+        "stabilityAdd": 29,
+        "imbalanceMul": 0.58,
+        "spinTorqueMul": 0.85,
+        "frictionMul": 0.92,
+        "spinPointMul": 4.4
+      }
+    },
+    {
+      "id": "zirconia_ceramic",
+      "name": "Sintered Zirconia Ceramic",
+      "tier": 9,
+      "density": 6.05,
+      "stiffness": 0.95,
+      "roughness": 0.11,
+      "metalness": 0.18,
+      "colorHex": 14278374,
+      "accentHex": 6465745,
+      "clearcoat": 0.9,
+      "acousticPitch": 1.65,
+      "acousticDamping": 0.12,
+      "unlockCost": 220000,
+      "costCurrency": "spinPoints",
+      "description": "Mirror-lapped ceramic matrix with ultra-low thermal expansion and glass-smooth air shear.",
+      "tradeoff": "High hardness resists wear, though peak impulse must be cleanly aligned.",
+      "stats": {
+        "massAdd": 82,
+        "inertiaAdd": 6.8,
+        "stabilityAdd": 36,
+        "aeroDragMul": 0.72,
+        "clearanceStability": 0.35,
+        "thermalDissipationMul": 1.45,
+        "durabilityMul": 2.3,
+        "acousticClarity": 1,
+        "spinPointMul": 6.2
+      }
+    },
+    {
+      "id": "carbon_titanium",
+      "name": "Carbon-Titanium Hybrid Matrix",
+      "tier": 10,
+      "density": 3.15,
+      "stiffness": 0.96,
+      "roughness": 0.32,
+      "metalness": 0.48,
+      "colorHex": 2501169,
+      "accentHex": 4957123,
+      "clearcoat": 0.65,
+      "acousticPitch": 1.5,
+      "acousticDamping": 0.22,
+      "unlockCost": 640000,
+      "costCurrency": "spinPoints",
+      "description": "Tri-axial woven carbon core fused to precision titanium ballast rings.",
+      "tradeoff": "Optimized for whisper-quiet aerodynamic speed rather than brute static mass.",
+      "stats": {
+        "massAdd": 74,
+        "inertiaAdd": 8.6,
+        "stabilityAdd": 42,
+        "aeroDragMul": 0.58,
+        "vibrationMul": 0.42,
+        "imbalanceMul": 0.44,
+        "maxRpmBonus": 2500,
+        "spinPointMul": 9
+      }
+    },
+    {
+      "id": "metaglass_amorphous",
+      "name": "Amorphous Bulk Metallic Glass",
+      "tier": 11,
+      "density": 11.4,
+      "stiffness": 0.98,
+      "roughness": 0.08,
+      "metalness": 0.99,
+      "colorHex": 7307156,
+      "accentHex": 10277864,
+      "clearcoat": 1,
+      "anisotropy": 0.9,
+      "emissiveHex": 1453634,
+      "emissiveIntensity": 0.25,
+      "acousticPitch": 1.82,
+      "acousticDamping": 0.08,
+      "unlockCost": 2200,
+      "costCurrency": "materials",
+      "description": "Grain-boundary-free liquid metal alloy cast in vacuum with crystalline elastic recovery.",
+      "tradeoff": "Demands cryogenic-grade lubricants to exploit zero internal damping.",
+      "stats": {
+        "massAdd": 145,
+        "inertiaAdd": 13.5,
+        "stabilityAdd": 52,
+        "frictionMul": 0.78,
+        "aeroDragMul": 0.6,
+        "vibrationMul": 0.34,
+        "durabilityMul": 3.1,
+        "acousticClarity": 1.25,
+        "spinPointMul": 14.5
+      }
+    },
+    {
+      "id": "chronos_lattice",
+      "name": "Chronos Vacuum-Lattice Alloy",
+      "tier": 12,
+      "density": 19.6,
+      "stiffness": 1,
+      "roughness": 0.06,
+      "metalness": 1,
+      "colorHex": 3884116,
+      "accentHex": 15906140,
+      "clearcoat": 1,
+      "anisotropy": 1,
+      "emissiveHex": 4008464,
+      "emissiveIntensity": 0.38,
+      "acousticPitch": 2.05,
+      "acousticDamping": 0.04,
+      "unlockCost": 9000,
+      "costCurrency": "materials",
+      "description": "Experimental metamaterial lattice engineered to couple angular momentum directly into harmonic stillness.",
+      "tradeoff": "Peak efficiency requires harmonic evolution synergy.",
+      "stats": {
+        "massAdd": 210,
+        "inertiaAdd": 24,
+        "stabilityAdd": 68,
+        "frictionMul": 0.62,
+        "viscousDragMul": 0.7,
+        "aeroDragMul": 0.48,
+        "imbalanceMul": 0.22,
+        "vibrationMul": 0.2,
+        "thermalDissipationMul": 2.6,
+        "durabilityMul": 5,
+        "spinPointMul": 28,
+        "researchMul": 1.6
+      }
+    }
+  ],
+  "bearingUpgradeIds": [
+    "br_raceway_1",
+    "br_raceway_2",
+    "br_raceway_3",
+    "br_raceway_4",
+    "br_raceway_5",
+    "br_raceway_6",
+    "br_raceway_7",
+    "br_raceway_8",
+    "br_raceway_9",
+    "br_raceway_10",
+    "br_ball_mfg_1",
+    "br_ball_mfg_2",
+    "br_ball_mfg_3",
+    "br_ball_mfg_4",
+    "br_ball_mfg_5",
+    "br_ball_mfg_6",
+    "br_ball_mfg_7",
+    "br_ball_mfg_8",
+    "br_ball_mfg_9",
+    "br_ball_mfg_10",
+    "br_ball_mat_1",
+    "br_ball_mat_2",
+    "br_ball_mat_3",
+    "br_ball_mat_4",
+    "br_ball_mat_5",
+    "br_ball_mat_6",
+    "br_ball_mat_7",
+    "br_ball_mat_8",
+    "br_ball_mat_9",
+    "br_ball_mat_10",
+    "br_diameter_1",
+    "br_diameter_2",
+    "br_diameter_3",
+    "br_diameter_4",
+    "br_diameter_5",
+    "br_diameter_6",
+    "br_diameter_7",
+    "br_diameter_8",
+    "br_diameter_9",
+    "br_diameter_10",
+    "br_roundness_1",
+    "br_roundness_2",
+    "br_roundness_3",
+    "br_roundness_4",
+    "br_roundness_5",
+    "br_roundness_6",
+    "br_roundness_7",
+    "br_roundness_8",
+    "br_roundness_9",
+    "br_roundness_10",
+    "br_surface_1",
+    "br_surface_2",
+    "br_surface_3",
+    "br_surface_4",
+    "br_surface_5",
+    "br_surface_6",
+    "br_surface_7",
+    "br_surface_8",
+    "br_surface_9",
+    "br_surface_10",
+    "br_cage_1",
+    "br_cage_2",
+    "br_cage_3",
+    "br_cage_4",
+    "br_cage_5",
+    "br_cage_6",
+    "br_cage_7",
+    "br_cage_8",
+    "br_cage_9",
+    "br_cage_10",
+    "br_lubrication_1",
+    "br_lubrication_2",
+    "br_lubrication_3",
+    "br_lubrication_4",
+    "br_lubrication_5",
+    "br_lubrication_6",
+    "br_lubrication_7",
+    "br_lubrication_8",
+    "br_lubrication_9",
+    "br_lubrication_10",
+    "br_seals_1",
+    "br_seals_2",
+    "br_seals_3",
+    "br_seals_4",
+    "br_seals_5",
+    "br_seals_6",
+    "br_seals_7",
+    "br_seals_8",
+    "br_seals_9",
+    "br_seals_10",
+    "br_clearance_1",
+    "br_clearance_2",
+    "br_clearance_3",
+    "br_clearance_4",
+    "br_clearance_5",
+    "br_clearance_6",
+    "br_clearance_7",
+    "br_clearance_8",
+    "br_clearance_9",
+    "br_clearance_10",
+    "br_geometry_1",
+    "br_geometry_2",
+    "br_geometry_3",
+    "br_geometry_4",
+    "br_geometry_5",
+    "br_geometry_6",
+    "br_geometry_7",
+    "br_geometry_8",
+    "br_geometry_9",
+    "br_geometry_10",
+    "br_tolerances_1",
+    "br_tolerances_2",
+    "br_tolerances_3",
+    "br_tolerances_4",
+    "br_tolerances_5",
+    "br_tolerances_6",
+    "br_tolerances_7",
+    "br_tolerances_8",
+    "br_tolerances_9",
+    "br_tolerances_10",
+    "br_thermal_1",
+    "br_thermal_2",
+    "br_thermal_3",
+    "br_thermal_4",
+    "br_thermal_5",
+    "br_thermal_6",
+    "br_thermal_7",
+    "br_thermal_8",
+    "br_thermal_9",
+    "br_thermal_10",
+    "br_vibration_1",
+    "br_vibration_2",
+    "br_vibration_3",
+    "br_vibration_4",
+    "br_vibration_5",
+    "br_vibration_6",
+    "br_vibration_7",
+    "br_vibration_8",
+    "br_vibration_9",
+    "br_vibration_10",
+    "br_experimental_1",
+    "br_experimental_2",
+    "br_experimental_3",
+    "br_experimental_4",
+    "br_experimental_5",
+    "br_experimental_6",
+    "br_experimental_7",
+    "br_experimental_8",
+    "br_experimental_9",
+    "br_experimental_10",
+    "br_endgame_bearing_1",
+    "br_endgame_bearing_2",
+    "br_endgame_bearing_3",
+    "br_endgame_bearing_4",
+    "br_endgame_bearing_5",
+    "br_endgame_bearing_6",
+    "br_endgame_bearing_7",
+    "br_endgame_bearing_8",
+    "br_endgame_bearing_9",
+    "br_endgame_bearing_10"
+  ],
+  "bodyUpgradeIds": [
+    "bd_body_frame_1",
+    "bd_body_frame_2",
+    "bd_body_frame_3",
+    "bd_body_frame_4",
+    "bd_body_frame_5",
+    "bd_body_frame_6",
+    "bd_body_frame_7",
+    "bd_body_frame_8",
+    "bd_body_frame_9",
+    "bd_body_frame_10",
+    "bd_arm_geom_1",
+    "bd_arm_geom_2",
+    "bd_arm_geom_3",
+    "bd_arm_geom_4",
+    "bd_arm_geom_5",
+    "bd_arm_geom_6",
+    "bd_arm_geom_7",
+    "bd_arm_geom_8",
+    "bd_arm_geom_9",
+    "bd_arm_geom_10",
+    "bd_outer_wt_1",
+    "bd_outer_wt_2",
+    "bd_outer_wt_3",
+    "bd_outer_wt_4",
+    "bd_outer_wt_5",
+    "bd_outer_wt_6",
+    "bd_outer_wt_7",
+    "bd_outer_wt_8",
+    "bd_outer_wt_9",
+    "bd_outer_wt_10",
+    "bd_center_hub_1",
+    "bd_center_hub_2",
+    "bd_center_hub_3",
+    "bd_center_hub_4",
+    "bd_center_hub_5",
+    "bd_center_hub_6",
+    "bd_center_hub_7",
+    "bd_center_hub_8",
+    "bd_center_hub_9",
+    "bd_center_hub_10",
+    "bd_housing_1",
+    "bd_housing_2",
+    "bd_housing_3",
+    "bd_housing_4",
+    "bd_housing_5",
+    "bd_housing_6",
+    "bd_housing_7",
+    "bd_housing_8",
+    "bd_housing_9",
+    "bd_housing_10",
+    "bd_weight_dist_1",
+    "bd_weight_dist_2",
+    "bd_weight_dist_3",
+    "bd_weight_dist_4",
+    "bd_weight_dist_5",
+    "bd_weight_dist_6",
+    "bd_weight_dist_7",
+    "bd_weight_dist_8",
+    "bd_weight_dist_9",
+    "bd_weight_dist_10",
+    "bd_alloy_treat_1",
+    "bd_alloy_treat_2",
+    "bd_alloy_treat_3",
+    "bd_alloy_treat_4",
+    "bd_alloy_treat_5",
+    "bd_alloy_treat_6",
+    "bd_alloy_treat_7",
+    "bd_alloy_treat_8",
+    "bd_alloy_treat_9",
+    "bd_alloy_treat_10",
+    "bd_finishing_1",
+    "bd_finishing_2",
+    "bd_finishing_3",
+    "bd_finishing_4",
+    "bd_finishing_5",
+    "bd_finishing_6",
+    "bd_finishing_7",
+    "bd_finishing_8",
+    "bd_finishing_9",
+    "bd_finishing_10",
+    "bd_structural_1",
+    "bd_structural_2",
+    "bd_structural_3",
+    "bd_structural_4",
+    "bd_structural_5",
+    "bd_structural_6",
+    "bd_structural_7",
+    "bd_structural_8",
+    "bd_structural_9",
+    "bd_structural_10",
+    "bd_balancing_1",
+    "bd_balancing_2",
+    "bd_balancing_3",
+    "bd_balancing_4",
+    "bd_balancing_5",
+    "bd_balancing_6",
+    "bd_balancing_7",
+    "bd_balancing_8",
+    "bd_balancing_9",
+    "bd_balancing_10",
+    "bd_interchange_1",
+    "bd_interchange_2",
+    "bd_interchange_3",
+    "bd_interchange_4",
+    "bd_interchange_5",
+    "bd_interchange_6",
+    "bd_interchange_7",
+    "bd_interchange_8",
+    "bd_interchange_9",
+    "bd_interchange_10"
+  ],
+  "bearingUpgrades": {
+    "br_raceway_1": {
+      "frictionMul": 0.91,
+      "durabilityMul": 1.06
+    },
+    "br_raceway_2": {
+      "frictionMul": 0.9,
+      "stabilityAdd": 1.5
+    },
+    "br_raceway_3": {
+      "imbalanceMul": 0.92,
+      "vibrationMul": 0.9
+    },
+    "br_raceway_4": {
+      "frictionMul": 0.88,
+      "durabilityMul": 0.97,
+      "stabilityAdd": 1.2
+    },
+    "br_raceway_5": {
+      "viscousDragMul": 0.91,
+      "acousticClarity": 0.05
+    },
+    "br_raceway_6": {
+      "frictionMul": 0.86,
+      "stabilityAdd": 2
+    },
+    "br_raceway_7": {
+      "clearanceStability": 0.08,
+      "durabilityMul": 1.18
+    },
+    "br_raceway_8": {
+      "frictionMul": 0.84,
+      "heatGenMul": 0.88
+    },
+    "br_raceway_9": {
+      "vibrationMul": 0.78,
+      "acousticClarity": 0.12,
+      "frictionMul": 0.9
+    },
+    "br_raceway_10": {
+      "frictionMul": 0.78,
+      "viscousDragMul": 0.84,
+      "spinPointMul": 1.22
+    },
+    "br_ball_mfg_1": {
+      "frictionMul": 0.93,
+      "vibrationMul": 0.92
+    },
+    "br_ball_mfg_2": {
+      "frictionMul": 0.91,
+      "acousticClarity": 0.04
+    },
+    "br_ball_mfg_3": {
+      "frictionMul": 0.9,
+      "stabilityAdd": 1.4
+    },
+    "br_ball_mfg_4": {
+      "imbalanceMul": 0.9,
+      "vibrationMul": 0.88
+    },
+    "br_ball_mfg_5": {
+      "durabilityMul": 1.22,
+      "frictionMul": 0.94
+    },
+    "br_ball_mfg_6": {
+      "frictionMul": 0.87,
+      "viscousDragMul": 0.92
+    },
+    "br_ball_mfg_7": {
+      "durabilityMul": 1.3,
+      "stabilityAdd": 2.2
+    },
+    "br_ball_mfg_8": {
+      "clearanceStability": 0.09,
+      "frictionMul": 0.89
+    },
+    "br_ball_mfg_9": {
+      "frictionMul": 0.83,
+      "vibrationMul": 0.8,
+      "acousticClarity": 0.1
+    },
+    "br_ball_mfg_10": {
+      "frictionMul": 0.79,
+      "stabilityAdd": 3.6,
+      "spinPointMul": 1.25
+    },
+    "br_ball_mat_1": {
+      "frictionMul": 0.92,
+      "durabilityMul": 1.1
+    },
+    "br_ball_mat_2": {
+      "frictionMul": 0.89,
+      "bearingGradeBonus": 1,
+      "stabilityAdd": 1.5
+    },
+    "br_ball_mat_3": {
+      "durabilityMul": 1.28,
+      "frictionMul": 0.94,
+      "thermalDissipationMul": 1.06
+    },
+    "br_ball_mat_4": {
+      "frictionMul": 0.89,
+      "durabilityMul": 1.24,
+      "vibrationMul": 0.92
+    },
+    "br_ball_mat_5": {
+      "stabilityAdd": 2.8,
+      "frictionMul": 0.88,
+      "viscousDragMul": 1.04
+    },
+    "br_ball_mat_6": {
+      "frictionMul": 0.82,
+      "heatGenMul": 0.82,
+      "maxRpmBonus": 900,
+      "bearingGradeBonus": 2
+    },
+    "br_ball_mat_7": {
+      "frictionMul": 0.84,
+      "durabilityMul": 1.38,
+      "acousticClarity": 0.1
+    },
+    "br_ball_mat_8": {
+      "frictionMul": 0.83,
+      "stabilityAdd": 3,
+      "acousticClarity": 0.18,
+      "maxRpmBonus": 1100
+    },
+    "br_ball_mat_9": {
+      "frictionMul": 0.77,
+      "durabilityMul": 1.65,
+      "heatGenMul": 0.75
+    },
+    "br_ball_mat_10": {
+      "frictionMul": 0.72,
+      "maxRpmBonus": 2200,
+      "spinPointMul": 1.35
+    },
+    "br_diameter_1": {
+      "frictionMul": 0.93,
+      "imbalanceMul": 0.94
+    },
+    "br_diameter_2": {
+      "stabilityAdd": 1.4,
+      "durabilityMul": 1.12
+    },
+    "br_diameter_3": {
+      "frictionMul": 0.91,
+      "vibrationMul": 0.9
+    },
+    "br_diameter_4": {
+      "frictionMul": 0.89,
+      "stabilityAdd": 1.8
+    },
+    "br_diameter_5": {
+      "frictionMul": 0.87,
+      "clearanceStability": 0.08
+    },
+    "br_diameter_6": {
+      "heatGenMul": 0.88,
+      "frictionMul": 0.9
+    },
+    "br_diameter_7": {
+      "vibrationMul": 0.82,
+      "stabilityAdd": 2.4
+    },
+    "br_diameter_8": {
+      "frictionMul": 0.84,
+      "durabilityMul": 1.28
+    },
+    "br_diameter_9": {
+      "acousticClarity": 0.14,
+      "vibrationMul": 0.8
+    },
+    "br_diameter_10": {
+      "frictionMul": 0.79,
+      "spinPointMul": 1.2,
+      "stabilityAdd": 3
+    },
+    "br_roundness_1": {
+      "vibrationMul": 0.9,
+      "frictionMul": 0.93
+    },
+    "br_roundness_2": {
+      "stabilityAdd": 1.2,
+      "frictionMul": 0.92
+    },
+    "br_roundness_3": {
+      "vibrationMul": 0.88,
+      "acousticClarity": 0.06
+    },
+    "br_roundness_4": {
+      "frictionMul": 0.89,
+      "stabilityAdd": 1.6
+    },
+    "br_roundness_5": {
+      "frictionMul": 0.88,
+      "vibrationMul": 0.84
+    },
+    "br_roundness_6": {
+      "frictionMul": 0.85,
+      "acousticClarity": 0.12,
+      "maxRpmBonus": 600
+    },
+    "br_roundness_7": {
+      "stabilityAdd": 2.8,
+      "vibrationMul": 0.8,
+      "frictionMul": 0.87
+    },
+    "br_roundness_8": {
+      "vibrationMul": 0.78,
+      "viscousDragMul": 0.9
+    },
+    "br_roundness_9": {
+      "frictionMul": 0.83,
+      "acousticClarity": 0.15
+    },
+    "br_roundness_10": {
+      "frictionMul": 0.78,
+      "stabilityAdd": 4,
+      "spinPointMul": 1.22
+    },
+    "br_surface_1": {
+      "frictionMul": 0.9,
+      "acousticClarity": 0.05
+    },
+    "br_surface_2": {
+      "frictionMul": 0.91,
+      "viscousDragMul": 0.95
+    },
+    "br_surface_3": {
+      "frictionMul": 0.9,
+      "spinTorqueMul": 1.05
+    },
+    "br_surface_4": {
+      "acousticClarity": 0.09,
+      "vibrationMul": 0.9
+    },
+    "br_surface_5": {
+      "frictionMul": 0.88,
+      "durabilityMul": 1.15
+    },
+    "br_surface_6": {
+      "frictionMul": 0.86,
+      "heatGenMul": 0.88
+    },
+    "br_surface_7": {
+      "durabilityMul": 1.32,
+      "frictionMul": 0.92
+    },
+    "br_surface_8": {
+      "viscousDragMul": 0.86,
+      "frictionMul": 0.89
+    },
+    "br_surface_9": {
+      "frictionMul": 0.82,
+      "acousticClarity": 0.14
+    },
+    "br_surface_10": {
+      "frictionMul": 0.77,
+      "viscousDragMul": 0.85,
+      "researchMul": 1.12
+    },
+    "br_cage_1": {
+      "frictionMul": 0.92,
+      "acousticClarity": 0.05
+    },
+    "br_cage_2": {
+      "stabilityAdd": 1.3,
+      "imbalanceMul": 0.93
+    },
+    "br_cage_3": {
+      "frictionMul": 0.89,
+      "acousticClarity": 0.08,
+      "spinTorqueMul": 0.98
+    },
+    "br_cage_4": {
+      "viscousDragMul": 0.9,
+      "vibrationMul": 0.88,
+      "maxRpmBonus": 500
+    },
+    "br_cage_5": {
+      "frictionMul": 0.87,
+      "durabilityMul": 1.16
+    },
+    "br_cage_6": {
+      "clearanceStability": 0.09,
+      "maxRpmBonus": 800,
+      "frictionMul": 0.9
+    },
+    "br_cage_7": {
+      "viscousDragMul": 0.85,
+      "stabilityAdd": 2.2,
+      "vibrationMul": 0.84
+    },
+    "br_cage_8": {
+      "aeroDragMul": 0.92,
+      "viscousDragMul": 0.88
+    },
+    "br_cage_9": {
+      "vibrationMul": 0.78,
+      "stabilityAdd": 3
+    },
+    "br_cage_10": {
+      "frictionMul": 0.76,
+      "viscousDragMul": 0.8,
+      "maxRpmBonus": 1800
+    },
+    "br_lubrication_1": {
+      "frictionMul": 0.86,
+      "viscousDragMul": 0.88,
+      "durabilityMul": 0.95
+    },
+    "br_lubrication_2": {
+      "frictionMul": 0.92,
+      "durabilityMul": 1.18,
+      "acousticClarity": 0.05
+    },
+    "br_lubrication_3": {
+      "viscousDragMul": 0.86,
+      "frictionMul": 0.9
+    },
+    "br_lubrication_4": {
+      "heatGenMul": 0.88,
+      "thermalDissipationMul": 1.08,
+      "durabilityMul": 1.14
+    },
+    "br_lubrication_5": {
+      "viscousDragMul": 0.8,
+      "frictionMul": 0.87,
+      "acousticClarity": -0.02
+    },
+    "br_lubrication_6": {
+      "frictionMul": 0.84,
+      "durabilityMul": 1.25
+    },
+    "br_lubrication_7": {
+      "viscousDragMul": 0.84,
+      "clearanceStability": 0.1,
+      "durabilityMul": 1.3
+    },
+    "br_lubrication_8": {
+      "frictionMul": 0.8,
+      "heatGenMul": 0.8,
+      "spinPointMul": 1.15
+    },
+    "br_lubrication_9": {
+      "viscousDragMul": 0.82,
+      "durabilityMul": 1.45,
+      "stabilityAdd": 2
+    },
+    "br_lubrication_10": {
+      "viscousDragMul": 0.65,
+      "frictionMul": 0.78,
+      "spinPointMul": 1.3
+    },
+    "br_seals_1": {
+      "frictionMul": 0.85,
+      "viscousDragMul": 0.84,
+      "durabilityMul": 0.9
+    },
+    "br_seals_2": {
+      "durabilityMul": 1.22,
+      "frictionMul": 0.95
+    },
+    "br_seals_3": {
+      "durabilityMul": 1.28,
+      "aeroDragMul": 0.96,
+      "frictionMul": 0.94
+    },
+    "br_seals_4": {
+      "acousticClarity": 0.1,
+      "viscousDragMul": 0.93
+    },
+    "br_seals_5": {
+      "durabilityMul": 1.35,
+      "clearanceStability": 0.06
+    },
+    "br_seals_6": {
+      "durabilityMul": 1.4,
+      "aeroDragMul": 0.94,
+      "frictionMul": 0.91
+    },
+    "br_seals_7": {
+      "stabilityAdd": 2,
+      "imbalanceMul": 0.9
+    },
+    "br_seals_8": {
+      "durabilityMul": 1.5,
+      "frictionMul": 0.88
+    },
+    "br_seals_9": {
+      "aeroDragMul": 0.86,
+      "viscousDragMul": 0.84,
+      "heatGenMul": 0.84
+    },
+    "br_seals_10": {
+      "aeroDragMul": 0.78,
+      "frictionMul": 0.83,
+      "spinPointMul": 1.2
+    },
+    "br_clearance_1": {
+      "frictionMul": 0.9,
+      "spinTorqueMul": 1.06
+    },
+    "br_clearance_2": {
+      "stabilityAdd": 1.5,
+      "frictionMul": 0.93
+    },
+    "br_clearance_3": {
+      "clearanceStability": 0.1,
+      "maxRpmBonus": 500,
+      "heatGenMul": 0.92
+    },
+    "br_clearance_4": {
+      "frictionMul": 0.88,
+      "stabilityAdd": -0.5,
+      "viscousDragMul": 0.9
+    },
+    "br_clearance_5": {
+      "stabilityAdd": 2.6,
+      "vibrationMul": 0.88
+    },
+    "br_clearance_6": {
+      "clearanceStability": 0.14,
+      "frictionMul": 0.9
+    },
+    "br_clearance_7": {
+      "imbalanceMul": 0.88,
+      "stabilityAdd": 2
+    },
+    "br_clearance_8": {
+      "vibrationMul": 0.82,
+      "durabilityMul": 1.25
+    },
+    "br_clearance_9": {
+      "maxRpmBonus": 1200,
+      "stabilityAdd": 3.2,
+      "frictionMul": 0.86
+    },
+    "br_clearance_10": {
+      "frictionMul": 0.8,
+      "stabilityAdd": 4,
+      "clearanceStability": 0.2
+    },
+    "br_geometry_1": {
+      "frictionMul": 0.86,
+      "viscousDragMul": 0.88,
+      "maxRpmBonus": 700
+    },
+    "br_geometry_2": {
+      "stabilityAdd": 1.8,
+      "durabilityMul": 1.15
+    },
+    "br_geometry_3": {
+      "acousticClarity": 0.1,
+      "vibrationMul": 0.87,
+      "frictionMul": 0.92
+    },
+    "br_geometry_4": {
+      "stabilityAdd": 2.2,
+      "imbalanceMul": 0.9
+    },
+    "br_geometry_5": {
+      "spinTorqueMul": 1.08,
+      "viscousDragMul": 0.9
+    },
+    "br_geometry_6": {
+      "frictionMul": 0.87,
+      "efficiencyBonus": 0.02
+    },
+    "br_geometry_7": {
+      "stabilityAdd": 4.2,
+      "inertiaAdd": 0.35,
+      "durabilityMul": 1.25
+    },
+    "br_geometry_8": {
+      "frictionMul": 0.88,
+      "vibrationMul": 0.86
+    },
+    "br_geometry_9": {
+      "stabilityAdd": 3.6,
+      "imbalanceMul": 0.82
+    },
+    "br_geometry_10": {
+      "frictionMul": 0.8,
+      "spinPointMul": 1.24,
+      "efficiencyBonus": 0.04
+    },
+    "br_tolerances_1": {
+      "frictionMul": 0.93,
+      "stabilityAdd": 1
+    },
+    "br_tolerances_2": {
+      "imbalanceMul": 0.93,
+      "frictionMul": 0.92
+    },
+    "br_tolerances_3": {
+      "frictionMul": 0.9,
+      "maxRpmBonus": 450
+    },
+    "br_tolerances_4": {
+      "frictionMul": 0.88,
+      "vibrationMul": 0.86,
+      "acousticClarity": 0.07
+    },
+    "br_tolerances_5": {
+      "frictionMul": 0.86,
+      "stabilityAdd": 2.6,
+      "maxRpmBonus": 800
+    },
+    "br_tolerances_6": {
+      "frictionMul": 0.85,
+      "durabilityMul": 1.25
+    },
+    "br_tolerances_7": {
+      "frictionMul": 0.83,
+      "stabilityAdd": 3.2,
+      "researchMul": 1.1
+    },
+    "br_tolerances_8": {
+      "imbalanceMul": 0.82,
+      "vibrationMul": 0.82
+    },
+    "br_tolerances_9": {
+      "frictionMul": 0.81,
+      "spinPointMul": 1.18
+    },
+    "br_tolerances_10": {
+      "frictionMul": 0.77,
+      "stabilityAdd": 4.5,
+      "spinPointMul": 1.3
+    },
+    "br_thermal_1": {
+      "thermalDissipationMul": 1.18,
+      "heatGenMul": 0.94
+    },
+    "br_thermal_2": {
+      "thermalDissipationMul": 1.28,
+      "stabilityAdd": 0.8
+    },
+    "br_thermal_3": {
+      "clearanceStability": 0.12,
+      "heatGenMul": 0.92
+    },
+    "br_thermal_4": {
+      "thermalDissipationMul": 1.32,
+      "aeroDragMul": 1.01
+    },
+    "br_thermal_5": {
+      "thermalDissipationMul": 1.35,
+      "durabilityMul": 1.18
+    },
+    "br_thermal_6": {
+      "heatGenMul": 0.8,
+      "thermalDissipationMul": 1.25
+    },
+    "br_thermal_7": {
+      "clearanceStability": 0.16,
+      "frictionMul": 0.91
+    },
+    "br_thermal_8": {
+      "thermalDissipationMul": 1.55,
+      "heatGenMul": 0.86
+    },
+    "br_thermal_9": {
+      "thermalDissipationMul": 1.4,
+      "acousticClarity": 0.05
+    },
+    "br_thermal_10": {
+      "heatGenMul": 0.65,
+      "thermalDissipationMul": 1.85,
+      "clearanceStability": 0.25
+    },
+    "br_vibration_1": {
+      "vibrationMul": 0.9,
+      "stabilityAdd": 1.2
+    },
+    "br_vibration_2": {
+      "vibrationMul": 0.86,
+      "acousticClarity": -0.02,
+      "stabilityAdd": 1.8
+    },
+    "br_vibration_3": {
+      "vibrationMul": 0.84,
+      "acousticClarity": 0.1
+    },
+    "br_vibration_4": {
+      "imbalanceMul": 0.88,
+      "stabilityAdd": 2
+    },
+    "br_vibration_5": {
+      "acousticClarity": 0.16,
+      "vibrationMul": 0.88
+    },
+    "br_vibration_6": {
+      "vibrationMul": 0.78,
+      "frictionMul": 0.92
+    },
+    "br_vibration_7": {
+      "stabilityAdd": 3.4,
+      "imbalanceMul": 0.82
+    },
+    "br_vibration_8": {
+      "vibrationMul": 0.74,
+      "acousticClarity": 0.2
+    },
+    "br_vibration_9": {
+      "acousticClarity": 0.22,
+      "frictionMul": 0.87
+    },
+    "br_vibration_10": {
+      "vibrationMul": 0.62,
+      "stabilityAdd": 5,
+      "spinPointMul": 1.25
+    },
+    "br_experimental_1": {
+      "frictionMul": 0.8,
+      "viscousDragMul": 0.82,
+      "maxRpmBonus": 1400
+    },
+    "br_experimental_2": {
+      "frictionMul": 0.82,
+      "stabilityAdd": 3.5
+    },
+    "br_experimental_3": {
+      "imbalanceMul": 0.75,
+      "vibrationMul": 0.8,
+      "frictionMul": 0.84
+    },
+    "br_experimental_4": {
+      "frictionMul": 0.83,
+      "heatGenMul": 0.82
+    },
+    "br_experimental_5": {
+      "stabilityAdd": 6,
+      "imbalanceMul": 0.65,
+      "durabilityMul": 1.6
+    },
+    "br_experimental_6": {
+      "frictionMul": 0.78,
+      "acousticClarity": 0.28
+    },
+    "br_experimental_7": {
+      "frictionMul": 0.76,
+      "viscousDragMul": 0.76
+    },
+    "br_experimental_8": {
+      "maxRpmBonus": 2400,
+      "frictionMul": 0.81,
+      "stabilityAdd": 4
+    },
+    "br_experimental_9": {
+      "frictionMul": 0.77,
+      "spinPointMul": 1.35,
+      "researchMul": 1.2
+    },
+    "br_experimental_10": {
+      "frictionMul": 0.68,
+      "aeroDragMul": 0.82,
+      "spinPointMul": 1.5
+    },
+    "br_endgame_bearing_1": {
+      "frictionMul": 0.78,
+      "spinPointMul": 1.35
+    },
+    "br_endgame_bearing_2": {
+      "heatGenMul": 0.6,
+      "frictionMul": 0.76
+    },
+    "br_endgame_bearing_3": {
+      "viscousDragMul": 0.72,
+      "efficiencyBonus": 0.03
+    },
+    "br_endgame_bearing_4": {
+      "stabilityAdd": 8,
+      "imbalanceMul": 0.55
+    },
+    "br_endgame_bearing_5": {
+      "durabilityMul": 2.5,
+      "viscousDragMul": 0.7
+    },
+    "br_endgame_bearing_6": {
+      "frictionMul": 0.74,
+      "acousticClarity": 0.35,
+      "spinPointMul": 1.5
+    },
+    "br_endgame_bearing_7": {
+      "maxRpmBonus": 4500,
+      "stabilityAdd": 6.5
+    },
+    "br_endgame_bearing_8": {
+      "vibrationMul": 0.5,
+      "imbalanceMul": 0.45
+    },
+    "br_endgame_bearing_9": {
+      "frictionMul": 0.66,
+      "viscousDragMul": 0.68,
+      "spinPointMul": 1.8
+    },
+    "br_endgame_bearing_10": {
+      "frictionMul": 0.55,
+      "viscousDragMul": 0.6,
+      "aeroDragMul": 0.85,
+      "spinPointMul": 2.2
+    }
+  },
+  "bodyUpgrades": {
+    "bd_body_frame_1": {
+      "aeroDragMul": 0.96,
+      "stabilityAdd": 0.8
+    },
+    "bd_body_frame_2": {
+      "vibrationMul": 0.94,
+      "stabilityAdd": 1.2
+    },
+    "bd_body_frame_3": {
+      "aeroDragMul": 0.92,
+      "spinPointMul": 1.05
+    },
+    "bd_body_frame_4": {
+      "inertiaMul": 1.03,
+      "spinTorqueMul": 1.05
+    },
+    "bd_body_frame_5": {
+      "imbalanceMul": 0.88,
+      "stabilityAdd": 2,
+      "durabilityMul": 1.2
+    },
+    "bd_body_frame_6": {
+      "inertiaMul": 1.05,
+      "vibrationMul": 0.9
+    },
+    "bd_body_frame_7": {
+      "aeroDragMul": 0.86,
+      "acousticClarity": 0.08
+    },
+    "bd_body_frame_8": {
+      "inertiaAdd": 0.85,
+      "massAdd": 12,
+      "spinTorqueMul": 0.98
+    },
+    "bd_body_frame_9": {
+      "inertiaAdd": 1.1,
+      "stabilityAdd": 3,
+      "aeroDragMul": 0.88
+    },
+    "bd_body_frame_10": {
+      "inertiaMul": 1.08,
+      "vibrationMul": 0.78,
+      "spinPointMul": 1.24
+    },
+    "bd_arm_geom_1": {
+      "aeroDragMul": 0.94
+    },
+    "bd_arm_geom_2": {
+      "aeroDragMul": 0.91,
+      "acousticClarity": 0.04
+    },
+    "bd_arm_geom_3": {
+      "aeroDragMul": 0.89,
+      "maxRpmBonus": 350
+    },
+    "bd_arm_geom_4": {
+      "inertiaAdd": 0.7,
+      "aeroDragMul": 1.03,
+      "spinPointMul": 1.06
+    },
+    "bd_arm_geom_5": {
+      "aeroDragMul": 0.87,
+      "acousticClarity": 0.09
+    },
+    "bd_arm_geom_6": {
+      "aeroDragMul": 0.85,
+      "maxRpmBonus": 600
+    },
+    "bd_arm_geom_7": {
+      "aeroDragMul": 0.83,
+      "vibrationMul": 0.9
+    },
+    "bd_arm_geom_8": {
+      "stabilityAdd": 2.5,
+      "aeroDragMul": 0.88
+    },
+    "bd_arm_geom_9": {
+      "acousticClarity": 0.16,
+      "aeroDragMul": 0.82
+    },
+    "bd_arm_geom_10": {
+      "aeroDragMul": 0.74,
+      "maxRpmBonus": 1800,
+      "spinPointMul": 1.18
+    },
+    "bd_outer_wt_1": {
+      "massAdd": 10,
+      "inertiaAdd": 0.32,
+      "spinPointMul": 1.05
+    },
+    "bd_outer_wt_2": {
+      "massAdd": 14,
+      "inertiaAdd": 0.58,
+      "acousticClarity": 0.04
+    },
+    "bd_outer_wt_3": {
+      "massAdd": 16,
+      "inertiaAdd": 0.78,
+      "stabilityAdd": 1.2
+    },
+    "bd_outer_wt_4": {
+      "imbalanceMul": 0.86,
+      "stabilityAdd": 1.6
+    },
+    "bd_outer_wt_5": {
+      "inertiaAdd": 0.95,
+      "aeroDragMul": 0.93
+    },
+    "bd_outer_wt_6": {
+      "massAdd": 24,
+      "inertiaAdd": 1.55,
+      "spinTorqueMul": 0.96
+    },
+    "bd_outer_wt_7": {
+      "inertiaAdd": 1.35,
+      "stabilityAdd": 2
+    },
+    "bd_outer_wt_8": {
+      "inertiaAdd": 2.1,
+      "massAdd": 26,
+      "spinPointMul": 1.16
+    },
+    "bd_outer_wt_9": {
+      "inertiaAdd": 2.6,
+      "stabilityAdd": 3.2,
+      "aeroDragMul": 0.94
+    },
+    "bd_outer_wt_10": {
+      "inertiaAdd": 4.5,
+      "stabilityAdd": 4.2,
+      "spinPointMul": 1.28
+    },
+    "bd_center_hub_1": {
+      "stabilityAdd": 1.4,
+      "vibrationMul": 0.94
+    },
+    "bd_center_hub_2": {
+      "spinTorqueMul": 1.07,
+      "stabilityAdd": 1.5
+    },
+    "bd_center_hub_3": {
+      "spinTorqueMul": 1.08,
+      "imbalanceMul": 0.94
+    },
+    "bd_center_hub_4": {
+      "durabilityMul": 1.18,
+      "vibrationMul": 0.92
+    },
+    "bd_center_hub_5": {
+      "frictionMul": 0.9,
+      "viscousDragMul": 0.92
+    },
+    "bd_center_hub_6": {
+      "imbalanceMul": 0.88,
+      "acousticClarity": 0.06
+    },
+    "bd_center_hub_7": {
+      "aeroDragMul": 0.93,
+      "spinTorqueMul": 1.06
+    },
+    "bd_center_hub_8": {
+      "acousticClarity": 0.14,
+      "vibrationMul": 0.9
+    },
+    "bd_center_hub_9": {
+      "stabilityAdd": 2.8,
+      "frictionMul": 0.91,
+      "thermalDissipationMul": 1.15
+    },
+    "bd_center_hub_10": {
+      "frictionMul": 0.84,
+      "stabilityAdd": 4,
+      "spinTorqueMul": 1.15
+    },
+    "bd_housing_1": {
+      "imbalanceMul": 0.92,
+      "frictionMul": 0.94
+    },
+    "bd_housing_2": {
+      "stabilityAdd": 1.5,
+      "durabilityMul": 1.14
+    },
+    "bd_housing_3": {
+      "stabilityAdd": 2,
+      "clearanceStability": 0.08
+    },
+    "bd_housing_4": {
+      "frictionMul": 0.9,
+      "vibrationMul": 0.9
+    },
+    "bd_housing_5": {
+      "imbalanceMul": 0.86,
+      "stabilityAdd": 1.8
+    },
+    "bd_housing_6": {
+      "clearanceStability": 0.12,
+      "thermalDissipationMul": 1.16
+    },
+    "bd_housing_7": {
+      "vibrationMul": 0.84,
+      "acousticClarity": 0.1
+    },
+    "bd_housing_8": {
+      "durabilityMul": 1.32,
+      "stabilityAdd": 2.6
+    },
+    "bd_housing_9": {
+      "imbalanceMul": 0.78,
+      "frictionMul": 0.88
+    },
+    "bd_housing_10": {
+      "frictionMul": 0.84,
+      "clearanceStability": 0.2,
+      "spinPointMul": 1.2
+    },
+    "bd_weight_dist_1": {
+      "inertiaMul": 1.04,
+      "spinTorqueMul": 1.02
+    },
+    "bd_weight_dist_2": {
+      "inertiaMul": 1.04,
+      "aeroDragMul": 0.96
+    },
+    "bd_weight_dist_3": {
+      "inertiaMul": 1.06,
+      "stabilityAdd": 1.5
+    },
+    "bd_weight_dist_4": {
+      "imbalanceMul": 0.88,
+      "vibrationMul": 0.9
+    },
+    "bd_weight_dist_5": {
+      "stabilityAdd": 2.6,
+      "imbalanceMul": 0.86
+    },
+    "bd_weight_dist_6": {
+      "inertiaAdd": 0.8,
+      "stabilityAdd": 2
+    },
+    "bd_weight_dist_7": {
+      "stabilityAdd": 3,
+      "vibrationMul": 0.84
+    },
+    "bd_weight_dist_8": {
+      "inertiaMul": 1.1,
+      "spinTorqueMul": 0.96
+    },
+    "bd_weight_dist_9": {
+      "maxRpmBonus": 1100,
+      "stabilityAdd": 2.8
+    },
+    "bd_weight_dist_10": {
+      "inertiaMul": 1.16,
+      "spinPointMul": 1.22
+    },
+    "bd_alloy_treat_1": {
+      "stabilityAdd": 1.2,
+      "durabilityMul": 1.12
+    },
+    "bd_alloy_treat_2": {
+      "imbalanceMul": 0.87,
+      "durabilityMul": 1.15
+    },
+    "bd_alloy_treat_3": {
+      "vibrationMul": 0.9,
+      "acousticClarity": 0.06
+    },
+    "bd_alloy_treat_4": {
+      "durabilityMul": 1.26,
+      "acousticClarity": 0.08
+    },
+    "bd_alloy_treat_5": {
+      "clearanceStability": 0.1,
+      "stabilityAdd": 2
+    },
+    "bd_alloy_treat_6": {
+      "acousticClarity": 0.12,
+      "aeroDragMul": 0.93
+    },
+    "bd_alloy_treat_7": {
+      "inertiaMul": 1.05,
+      "vibrationMul": 0.86
+    },
+    "bd_alloy_treat_8": {
+      "maxRpmBonus": 1300,
+      "durabilityMul": 1.35
+    },
+    "bd_alloy_treat_9": {
+      "stabilityAdd": 3.4,
+      "acousticClarity": 0.18,
+      "spinPointMul": 1.15
+    },
+    "bd_alloy_treat_10": {
+      "inertiaMul": 1.14,
+      "durabilityMul": 1.6,
+      "researchMul": 1.15
+    },
+    "bd_finishing_1": {
+      "aeroDragMul": 0.95,
+      "acousticClarity": 0.03
+    },
+    "bd_finishing_2": {
+      "durabilityMul": 1.1,
+      "spinTorqueMul": 1.04
+    },
+    "bd_finishing_3": {
+      "durabilityMul": 1.22,
+      "thermalDissipationMul": 1.08
+    },
+    "bd_finishing_4": {
+      "aeroDragMul": 0.9,
+      "acousticClarity": 0.06
+    },
+    "bd_finishing_5": {
+      "durabilityMul": 1.3,
+      "aeroDragMul": 0.93
+    },
+    "bd_finishing_6": {
+      "aeroDragMul": 0.87,
+      "durabilityMul": 1.4,
+      "frictionMul": 0.95
+    },
+    "bd_finishing_7": {
+      "aeroDragMul": 0.89,
+      "stabilityAdd": 1.5
+    },
+    "bd_finishing_8": {
+      "thermalDissipationMul": 1.35
+    },
+    "bd_finishing_9": {
+      "aeroDragMul": 0.82,
+      "maxRpmBonus": 900
+    },
+    "bd_finishing_10": {
+      "aeroDragMul": 0.78,
+      "spinPointMul": 1.2,
+      "acousticClarity": 0.14
+    },
+    "bd_structural_1": {
+      "durabilityMul": 1.15,
+      "vibrationMul": 0.93
+    },
+    "bd_structural_2": {
+      "acousticClarity": 0.06,
+      "stabilityAdd": 1.2
+    },
+    "bd_structural_3": {
+      "vibrationMul": 0.87,
+      "stabilityAdd": 1.8
+    },
+    "bd_structural_4": {
+      "spinTorqueMul": 1.09,
+      "imbalanceMul": 0.9
+    },
+    "bd_structural_5": {
+      "durabilityMul": 1.28,
+      "imbalanceMul": 0.86
+    },
+    "bd_structural_6": {
+      "maxRpmBonus": 1000,
+      "vibrationMul": 0.83
+    },
+    "bd_structural_7": {
+      "stabilityAdd": 3,
+      "durabilityMul": 1.22
+    },
+    "bd_structural_8": {
+      "maxRpmBonus": 1500,
+      "inertiaMul": 1.04
+    },
+    "bd_structural_9": {
+      "vibrationMul": 0.74,
+      "acousticClarity": 0.15
+    },
+    "bd_structural_10": {
+      "stabilityAdd": 4.5,
+      "maxRpmBonus": 2600,
+      "spinPointMul": 1.22
+    },
+    "bd_balancing_1": {
+      "imbalanceMul": 0.9,
+      "stabilityAdd": 1.2
+    },
+    "bd_balancing_2": {
+      "imbalanceMul": 0.87,
+      "vibrationMul": 0.92
+    },
+    "bd_balancing_3": {
+      "imbalanceMul": 0.85,
+      "frictionMul": 0.95
+    },
+    "bd_balancing_4": {
+      "imbalanceMul": 0.82,
+      "stabilityAdd": 2
+    },
+    "bd_balancing_5": {
+      "imbalanceMul": 0.8,
+      "vibrationMul": 0.86
+    },
+    "bd_balancing_6": {
+      "imbalanceMul": 0.75,
+      "stabilityAdd": 2.8
+    },
+    "bd_balancing_7": {
+      "vibrationMul": 0.82,
+      "acousticClarity": 0.1
+    },
+    "bd_balancing_8": {
+      "imbalanceMul": 0.7,
+      "stabilityAdd": 3.4,
+      "frictionMul": 0.92
+    },
+    "bd_balancing_9": {
+      "imbalanceMul": 0.65,
+      "vibrationMul": 0.78
+    },
+    "bd_balancing_10": {
+      "imbalanceMul": 0.55,
+      "stabilityAdd": 5,
+      "spinPointMul": 1.25
+    },
+    "bd_interchange_1": {
+      "materialMul": 1.15,
+      "spinTorqueMul": 1.05
+    },
+    "bd_interchange_2": {
+      "inertiaAdd": 0.65,
+      "materialMul": 1.12
+    },
+    "bd_interchange_3": {
+      "acousticClarity": 0.08,
+      "durabilityMul": 1.15
+    },
+    "bd_interchange_4": {
+      "inertiaAdd": 0.95,
+      "stabilityAdd": 1.8
+    },
+    "bd_interchange_5": {
+      "aeroDragMul": 0.88,
+      "maxRpmBonus": 650
+    },
+    "bd_interchange_6": {
+      "vibrationMul": 0.82,
+      "acousticClarity": 0.12
+    },
+    "bd_interchange_7": {
+      "thermalDissipationMul": 1.38
+    },
+    "bd_interchange_8": {
+      "stabilityAdd": 3.4,
+      "spinTorqueMul": 1.14
+    },
+    "bd_interchange_9": {
+      "imbalanceMul": 0.78,
+      "inertiaAdd": 1.4
+    },
+    "bd_interchange_10": {
+      "spinPointMul": 1.35,
+      "researchMul": 1.25,
+      "materialMul": 1.3
+    }
+  },
+  "equipment": [
+    {
+      "id": "eq_br_rusted",
+      "slot": "bearing",
+      "name": "Rusty 608 Hardware Bearing",
+      "quality": 12,
+      "unlockCost": 0,
+      "baseEffect": {
+        "frictionMul": 1,
+        "acousticClarity": 0.1
+      },
+      "effectPerLevel": {
+        "frictionMul": 0.94,
+        "durabilityMul": 1.08
+      },
+      "visualStyle": {
+        "bearingClass": "crude",
+        "colorHex": 7034952
+      }
+    },
+    {
+      "id": "eq_br_chrome",
+      "slot": "bearing",
+      "name": "ABEC-5 Chrome R188",
+      "quality": 38,
+      "unlockCost": 220,
+      "baseEffect": {
+        "frictionMul": 0.68,
+        "viscousDragMul": 0.78,
+        "stabilityAdd": 6,
+        "acousticClarity": 0.25
+      },
+      "effectPerLevel": {
+        "frictionMul": 0.93,
+        "stabilityAdd": 1.2
+      },
+      "visualStyle": {
+        "bearingClass": "steel",
+        "colorHex": 12239821
+      }
+    },
+    {
+      "id": "eq_br_hybrid",
+      "slot": "bearing",
+      "name": "Si3N4 Hybrid Ceramic",
+      "quality": 62,
+      "unlockCost": 2600,
+      "baseEffect": {
+        "frictionMul": 0.45,
+        "viscousDragMul": 0.62,
+        "heatGenMul": 0.75,
+        "stabilityAdd": 12,
+        "maxRpmBonus": 1200,
+        "acousticClarity": 0.55
+      },
+      "effectPerLevel": {
+        "frictionMul": 0.91,
+        "heatGenMul": 0.94,
+        "maxRpmBonus": 250
+      },
+      "visualStyle": {
+        "bearingClass": "ceramic",
+        "colorHex": 3884110
+      }
+    },
+    {
+      "id": "eq_br_full_ceramic",
+      "slot": "bearing",
+      "name": "Full Zirconia Glass-Race",
+      "quality": 79,
+      "unlockCost": 24000,
+      "baseEffect": {
+        "frictionMul": 0.31,
+        "viscousDragMul": 0.48,
+        "durabilityMul": 2,
+        "stabilityAdd": 18,
+        "acousticClarity": 0.85,
+        "maxRpmBonus": 2400
+      },
+      "effectPerLevel": {
+        "frictionMul": 0.9,
+        "acousticClarity": 0.05
+      },
+      "visualStyle": {
+        "bearingClass": "precision",
+        "colorHex": 14870252
+      }
+    },
+    {
+      "id": "eq_br_maglev",
+      "slot": "bearing",
+      "name": "Halbach Mag-Assist Core",
+      "quality": 92,
+      "unlockCost": 180,
+      "baseEffect": {
+        "frictionMul": 0.19,
+        "viscousDragMul": 0.34,
+        "vibrationMul": 0.5,
+        "stabilityAdd": 26,
+        "maxRpmBonus": 4200,
+        "spinPointMul": 1.5
+      },
+      "effectPerLevel": {
+        "frictionMul": 0.89,
+        "stabilityAdd": 1.8
+      },
+      "visualStyle": {
+        "bearingClass": "experimental",
+        "colorHex": 5678023,
+        "glowHex": 6465745
+      }
+    },
+    {
+      "id": "eq_br_chronos",
+      "slot": "bearing",
+      "name": "Singularity Horizon Bearing",
+      "quality": 100,
+      "unlockCost": 1200,
+      "baseEffect": {
+        "frictionMul": 0.11,
+        "viscousDragMul": 0.2,
+        "aeroDragMul": 0.85,
+        "stabilityAdd": 38,
+        "maxRpmBonus": 8000,
+        "spinPointMul": 2.8,
+        "acousticClarity": 1.2
+      },
+      "effectPerLevel": {
+        "frictionMul": 0.88,
+        "spinPointMul": 1.15
+      },
+      "visualStyle": {
+        "bearingClass": "experimental",
+        "colorHex": 15906140,
+        "glowHex": 15906140
+      }
+    },
+    {
+      "id": "eq_body_tri_cheap",
+      "slot": "body",
+      "name": "Kestrel-3 Molded Shell",
+      "quality": 14,
+      "unlockCost": 0,
+      "baseEffect": {
+        "stabilityAdd": 0
+      },
+      "effectPerLevel": {
+        "inertiaAdd": 0.18,
+        "aeroDragMul": 0.96
+      },
+      "visualStyle": {
+        "arms": 3
+      }
+    },
+    {
+      "id": "eq_body_bar",
+      "slot": "body",
+      "name": "Stiletto-2 Aero Bar",
+      "quality": 42,
+      "unlockCost": 340,
+      "baseEffect": {
+        "aeroDragMul": 0.78,
+        "spinTorqueMul": 1.18,
+        "stabilityAdd": -3,
+        "maxRpmBonus": 900,
+        "spinPointMul": 1.15
+      },
+      "effectPerLevel": {
+        "aeroDragMul": 0.96,
+        "inertiaAdd": 0.25
+      },
+      "visualStyle": {
+        "arms": 2
+      }
+    },
+    {
+      "id": "eq_body_tri_cnc",
+      "slot": "body",
+      "name": "Apex-3 Billet Tri-Frame",
+      "quality": 66,
+      "unlockCost": 3200,
+      "baseEffect": {
+        "stabilityAdd": 12,
+        "inertiaAdd": 1.8,
+        "aeroDragMul": 0.85,
+        "imbalanceMul": 0.8,
+        "spinPointMul": 1.45
+      },
+      "effectPerLevel": {
+        "inertiaAdd": 0.45,
+        "stabilityAdd": 1.4
+      },
+      "visualStyle": {
+        "arms": 3
+      }
+    },
+    {
+      "id": "eq_body_quad",
+      "slot": "body",
+      "name": "Anvil-4 Heavy Flywheel",
+      "quality": 82,
+      "unlockCost": 28000,
+      "baseEffect": {
+        "inertiaAdd": 4.4,
+        "massAdd": 36,
+        "stabilityAdd": 20,
+        "aeroDragMul": 1.05,
+        "spinPointMul": 2
+      },
+      "effectPerLevel": {
+        "inertiaAdd": 0.75,
+        "stabilityAdd": 1.5
+      },
+      "visualStyle": {
+        "arms": 4
+      }
+    },
+    {
+      "id": "eq_body_hex",
+      "slot": "body",
+      "name": "Vortex-6 Harmonic Rotor",
+      "quality": 95,
+      "unlockCost": 420,
+      "baseEffect": {
+        "inertiaAdd": 7.5,
+        "massAdd": 48,
+        "stabilityAdd": 30,
+        "aeroDragMul": 0.76,
+        "imbalanceMul": 0.62,
+        "spinPointMul": 3.1,
+        "acousticClarity": 0.6
+      },
+      "effectPerLevel": {
+        "inertiaAdd": 1.1,
+        "spinPointMul": 1.14
+      },
+      "visualStyle": {
+        "arms": 6,
+        "glowHex": 6465745
+      }
+    },
+    {
+      "id": "eq_aw_none",
+      "slot": "armWeights",
+      "name": "Open Weight Bores",
+      "quality": 10,
+      "unlockCost": 0,
+      "baseEffect": {},
+      "effectPerLevel": {
+        "inertiaAdd": 0.1
+      },
+      "visualStyle": {
+        "weightShape": "none"
+      }
+    },
+    {
+      "id": "eq_aw_steel",
+      "slot": "armWeights",
+      "name": "304SS Press-Fit Slugs",
+      "quality": 35,
+      "unlockCost": 180,
+      "baseEffect": {
+        "massAdd": 22,
+        "inertiaAdd": 0.9,
+        "spinPointMul": 1.1
+      },
+      "effectPerLevel": {
+        "inertiaAdd": 0.25,
+        "massAdd": 3
+      },
+      "visualStyle": {
+        "weightShape": "cylinder",
+        "accentHex": 10134703
+      }
+    },
+    {
+      "id": "eq_aw_brass",
+      "slot": "armWeights",
+      "name": "C360 Knurled Brass Cores",
+      "quality": 60,
+      "unlockCost": 2100,
+      "baseEffect": {
+        "massAdd": 44,
+        "inertiaAdd": 2.2,
+        "stabilityAdd": 5,
+        "acousticClarity": 0.22,
+        "spinPointMul": 1.32
+      },
+      "effectPerLevel": {
+        "inertiaAdd": 0.48,
+        "stabilityAdd": 0.8
+      },
+      "visualStyle": {
+        "weightShape": "stepped",
+        "accentHex": 14264402
+      }
+    },
+    {
+      "id": "eq_aw_tungsten",
+      "slot": "armWeights",
+      "name": "W-95 Fluted Tungsten Drums",
+      "quality": 84,
+      "unlockCost": 26000,
+      "baseEffect": {
+        "massAdd": 86,
+        "inertiaAdd": 5.4,
+        "stabilityAdd": 11,
+        "spinTorqueMul": 0.93,
+        "spinPointMul": 1.75
+      },
+      "effectPerLevel": {
+        "inertiaAdd": 0.95,
+        "massAdd": 6
+      },
+      "visualStyle": {
+        "weightShape": "fluted",
+        "accentHex": 6120558
+      }
+    },
+    {
+      "id": "eq_aw_orbital",
+      "slot": "armWeights",
+      "name": "CF-W Dual-Ring Ballast",
+      "quality": 94,
+      "unlockCost": 650,
+      "baseEffect": {
+        "massAdd": 102,
+        "inertiaAdd": 8.8,
+        "stabilityAdd": 18,
+        "aeroDragMul": 0.88,
+        "spinPointMul": 2.4
+      },
+      "effectPerLevel": {
+        "inertiaAdd": 1.4,
+        "stabilityAdd": 1.4
+      },
+      "visualStyle": {
+        "weightShape": "toroid",
+        "accentHex": 6465745
+      }
+    },
+    {
+      "id": "eq_hub_plastic",
+      "slot": "centerHub",
+      "name": "Flat Press-On Caps",
+      "quality": 14,
+      "unlockCost": 0,
+      "baseEffect": {},
+      "effectPerLevel": {
+        "stabilityAdd": 1
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_hub_brass",
+      "slot": "centerHub",
+      "name": "Knurled Brass Dish Caps",
+      "quality": 44,
+      "unlockCost": 420,
+      "baseEffect": {
+        "spinTorqueMul": 1.16,
+        "stabilityAdd": 5,
+        "frictionMul": 0.94
+      },
+      "effectPerLevel": {
+        "spinTorqueMul": 1.04,
+        "stabilityAdd": 1
+      },
+      "visualStyle": {
+        "accentHex": 14264402
+      }
+    },
+    {
+      "id": "eq_hub_ti",
+      "slot": "centerHub",
+      "name": "CNC Titanium Floating Hub",
+      "quality": 72,
+      "unlockCost": 8500,
+      "baseEffect": {
+        "frictionMul": 0.85,
+        "stabilityAdd": 11,
+        "vibrationMul": 0.82,
+        "acousticClarity": 0.25
+      },
+      "effectPerLevel": {
+        "frictionMul": 0.95,
+        "vibrationMul": 0.96
+      },
+      "visualStyle": {
+        "accentHex": 10135992
+      }
+    },
+    {
+      "id": "eq_hub_harmonic",
+      "slot": "centerHub",
+      "name": "Sapphire-Window Resonance Hub",
+      "quality": 95,
+      "unlockCost": 240,
+      "baseEffect": {
+        "frictionMul": 0.8,
+        "stabilityAdd": 16,
+        "thermalDissipationMul": 1.4,
+        "acousticClarity": 0.65,
+        "researchMul": 1.28
+      },
+      "effectPerLevel": {
+        "acousticClarity": 0.08,
+        "researchMul": 1.06
+      },
+      "visualStyle": {
+        "accentHex": 8046568,
+        "glowHex": 6465745
+      }
+    },
+    {
+      "id": "eq_ow_none",
+      "slot": "outerWeights",
+      "name": "Clean Arm Perimeter",
+      "quality": 10,
+      "unlockCost": 0,
+      "baseEffect": {},
+      "effectPerLevel": {
+        "inertiaAdd": 0.1
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_ow_copper_bands",
+      "slot": "outerWeights",
+      "name": "C110 Heat-Sink Tip Caps",
+      "quality": 46,
+      "unlockCost": 680,
+      "baseEffect": {
+        "inertiaAdd": 1.1,
+        "thermalDissipationMul": 1.22,
+        "spinPointMul": 1.12
+      },
+      "effectPerLevel": {
+        "inertiaAdd": 0.35,
+        "thermalDissipationMul": 1.05
+      },
+      "visualStyle": {
+        "accentHex": 12742730
+      }
+    },
+    {
+      "id": "eq_ow_tung_collars",
+      "slot": "outerWeights",
+      "name": "W-95 Perimeter Shrouds",
+      "quality": 80,
+      "unlockCost": 19500,
+      "baseEffect": {
+        "inertiaAdd": 4.1,
+        "massAdd": 42,
+        "stabilityAdd": 9,
+        "spinPointMul": 1.45
+      },
+      "effectPerLevel": {
+        "inertiaAdd": 0.85,
+        "stabilityAdd": 0.9
+      },
+      "visualStyle": {
+        "accentHex": 5199456
+      }
+    },
+    {
+      "id": "eq_ow_gyro_rim",
+      "slot": "outerWeights",
+      "name": "Aurelia Gyro Flywheel Rim",
+      "quality": 98,
+      "unlockCost": 900,
+      "baseEffect": {
+        "inertiaAdd": 11.5,
+        "aeroDragMul": 0.72,
+        "stabilityAdd": 24,
+        "spinPointMul": 2.3
+      },
+      "effectPerLevel": {
+        "inertiaAdd": 1.8,
+        "spinPointMul": 1.14
+      },
+      "visualStyle": {
+        "accentHex": 15906140,
+        "glowHex": 15906140
+      }
+    },
+    {
+      "id": "eq_lube_grease",
+      "slot": "lubricant",
+      "name": "Thick Shipping Grease",
+      "quality": 8,
+      "unlockCost": 0,
+      "baseEffect": {
+        "viscousDragMul": 1.18,
+        "durabilityMul": 1.1
+      },
+      "effectPerLevel": {
+        "viscousDragMul": 0.93
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_lube_dry",
+      "slot": "lubricant",
+      "name": "Acetone-Degreased Dry Run",
+      "quality": 40,
+      "unlockCost": 140,
+      "baseEffect": {
+        "viscousDragMul": 0.7,
+        "frictionMul": 0.86,
+        "durabilityMul": 0.85,
+        "maxRpmBonus": 600
+      },
+      "effectPerLevel": {
+        "frictionMul": 0.94,
+        "viscousDragMul": 0.95
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_lube_ptfe",
+      "slot": "lubricant",
+      "name": "Nano-PTFE Dry Micro-Film",
+      "quality": 65,
+      "unlockCost": 3600,
+      "baseEffect": {
+        "viscousDragMul": 0.54,
+        "frictionMul": 0.78,
+        "durabilityMul": 1.38,
+        "heatGenMul": 0.84
+      },
+      "effectPerLevel": {
+        "viscousDragMul": 0.93,
+        "durabilityMul": 1.08
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_lube_graphene",
+      "slot": "lubricant",
+      "name": "Graphene Nano-Suspension",
+      "quality": 86,
+      "unlockCost": 34000,
+      "baseEffect": {
+        "viscousDragMul": 0.38,
+        "frictionMul": 0.64,
+        "thermalDissipationMul": 1.5,
+        "durabilityMul": 1.8
+      },
+      "effectPerLevel": {
+        "frictionMul": 0.92,
+        "thermalDissipationMul": 1.08
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_lube_superfluid",
+      "slot": "lubricant",
+      "name": "Cryo-Ionic Superfluid Film",
+      "quality": 99,
+      "unlockCost": 520,
+      "baseEffect": {
+        "viscousDragMul": 0.18,
+        "frictionMul": 0.48,
+        "durabilityMul": 3,
+        "heatGenMul": 0.55,
+        "spinPointMul": 1.8
+      },
+      "effectPerLevel": {
+        "viscousDragMul": 0.9,
+        "frictionMul": 0.92
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_coat_raw",
+      "slot": "coating",
+      "name": "Unfinished Raw Surface",
+      "quality": 12,
+      "unlockCost": 0,
+      "baseEffect": {},
+      "effectPerLevel": {
+        "aeroDragMul": 0.97
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_coat_anodize",
+      "slot": "coating",
+      "name": "Hard-Anodized Matte Shield",
+      "quality": 45,
+      "unlockCost": 520,
+      "baseEffect": {
+        "durabilityMul": 1.32,
+        "aeroDragMul": 0.93,
+        "thermalDissipationMul": 1.12
+      },
+      "effectPerLevel": {
+        "durabilityMul": 1.08,
+        "aeroDragMul": 0.98
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_coat_dlc",
+      "slot": "coating",
+      "name": "Diamond-Like Carbon (DLC)",
+      "quality": 76,
+      "unlockCost": 11000,
+      "baseEffect": {
+        "aeroDragMul": 0.78,
+        "durabilityMul": 1.75,
+        "maxRpmBonus": 1400,
+        "acousticClarity": 0.2
+      },
+      "effectPerLevel": {
+        "aeroDragMul": 0.96,
+        "maxRpmBonus": 250
+      },
+      "visualStyle": {
+        "colorHex": 2764598
+      }
+    },
+    {
+      "id": "eq_coat_vacuum",
+      "slot": "coating",
+      "name": "Phonon-Mirror Optical Coat",
+      "quality": 94,
+      "unlockCost": 320,
+      "baseEffect": {
+        "aeroDragMul": 0.64,
+        "thermalDissipationMul": 1.55,
+        "acousticClarity": 0.55,
+        "spinPointMul": 1.55
+      },
+      "effectPerLevel": {
+        "aeroDragMul": 0.96,
+        "spinPointMul": 1.08
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_bal_none",
+      "slot": "balanceSystem",
+      "name": "Unbalanced Factory Cast",
+      "quality": 10,
+      "unlockCost": 0,
+      "baseEffect": {
+        "imbalanceMul": 1.1
+      },
+      "effectPerLevel": {
+        "imbalanceMul": 0.94
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_bal_grub",
+      "slot": "balanceSystem",
+      "name": "Tungsten Grub-Screw Matrix",
+      "quality": 48,
+      "unlockCost": 620,
+      "baseEffect": {
+        "imbalanceMul": 0.74,
+        "stabilityAdd": 7,
+        "vibrationMul": 0.85
+      },
+      "effectPerLevel": {
+        "imbalanceMul": 0.93,
+        "stabilityAdd": 1.2
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_bal_strobe",
+      "slot": "balanceSystem",
+      "name": "Two-Plane Dynamic Trim",
+      "quality": 75,
+      "unlockCost": 14500,
+      "baseEffect": {
+        "imbalanceMul": 0.48,
+        "stabilityAdd": 15,
+        "vibrationMul": 0.68,
+        "frictionMul": 0.91
+      },
+      "effectPerLevel": {
+        "imbalanceMul": 0.9,
+        "stabilityAdd": 1.6
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_bal_active",
+      "slot": "balanceSystem",
+      "name": "Inertial Auto-Centering Ring",
+      "quality": 96,
+      "unlockCost": 340,
+      "baseEffect": {
+        "imbalanceMul": 0.22,
+        "stabilityAdd": 25,
+        "vibrationMul": 0.48,
+        "spinPointMul": 1.6
+      },
+      "effectPerLevel": {
+        "imbalanceMul": 0.88,
+        "vibrationMul": 0.92
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_stab_none",
+      "slot": "stabilizer",
+      "name": "No Vibration Collar",
+      "quality": 10,
+      "unlockCost": 0,
+      "baseEffect": {},
+      "effectPerLevel": {
+        "vibrationMul": 0.96
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_stab_orings",
+      "slot": "stabilizer",
+      "name": "Viton Micro-Damper Rings",
+      "quality": 45,
+      "unlockCost": 540,
+      "baseEffect": {
+        "vibrationMul": 0.78,
+        "stabilityAdd": 6,
+        "acousticClarity": 0.14
+      },
+      "effectPerLevel": {
+        "vibrationMul": 0.94,
+        "stabilityAdd": 1
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_stab_piezo",
+      "slot": "stabilizer",
+      "name": "Piezo Harmonic Collar",
+      "quality": 82,
+      "unlockCost": 22000,
+      "baseEffect": {
+        "vibrationMul": 0.52,
+        "stabilityAdd": 15,
+        "frictionMul": 0.89,
+        "acousticClarity": 0.42
+      },
+      "effectPerLevel": {
+        "vibrationMul": 0.92,
+        "acousticClarity": 0.06
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_stab_flux",
+      "slot": "stabilizer",
+      "name": "Flux-Pinned Gyro Collar",
+      "quality": 99,
+      "unlockCost": 750,
+      "baseEffect": {
+        "vibrationMul": 0.28,
+        "stabilityAdd": 28,
+        "frictionMul": 0.82,
+        "autoRepairPerSec": 0.12,
+        "spinPointMul": 1.85
+      },
+      "effectPerLevel": {
+        "vibrationMul": 0.9,
+        "autoRepairPerSec": 0.04
+      },
+      "visualStyle": {
+        "glowHex": 6465745
+      }
+    },
+    {
+      "id": "eq_acc_none",
+      "slot": "accessory",
+      "name": "Empty Accessory Slot",
+      "quality": 0,
+      "unlockCost": 0,
+      "baseEffect": {},
+      "effectPerLevel": {},
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_acc_tach",
+      "slot": "accessory",
+      "name": "Optical RPM Micro-Logger",
+      "quality": 50,
+      "unlockCost": 950,
+      "baseEffect": {
+        "researchMul": 1.45,
+        "spinPointMul": 1.08
+      },
+      "effectPerLevel": {
+        "researchMul": 1.12
+      },
+      "visualStyle": {}
+    },
+    {
+      "id": "eq_acc_tritium",
+      "slot": "accessory",
+      "name": "Dual-Core Micro-Harvester",
+      "quality": 78,
+      "unlockCost": 16000,
+      "baseEffect": {
+        "materialMul": 1.55,
+        "researchMul": 1.25,
+        "acousticClarity": 0.15
+      },
+      "effectPerLevel": {
+        "materialMul": 1.14,
+        "researchMul": 1.06
+      },
+      "visualStyle": {
+        "glowHex": 14261059
+      }
+    },
+    {
+      "id": "eq_acc_resonator",
+      "slot": "accessory",
+      "name": "Perpetual Harmonic Tuner",
+      "quality": 99,
+      "unlockCost": 600,
+      "baseEffect": {
+        "spinPointMul": 2.2,
+        "researchMul": 1.8,
+        "materialMul": 1.75,
+        "autoRepairPerSec": 0.25,
+        "acousticClarity": 0.6
+      },
+      "effectPerLevel": {
+        "spinPointMul": 1.15,
+        "autoRepairPerSec": 0.08
+      },
+      "visualStyle": {
+        "glowHex": 15906140
+      }
+    }
+  ],
+  "evolutions": [
+    {
+      "id": "evo_br_endurance",
+      "effectPerStage": {
+        "frictionMul": 0.88,
+        "stabilityAdd": 1.5,
+        "durabilityMul": 0.98
+      },
+      "visualTrait": "none",
+      "visualColor": 14261059
+    },
+    {
+      "id": "evo_br_ceramic_asc",
+      "effectPerStage": {
+        "frictionMul": 0.85,
+        "viscousDragMul": 0.88,
+        "acousticClarity": 0.14
+      },
+      "visualTrait": "coreGlow",
+      "visualColor": 8046568
+    },
+    {
+      "id": "evo_br_cryo",
+      "effectPerStage": {
+        "thermalDissipationMul": 1.25,
+        "clearanceStability": 0.12,
+        "heatGenMul": 0.86
+      },
+      "visualTrait": "none",
+      "visualColor": 6465745
+    },
+    {
+      "id": "evo_br_cageless",
+      "effectPerStage": {
+        "viscousDragMul": 0.82,
+        "maxRpmBonus": 1200,
+        "stabilityAdd": -1
+      },
+      "visualTrait": "halo",
+      "visualColor": 10277864
+    },
+    {
+      "id": "evo_br_acoustic",
+      "effectPerStage": {
+        "acousticClarity": 0.25,
+        "researchMul": 1.18,
+        "frictionMul": 0.92
+      },
+      "visualTrait": "coreGlow",
+      "visualColor": 15124617
+    },
+    {
+      "id": "evo_br_zero",
+      "effectPerStage": {
+        "frictionMul": 0.78,
+        "viscousDragMul": 0.8,
+        "spinPointMul": 1.4
+      },
+      "visualTrait": "halo",
+      "visualColor": 15906140
+    },
+    {
+      "id": "evo_wt_rim_bias",
+      "effectPerStage": {
+        "inertiaMul": 1.09,
+        "massAdd": 8,
+        "spinTorqueMul": 0.97
+      },
+      "visualTrait": "fluted",
+      "visualColor": 13147476
+    },
+    {
+      "id": "evo_wt_tungsten_core",
+      "effectPerStage": {
+        "inertiaAdd": 2.8,
+        "massAdd": 18,
+        "stabilityAdd": 2.2
+      },
+      "visualTrait": "fluted",
+      "visualColor": 7305090
+    },
+    {
+      "id": "evo_wt_feather_rim",
+      "effectPerStage": {
+        "spinTorqueMul": 1.18,
+        "maxRpmBonus": 1400,
+        "inertiaMul": 0.96
+      },
+      "visualTrait": "none",
+      "visualColor": 10138567
+    },
+    {
+      "id": "evo_wt_toroid",
+      "effectPerStage": {
+        "inertiaMul": 1.14,
+        "stabilityAdd": 4,
+        "aeroDragMul": 0.92
+      },
+      "visualTrait": "dualRing",
+      "visualColor": 14261059
+    },
+    {
+      "id": "evo_wt_harmonic_plugs",
+      "effectPerStage": {
+        "acousticClarity": 0.2,
+        "spinPointMul": 1.18,
+        "inertiaAdd": 1.4
+      },
+      "visualTrait": "coreGlow",
+      "visualColor": 14727269
+    },
+    {
+      "id": "evo_wt_singularity",
+      "effectPerStage": {
+        "inertiaMul": 1.2,
+        "inertiaAdd": 6,
+        "spinPointMul": 1.38
+      },
+      "visualTrait": "dualRing",
+      "visualColor": 15906140
+    },
+    {
+      "id": "evo_bd_aero",
+      "effectPerStage": {
+        "aeroDragMul": 0.87,
+        "maxRpmBonus": 650
+      },
+      "visualTrait": "fins",
+      "visualColor": 6465745
+    },
+    {
+      "id": "evo_bd_monocoque",
+      "effectPerStage": {
+        "vibrationMul": 0.84,
+        "stabilityAdd": 3.6,
+        "durabilityMul": 1.2
+      },
+      "visualTrait": "none",
+      "visualColor": 10793150
+    },
+    {
+      "id": "evo_bd_silent_wing",
+      "effectPerStage": {
+        "acousticClarity": 0.24,
+        "aeroDragMul": 0.9,
+        "vibrationMul": 0.88
+      },
+      "visualTrait": "fins",
+      "visualColor": 9226459
+    },
+    {
+      "id": "evo_bd_shroud",
+      "effectPerStage": {
+        "aeroDragMul": 0.82,
+        "maxRpmBonus": 1800,
+        "spinPointMul": 1.18
+      },
+      "visualTrait": "dualRing",
+      "visualColor": 7581903
+    },
+    {
+      "id": "evo_bd_thermal_fin",
+      "effectPerStage": {
+        "thermalDissipationMul": 1.32,
+        "heatGenMul": 0.9,
+        "aeroDragMul": 1.02
+      },
+      "visualTrait": "fins",
+      "visualColor": 12742730
+    },
+    {
+      "id": "evo_bd_continuum",
+      "effectPerStage": {
+        "aeroDragMul": 0.8,
+        "stabilityAdd": 5,
+        "spinPointMul": 1.35
+      },
+      "visualTrait": "halo",
+      "visualColor": 10277864
+    },
+    {
+      "id": "evo_mt_grain",
+      "effectPerStage": {
+        "durabilityMul": 1.24,
+        "imbalanceMul": 0.9
+      },
+      "visualTrait": "none",
+      "visualColor": 10003117
+    },
+    {
+      "id": "evo_mt_ti_trans",
+      "effectPerStage": {
+        "stabilityAdd": 3.4,
+        "acousticClarity": 0.16,
+        "aeroDragMul": 0.93
+      },
+      "visualTrait": "none",
+      "visualColor": 6465745
+    },
+    {
+      "id": "evo_mt_ceramic_skin",
+      "effectPerStage": {
+        "clearanceStability": 0.14,
+        "durabilityMul": 1.3,
+        "aeroDragMul": 0.91
+      },
+      "visualTrait": "coreGlow",
+      "visualColor": 14278374
+    },
+    {
+      "id": "evo_mt_amorphous",
+      "effectPerStage": {
+        "frictionMul": 0.88,
+        "durabilityMul": 1.4,
+        "spinPointMul": 1.25
+      },
+      "visualTrait": "coreGlow",
+      "visualColor": 9028832
+    },
+    {
+      "id": "evo_mt_carbon_web",
+      "effectPerStage": {
+        "maxRpmBonus": 2000,
+        "vibrationMul": 0.84,
+        "aeroDragMul": 0.9
+      },
+      "visualTrait": "fluted",
+      "visualColor": 3884110
+    },
+    {
+      "id": "evo_mt_chronos",
+      "effectPerStage": {
+        "frictionMul": 0.84,
+        "inertiaMul": 1.15,
+        "spinPointMul": 1.45,
+        "researchMul": 1.2
+      },
+      "visualTrait": "halo",
+      "visualColor": 15906140
+    },
+    {
+      "id": "evo_lb_dry_path",
+      "effectPerStage": {
+        "viscousDragMul": 0.84,
+        "durabilityMul": 0.96,
+        "maxRpmBonus": 500
+      },
+      "visualTrait": "none",
+      "visualColor": 14264402
+    },
+    {
+      "id": "evo_lb_graphene",
+      "effectPerStage": {
+        "frictionMul": 0.86,
+        "thermalDissipationMul": 1.22,
+        "durabilityMul": 1.18
+      },
+      "visualTrait": "none",
+      "visualColor": 6055536
+    },
+    {
+      "id": "evo_lb_pfpe",
+      "effectPerStage": {
+        "durabilityMul": 1.45,
+        "autoRepairPerSec": 0.08,
+        "viscousDragMul": 0.93
+      },
+      "visualTrait": "none",
+      "visualColor": 8173780
+    },
+    {
+      "id": "evo_lb_ionic",
+      "effectPerStage": {
+        "viscousDragMul": 0.78,
+        "stabilityAdd": 3,
+        "heatGenMul": 0.82
+      },
+      "visualTrait": "coreGlow",
+      "visualColor": 6465745
+    },
+    {
+      "id": "evo_lb_superfluid",
+      "effectPerStage": {
+        "viscousDragMul": 0.7,
+        "frictionMul": 0.82,
+        "spinPointMul": 1.32
+      },
+      "visualTrait": "halo",
+      "visualColor": 9099253
+    },
+    {
+      "id": "evo_st_balance",
+      "effectPerStage": {
+        "imbalanceMul": 0.82,
+        "stabilityAdd": 3.2,
+        "vibrationMul": 0.88
+      },
+      "visualTrait": "none",
+      "visualColor": 8042659
+    },
+    {
+      "id": "evo_st_gyro",
+      "effectPerStage": {
+        "stabilityAdd": 5,
+        "vibrationMul": 0.8,
+        "frictionMul": 0.94
+      },
+      "visualTrait": "dualRing",
+      "visualColor": 7909532
+    },
+    {
+      "id": "evo_st_damper",
+      "effectPerStage": {
+        "vibrationMul": 0.75,
+        "acousticClarity": 0.22,
+        "researchMul": 1.12
+      },
+      "visualTrait": "none",
+      "visualColor": 10208400
+    },
+    {
+      "id": "evo_st_precession",
+      "effectPerStage": {
+        "imbalanceMul": 0.72,
+        "stabilityAdd": 4.5,
+        "spinPointMul": 1.2
+      },
+      "visualTrait": "halo",
+      "visualColor": 8042659
+    },
+    {
+      "id": "evo_st_stillness",
+      "effectPerStage": {
+        "stabilityAdd": 6.5,
+        "vibrationMul": 0.65,
+        "imbalanceMul": 0.68,
+        "spinPointMul": 1.32
+      },
+      "visualTrait": "halo",
+      "visualColor": 10019012
+    },
+    {
+      "id": "evo_ex_airfilm",
+      "effectPerStage": {
+        "frictionMul": 0.84,
+        "maxRpmBonus": 1800,
+        "spinTorqueMul": 0.98
+      },
+      "visualTrait": "fins",
+      "visualColor": 6465745
+    },
+    {
+      "id": "evo_ex_mag",
+      "effectPerStage": {
+        "frictionMul": 0.8,
+        "viscousDragMul": 0.84,
+        "stabilityAdd": 3.5
+      },
+      "visualTrait": "halo",
+      "visualColor": 4957123
+    },
+    {
+      "id": "evo_ex_harvester",
+      "effectPerStage": {
+        "researchMul": 1.38,
+        "materialMul": 1.25,
+        "frictionMul": 1.01
+      },
+      "visualTrait": "coreGlow",
+      "visualColor": 14261059
+    },
+    {
+      "id": "evo_ex_selfheal",
+      "effectPerStage": {
+        "autoRepairPerSec": 0.45,
+        "durabilityMul": 1.5
+      },
+      "visualTrait": "none",
+      "visualColor": 9028766
+    },
+    {
+      "id": "evo_ex_resonance",
+      "effectPerStage": {
+        "frictionMul": 0.76,
+        "spinPointMul": 1.5,
+        "acousticClarity": 0.3
+      },
+      "visualTrait": "halo",
+      "visualColor": 15906140
+    },
+    {
+      "id": "evo_hy_enduro_gyro",
+      "effectPerStage": {
+        "inertiaMul": 1.1,
+        "stabilityAdd": 4,
+        "spinPointMul": 1.2
+      },
+      "visualTrait": "dualRing",
+      "visualColor": 13147476
+    },
+    {
+      "id": "evo_hy_aero_ceramic",
+      "effectPerStage": {
+        "frictionMul": 0.88,
+        "aeroDragMul": 0.86,
+        "maxRpmBonus": 1400
+      },
+      "visualTrait": "fins",
+      "visualColor": 8046568
+    },
+    {
+      "id": "evo_hy_thermal_acoustic",
+      "effectPerStage": {
+        "thermalDissipationMul": 1.28,
+        "acousticClarity": 0.28,
+        "researchMul": 1.22
+      },
+      "visualTrait": "coreGlow",
+      "visualColor": 15124617
+    },
+    {
+      "id": "evo_hy_precision_forge",
+      "effectPerStage": {
+        "inertiaAdd": 3.4,
+        "imbalanceMul": 0.78,
+        "materialMul": 1.3
+      },
+      "visualTrait": "fluted",
+      "visualColor": 14261059
+    },
+    {
+      "id": "evo_hy_infinity",
+      "effectPerStage": {
+        "frictionMul": 0.75,
+        "viscousDragMul": 0.78,
+        "aeroDragMul": 0.84,
+        "inertiaMul": 1.16,
+        "stabilityAdd": 5.5,
+        "spinPointMul": 1.65
+      },
+      "visualTrait": "halo",
+      "visualColor": 15906140
+    }
+  ],
+  "research": [
+    {
+      "id": "res_tri_1",
+      "effect": {
+        "frictionMul": 0.9,
+        "researchMul": 1.15
+      }
+    },
+    {
+      "id": "res_tri_2",
+      "effect": {
+        "durabilityMul": 1.25,
+        "frictionMul": 0.92
+      }
+    },
+    {
+      "id": "res_tri_3",
+      "effect": {
+        "viscousDragMul": 0.85,
+        "heatGenMul": 0.88
+      }
+    },
+    {
+      "id": "res_tri_4",
+      "effect": {
+        "frictionMul": 0.86,
+        "viscousDragMul": 0.86
+      }
+    },
+    {
+      "id": "res_tri_5",
+      "effect": {
+        "frictionMul": 0.78,
+        "spinPointMul": 1.35
+      }
+    },
+    {
+      "id": "res_tri_6",
+      "effect": {
+        "durabilityMul": 2.2,
+        "autoRepairPerSec": 0.25
+      }
+    },
+    {
+      "id": "res_met_1",
+      "effect": {
+        "inertiaMul": 1.06,
+        "materialMul": 1.2
+      }
+    },
+    {
+      "id": "res_met_2",
+      "effect": {
+        "imbalanceMul": 0.86,
+        "stabilityAdd": 3
+      }
+    },
+    {
+      "id": "res_met_3",
+      "effect": {
+        "clearanceStability": 0.16,
+        "thermalDissipationMul": 1.2
+      }
+    },
+    {
+      "id": "res_met_4",
+      "effect": {
+        "materialMul": 1.45,
+        "inertiaMul": 1.09,
+        "durabilityMul": 1.25
+      }
+    },
+    {
+      "id": "res_met_5",
+      "effect": {
+        "stabilityAdd": 6,
+        "frictionMul": 0.86,
+        "spinPointMul": 1.3
+      }
+    },
+    {
+      "id": "res_met_6",
+      "effect": {
+        "inertiaMul": 1.18,
+        "materialMul": 1.75,
+        "spinPointMul": 1.5
+      }
+    },
+    {
+      "id": "res_aer_1",
+      "effect": {
+        "aeroDragMul": 0.9,
+        "spinPointMul": 1.08
+      }
+    },
+    {
+      "id": "res_aer_2",
+      "effect": {
+        "aeroDragMul": 0.88,
+        "maxRpmBonus": 600
+      }
+    },
+    {
+      "id": "res_aer_3",
+      "effect": {
+        "aeroDragMul": 0.86,
+        "acousticClarity": 0.1
+      }
+    },
+    {
+      "id": "res_aer_4",
+      "effect": {
+        "aeroDragMul": 0.82,
+        "maxRpmBonus": 1400
+      }
+    },
+    {
+      "id": "res_aer_5",
+      "effect": {
+        "aeroDragMul": 0.78,
+        "spinPointMul": 1.28
+      }
+    },
+    {
+      "id": "res_aer_6",
+      "effect": {
+        "aeroDragMul": 0.68,
+        "maxRpmBonus": 3200
+      }
+    },
+    {
+      "id": "res_aco_1",
+      "effect": {
+        "acousticClarity": 0.15,
+        "researchMul": 1.18
+      }
+    },
+    {
+      "id": "res_aco_2",
+      "effect": {
+        "acousticClarity": 0.22,
+        "vibrationMul": 0.9
+      }
+    },
+    {
+      "id": "res_aco_3",
+      "effect": {
+        "vibrationMul": 0.82,
+        "stabilityAdd": 3,
+        "researchMul": 1.22
+      }
+    },
+    {
+      "id": "res_aco_4",
+      "effect": {
+        "researchMul": 1.4,
+        "acousticClarity": 0.28
+      }
+    },
+    {
+      "id": "res_aco_5",
+      "effect": {
+        "vibrationMul": 0.72,
+        "frictionMul": 0.9,
+        "spinPointMul": 1.25
+      }
+    },
+    {
+      "id": "res_aco_6",
+      "effect": {
+        "acousticClarity": 0.5,
+        "researchMul": 1.65,
+        "spinPointMul": 1.35
+      }
+    },
+    {
+      "id": "res_qnt_1",
+      "effect": {
+        "frictionMul": 0.86,
+        "stabilityAdd": 4
+      }
+    },
+    {
+      "id": "res_qnt_2",
+      "effect": {
+        "imbalanceMul": 0.74,
+        "stabilityAdd": 6
+      }
+    },
+    {
+      "id": "res_qnt_3",
+      "effect": {
+        "heatGenMul": 0.72,
+        "thermalDissipationMul": 1.4
+      }
+    },
+    {
+      "id": "res_qnt_4",
+      "effect": {
+        "inertiaMul": 1.15,
+        "spinPointMul": 1.6
+      }
+    },
+    {
+      "id": "res_qnt_5",
+      "effect": {
+        "frictionMul": 0.72,
+        "viscousDragMul": 0.72
+      }
+    },
+    {
+      "id": "res_qnt_6",
+      "effect": {
+        "frictionMul": 0.62,
+        "viscousDragMul": 0.62,
+        "aeroDragMul": 0.76,
+        "spinPointMul": 2.5
+      }
+    }
+  ],
+  "prestigeTiers": [
+    {
+      "tier": 1,
+      "permanentBonus": {
+        "spinPointMul": 1.6,
+        "researchMul": 1.35,
+        "materialMul": 1.3,
+        "frictionMul": 0.88
+      }
+    },
+    {
+      "tier": 2,
+      "permanentBonus": {
+        "spinPointMul": 2.4,
+        "researchMul": 1.85,
+        "materialMul": 1.75,
+        "frictionMul": 0.78,
+        "stabilityAdd": 8
+      }
+    },
+    {
+      "tier": 3,
+      "permanentBonus": {
+        "spinPointMul": 3.8,
+        "researchMul": 2.6,
+        "materialMul": 2.4,
+        "frictionMul": 0.68,
+        "aeroDragMul": 0.84,
+        "stabilityAdd": 14
+      }
+    },
+    {
+      "tier": 4,
+      "permanentBonus": {
+        "spinPointMul": 6.2,
+        "researchMul": 3.8,
+        "materialMul": 3.6,
+        "frictionMul": 0.58,
+        "aeroDragMul": 0.75,
+        "stabilityAdd": 22
+      }
+    },
+    {
+      "tier": 5,
+      "permanentBonus": {
+        "spinPointMul": 10,
+        "researchMul": 5.5,
+        "materialMul": 5.2,
+        "frictionMul": 0.48,
+        "aeroDragMul": 0.68,
+        "stabilityAdd": 30
+      }
+    }
+  ],
+  "prestigeUpgrades": [
+    {
+      "id": "pr_friction",
+      "effectPerLevel": {
+        "frictionMul": 0.86
+      }
+    },
+    {
+      "id": "pr_points",
+      "effectPerLevel": {
+        "spinPointMul": 1.38
+      }
+    },
+    {
+      "id": "pr_research",
+      "effectPerLevel": {
+        "researchMul": 1.32
+      }
+    },
+    {
+      "id": "pr_materials",
+      "effectPerLevel": {
+        "materialMul": 1.35
+      }
+    },
+    {
+      "id": "pr_inertia",
+      "effectPerLevel": {
+        "inertiaMul": 1.14
+      }
+    },
+    {
+      "id": "pr_torque",
+      "effectPerLevel": {
+        "spinTorqueMul": 1.18,
+        "heatGenMul": 0.9
+      }
+    },
+    {
+      "id": "pr_repair",
+      "effectPerLevel": {
+        "autoRepairPerSec": 0.45,
+        "durabilityMul": 1.25
+      }
+    },
+    {
+      "id": "pr_stability",
+      "effectPerLevel": {
+        "stabilityAdd": 5,
+        "imbalanceMul": 0.85
+      }
+    },
+    {
+      "id": "pr_aero",
+      "effectPerLevel": {
+        "aeroDragMul": 0.86
+      }
+    },
+    {
+      "id": "pr_rpm",
+      "effectPerLevel": {
+        "maxRpmBonus": 2500
+      }
+    },
+    {
+      "id": "pr_viscous",
+      "effectPerLevel": {
+        "viscousDragMul": 0.8
+      }
+    },
+    {
+      "id": "pr_acoustic",
+      "effectPerLevel": {
+        "acousticClarity": 0.35,
+        "spinPointMul": 1.5,
+        "researchMul": 1.25
+      }
+    }
+  ],
+  "calibrations": [
+    {
+      "id": "cal_dynamic_balance",
+      "effectPerLevel": {
+        "imbalanceMul": 0.9,
+        "vibrationMul": 0.92,
+        "stabilityAdd": 1.8
+      }
+    },
+    {
+      "id": "cal_race_concentricity",
+      "effectPerLevel": {
+        "frictionMul": 0.94,
+        "viscousDragMul": 0.95,
+        "efficiencyBonus": 0.008
+      }
+    },
+    {
+      "id": "cal_axial_preload",
+      "effectPerLevel": {
+        "stabilityAdd": 2,
+        "durabilityMul": 1.09,
+        "vibrationMul": 0.94
+      }
+    },
+    {
+      "id": "cal_thermal_clearance",
+      "effectPerLevel": {
+        "clearanceStability": 0.045,
+        "thermalDissipationMul": 1.08,
+        "heatGenMul": 0.95
+      }
+    },
+    {
+      "id": "cal_acoustic_blueprinting",
+      "effectPerLevel": {
+        "acousticClarity": 0.08,
+        "maxRpmBonus": 180,
+        "researchMul": 1.06
+      }
+    }
+  ],
+  "tunings": [
+    {
+      "id": "tune_balanced",
+      "effect": {}
+    },
+    {
+      "id": "tune_endurance",
+      "effect": {
+        "frictionMul": 0.78,
+        "viscousDragMul": 0.8,
+        "heatGenMul": 0.74,
+        "spinTorqueMul": 0.9
+      }
+    },
+    {
+      "id": "tune_acceleration",
+      "effect": {
+        "spinTorqueMul": 1.45,
+        "maxRpmBonus": 1800,
+        "heatGenMul": 1.25,
+        "durabilityMul": 0.86
+      }
+    },
+    {
+      "id": "tune_stability",
+      "effect": {
+        "stabilityAdd": 16,
+        "imbalanceMul": 0.62,
+        "vibrationMul": 0.6,
+        "inertiaMul": 0.94
+      }
+    },
+    {
+      "id": "tune_cryo_coast",
+      "effect": {
+        "frictionMul": 0.62,
+        "viscousDragMul": 0.64,
+        "aeroDragMul": 0.84,
+        "thermalDissipationMul": 1.6,
+        "spinTorqueMul": 0.84
+      }
+    },
+    {
+      "id": "tune_overdrive",
+      "effect": {
+        "spinTorqueMul": 1.85,
+        "maxRpmBonus": 3600,
+        "spinPointMul": 1.25,
+        "heatGenMul": 1.45,
+        "durabilityMul": 0.76
+      }
+    }
+  ]
+}
