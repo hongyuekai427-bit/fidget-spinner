@@ -1,20 +1,25 @@
-//! Native desktop front end. Flat 2D for now; the 3D scene and audio are still to port.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Native desktop front end: spinner on the left, upgrade panels on the right.
 
+mod actions;
 mod format;
 mod session;
 
+use eframe::egui::{self, Color32, Pos2, RichText, Sense, Vec2};
 use format::{format_duration, format_num};
-use macroquad::prelude::*;
+use serde_json::Value;
 use session::{load_save, new_save, number, stored_form, Session, CONTENT};
 use spinner_core::physics_math::{compute_swipe_strength, default_bearing_kinematics};
 use spinner_core::physics_sim::apply_brake_stop;
 use std::f32::consts::TAU;
 
-const SAVE_FILE: &str = "spinner-save.json";
-
 fn now_ms() -> f64 {
-    macroquad::miniquad::date::now() * 1000.0
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_millis() as f64)
 }
+
+const SAVE_FILE: &str = "spinner-save.json";
 
 fn load() -> (Session, bool, String) {
     match std::fs::read_to_string(SAVE_FILE) {
@@ -42,143 +47,342 @@ fn store(game: &Session) -> std::io::Result<()> {
     std::fs::write(SAVE_FILE, stored_form(&game.save, now_ms()))
 }
 
-fn rgb(hex: u32) -> Color {
-    Color::from_rgba((hex >> 16) as u8, (hex >> 8) as u8, hex as u8, 255)
+#[derive(Clone, Copy, PartialEq)]
+enum Tab { Bearings, Body, Gear, Evolve, Research, Prestige, Engineer, Stats }
+
+const TABS: [(Tab, &str); 8] = [
+    (Tab::Bearings, "Bearings"), (Tab::Body, "Body"), (Tab::Gear, "Gear"), (Tab::Evolve, "Evolve"),
+    (Tab::Research, "Research"), (Tab::Prestige, "Prestige"), (Tab::Engineer, "Engineering"), (Tab::Stats, "Stats"),
+];
+
+struct App {
+    game: Session,
+    can_save: bool,
+    note: String,
+    tab: Tab,
+    since_save: f32,
+    drag: Option<(f32, f64)>,
+    confirm_prestige: bool,
 }
 
-fn draw_spinner(game: &Session, center: Vec2, size: f32) {
-    let angle = game.physics.angle as f32;
-    let arms = game.stats.arms.max(2);
-    let body = rgb(game.stats.body_material.color_hex);
-    let accent = rgb(game.stats.accent_hex);
-    for i in 0..arms {
-        let a = angle + f32::from(i) * TAU / f32::from(arms);
-        let tip = center + vec2(a.cos(), a.sin()) * size;
-        draw_line(center.x, center.y, tip.x, tip.y, size * 0.42, body);
-        draw_circle(tip.x, tip.y, size * 0.34, body);
-        draw_circle(tip.x, tip.y, size * 0.2, accent);
-    }
-    draw_circle(center.x, center.y, size * 0.44, body);
-    draw_circle(
-        center.x,
-        center.y,
-        size * 0.34,
-        rgb(game.stats.bearing_color_hex),
-    );
-    for i in 0..8 {
-        let ratio = default_bearing_kinematics().cage_ratio as f32;
-        let a = angle * ratio + i as f32 * TAU / 8.0;
-        let ball = center + vec2(a.cos(), a.sin()) * size * 0.25;
-        draw_circle(ball.x, ball.y, size * 0.055, LIGHTGRAY);
-    }
-    draw_circle(center.x, center.y, size * 0.16, accent);
+type Act = fn(&mut Value, &Value) -> bool;
+
+/// One card: title, description, status, and buttons that are enabled only if they would work.
+type Button<'a> = (&'a str, &'a dyn Fn(&mut Value) -> bool);
+
+fn card(ui: &mut egui::Ui, save: &mut Value, node: &Value, status: String, buttons: &[Button]) -> bool {
+    card_with_note(ui, save, node, status, None, buttons)
 }
 
-#[macroquad::main("Infinite Spin")]
-async fn main() {
-    let (mut game, can_save, mut note) = load();
-    let mut since_save = 0.0;
-    let mut drag_start: Option<(Vec2, f64)> = None;
-    prevent_quit();
-
-    loop {
-        let center = vec2(screen_width() * 0.5, screen_height() * 0.52);
-        let size = screen_height().min(screen_width()) * 0.22;
-
-        // Drag around the spinner and release to flick.
-        if is_mouse_button_pressed(MouseButton::Left) {
-            drag_start = Some((mouse_position().into(), get_time()));
+fn card_with_note(ui: &mut egui::Ui, save: &mut Value, node: &Value, status: String, note: Option<String>, buttons: &[Button]) -> bool {
+    let mut changed = false;
+    ui.group(|ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(node["name"].as_str().unwrap_or("?")).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new(status).color(Color32::LIGHT_BLUE));
+            });
+        });
+        ui.label(RichText::new(node["description"].as_str().unwrap_or("")).small().weak());
+        if let Some(note) = note {
+            ui.label(RichText::new(note).small().color(Color32::YELLOW));
         }
-        if is_mouse_button_released(MouseButton::Left) {
-            if let Some((start, at)) = drag_start.take() {
-                let end: Vec2 = mouse_position().into();
-                let (a, b) = (start - center, end - center);
-                let turn = a.perp_dot(b).atan2(a.dot(b)) as f64;
-                let speed = turn.abs() / (get_time() - at).max(0.016);
-                let strength = compute_swipe_strength(speed);
+        ui.horizontal(|ui| {
+            for (label, act) in buttons {
+                let possible = act(&mut save.clone());
+                if ui.add_enabled(possible, egui::Button::new(*label)).clicked() {
+                    changed |= act(save);
+                }
+            }
+        });
+    });
+    changed
+}
+
+fn list(key: &str) -> impl Iterator<Item = &'static Value> {
+    CONTENT.raw[key].as_array().into_iter().flatten()
+}
+
+fn price(amount: f64, currency: &Value) -> String {
+    let short = match currency.as_str().unwrap_or("") {
+        "spinPoints" => "SP", "researchData" => "RD", "materials" => "MAT",
+        "revolutions" => "REV", "prestigeTokens" => "PT", other => other,
+    };
+    format!("{} {short}", format_num(amount))
+}
+
+/// Cards for a table where one action applies to each entry.
+fn simple(ui: &mut egui::Ui, save: &mut Value, key: &str, label: &str, act: Act, status: impl Fn(&Value, &Value) -> String) -> bool {
+    let mut changed = false;
+    for node in list(key) {
+        let text = status(save, node);
+        changed |= card(ui, save, node, text, &[(label, &|s| act(s, node))]);
+    }
+    changed
+}
+
+fn upgrades(ui: &mut egui::Ui, save: &mut Value, families: &str, nodes: &str, levels: &str) -> bool {
+    let mut changed = false;
+    for family in list(families) {
+        egui::CollapsingHeader::new(family["name"].as_str().unwrap_or("?")).id_salt(&family["id"]).show(ui, |ui| {
+            for node in list(nodes).filter(|n| n["familyId"] == family["id"]) {
+                let level = number(&save[levels][node["id"].as_str().unwrap_or("")]);
+                let cost = number(&node["baseCost"]) * number(&node["costGrowth"]).powf(level);
+                let status = format!("T{}  Lv {}/{}  {}", node["tier"], level, node["maxLevel"], price(cost.round(), &node["costCurrency"]));
+                let note = actions::lock_reason(save, levels, node);
+                changed |= card_with_note(ui, save, node, status, note, &[
+                    ("Unlock tier (REV)", &|s| actions::unlock_tier(s, levels, node)),
+                    ("Buy level", &|s| actions::buy_level(s, levels, node)),
+                ]);
+            }
+        });
+    }
+    changed
+}
+
+impl App {
+    fn panel(&mut self, ui: &mut egui::Ui) {
+        let mut bulk = None;
+        ui.horizontal(|ui| {
+            let label = match self.tab {
+                Tab::Bearings | Tab::Body => "Buy all parts",
+                Tab::Gear => "Buy and upgrade all gear",
+                Tab::Evolve => "Evolve all",
+                _ => return,
+            };
+            if ui.button(label).clicked() {
+                bulk = Some(match self.tab {
+                    Tab::Gear => self.game.buy_equipment(),
+                    Tab::Evolve => self.game.buy_evolutions(now_ms()),
+                    Tab::Body => self.game.buy_materials() + self.game.buy_parts(),
+                    _ => self.game.buy_parts(),
+                });
+            }
+        });
+        if let Some(n) = bulk {
+            self.note = format!("Bought {n}");
+        }
+        let save = &mut self.game.save;
+        let changed = match self.tab {
+            Tab::Bearings => upgrades(ui, save, "bearingFamilies", "bearingUpgrades", "bearingUpgrades"),
+            Tab::Body => {
+                ui.heading("Materials");
+                let mut changed = false;
+                for node in list("materials") {
+                    let status = price(number(&node["unlockCost"]), &node["costCurrency"]);
+                    changed |= card(ui, save, node, status, &[
+                        ("Manufacture", &|s| actions::make_material(s, node)),
+                        ("Use", &|s| actions::use_material(s, node)),
+                    ]);
+                }
+                ui.heading("Weights and shape");
+                changed | upgrades(ui, save, "bodyFamilies", "bodyUpgrades", "bodyUpgrades")
+            }
+            Tab::Gear => {
+                let mut changed = false;
+                for node in list("equipment") {
+                    let id = node["id"].as_str().unwrap_or("");
+                    let slot = node["slot"].as_str().unwrap_or("");
+                    let worn = if save["equipped"][slot] == node["id"] { "  EQUIPPED" } else { "" };
+                    let status = format!("{slot}  Lv {}{worn}  {}", number(&save["equipmentLevels"][id]), price(number(&node["unlockCost"]), &node["costCurrency"]));
+                    changed |= card(ui, save, node, status, &[
+                        ("Manufacture", &|s| actions::make_equipment(s, node)),
+                        ("Equip", &|s| actions::equip(s, node)),
+                        ("Upgrade (SP)", &|s| actions::upgrade_equipment(s, node)),
+                    ]);
+                }
+                changed
+            }
+            Tab::Evolve => {
+                let mut changed = false;
+                for node in list("evolutions") {
+                    let stage = number(&save["evolutions"][node["id"].as_str().unwrap_or("")]);
+                    let status = format!("Stage {stage}/{}", node["stages"]);
+                    changed |= card(ui, save, node, status, &[("Evolve", &|s| actions::evolve(s, node, now_ms()))]);
+                }
+                changed
+            }
+            Tab::Research => simple(ui, save, "research", "Research", actions::research, |s, n| {
+                let done = s["research"].as_array().is_some_and(|r| r.contains(&n["id"]));
+                if done { "DONE".into() } else { price(number(&n["cost"]), &Value::from("researchData")) }
+            }),
+            Tab::Prestige => simple(ui, save, "prestigeUpgrades", "Buy", actions::prestige_upgrade, |s, n| {
+                format!("Lv {}/{}", number(&s["prestigeUpgrades"][n["id"].as_str().unwrap_or("")]), n["maxLevel"])
+            }),
+            Tab::Engineer => {
+                if ui.add_enabled(actions::maintain(&mut save.clone()), egui::Button::new("Service bearing and mechanism")).clicked() {
+                    actions::maintain(save);
+                    self.game = Session::new(self.game.save.clone());
+                    return;
+                }
+                ui.heading("Calibration");
+                let mut changed = simple(ui, save, "calibrations", "Calibrate (REV)", actions::calibrate, |s, n| {
+                    format!("Lv {}/{}", number(&s["calibrationLevels"][n["id"].as_str().unwrap_or("")]), n["maxLevel"])
+                });
+                ui.heading("Tunings");
+                changed |= simple(ui, save, "tunings", "Unlock / select", actions::tuning, |s, n| {
+                    if s["activeTuningId"] == n["id"] { "ACTIVE".into() } else { price(number(&n["unlockCostRev"]), &Value::from("revolutions")) }
+                });
+                changed
+            }
+            Tab::Stats => {
+                for (label, key) in [("Total spins", "totalSpins"), ("Peak RPM", "peakRpmEver"), ("Longest spin (s)", "longestSpinSec"), ("Lifetime SP", "lifetimeSpinPoints"), ("Lifetime revolutions", "totalRevolutions")] {
+                    ui.label(format!("{label}: {}", format_num(number(&save["stats"][key]))));
+                }
+                false
+            }
+        };
+        if changed {
+            self.game.refresh_stats();
+        }
+        if self.tab == Tab::Prestige {
+            self.ascension(ui);
+        }
+    }
+
+    fn ascension(&mut self, ui: &mut egui::Ui) {
+        ui.separator();
+        let Some(tier) = actions::next_prestige(&self.game.save) else {
+            ui.label("Highest prestige tier reached.");
+            return;
+        };
+        let need = number(&tier["minLifetimeSpinPoints"]);
+        let have = number(&self.game.save["stats"]["lifetimeSpinPoints"]);
+        ui.label(format!("Next: {} (needs {} lifetime SP)", tier["name"].as_str().unwrap_or("?"), format_num(need)));
+        ui.add(egui::ProgressBar::new((have / need.max(1.0)).min(1.0) as f32).show_percentage());
+        let label = if self.confirm_prestige { "Confirm: this resets your upgrades" } else { "Ascend" };
+        if ui.add_enabled(have >= need, egui::Button::new(label)).clicked() {
+            if self.confirm_prestige && actions::ascend(&mut self.game, now_ms()) {
+                self.note = "Ascended".into();
+            }
+            self.confirm_prestige = !self.confirm_prestige;
+        }
+    }
+
+    fn spinner(&mut self, ui: &mut egui::Ui) {
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::drag());
+        let center = rect.center();
+        let size = rect.width().min(rect.height()) * 0.24;
+        let now = ui.input(|i| i.time);
+        let pointer_angle = response.interact_pointer_pos().map(|p| (p - center).angle());
+        if response.drag_started() {
+            self.drag = pointer_angle.map(|a| (a, now));
+        }
+        if response.drag_stopped() {
+            if let (Some((start, at)), Some(end)) = (self.drag.take(), pointer_angle) {
+                let turn = f64::from((end - start + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0);
+                let strength = compute_swipe_strength(turn.abs() / (now - at).max(0.016));
                 if strength > 0.0 && turn.abs() > 0.05 {
-                    game.flick(strength, Some(if turn < 0.0 { -1 } else { 1 }));
+                    self.game.flick(strength, Some(if turn < 0.0 { -1 } else { 1 }));
                 }
             }
         }
-        if is_key_pressed(KeyCode::Space) {
-            game.flick(0.7, None);
+        let rgb = |hex: u32| Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
+        let stats = &self.game.stats;
+        let (body, accent) = (rgb(stats.body_material.color_hex), rgb(stats.accent_hex));
+        let angle = self.game.physics.angle as f32;
+        let at = |a: f32, r: f32| -> Pos2 { center + Vec2::angled(a) * r };
+        let painter = ui.painter();
+        let arms = stats.arms.max(2);
+        for i in 0..arms {
+            let a = angle + f32::from(i) * TAU / f32::from(arms);
+            painter.line_segment([center, at(a, size)], (size * 0.42, body));
+            painter.circle_filled(at(a, size), size * 0.34, body);
+            painter.circle_filled(at(a, size), size * 0.2, accent);
         }
-        if is_key_pressed(KeyCode::B) {
-            apply_brake_stop(&mut game.physics);
+        painter.circle_filled(center, size * 0.44, body);
+        painter.circle_filled(center, size * 0.34, rgb(stats.bearing_color_hex));
+        let ratio = default_bearing_kinematics().cage_ratio as f32;
+        for i in 0..8 {
+            painter.circle_filled(at(angle * ratio + i as f32 * TAU / 8.0, size * 0.25), size * 0.055, Color32::LIGHT_GRAY);
         }
-        let keys = [
-            KeyCode::Key1,
-            KeyCode::Key2,
-            KeyCode::Key3,
-            KeyCode::Key4,
-            KeyCode::Key5,
-        ];
-        for (key, tech) in keys.into_iter().zip(&CONTENT.techniques) {
-            if is_key_pressed(key) {
-                game.set_technique(&tech.id);
-                note = format!("Technique: {}", tech.name);
-            }
-        }
-
-        let mut bought = None;
-        if is_key_pressed(KeyCode::U) {
-            bought = Some(("parts", game.buy_parts()));
-        }
-        if is_key_pressed(KeyCode::M) {
-            bought = Some(("materials", game.buy_materials()));
-        }
-        if is_key_pressed(KeyCode::E) {
-            bought = Some(("equipment", game.buy_equipment()));
-        }
-        if is_key_pressed(KeyCode::V) {
-            bought = Some(("evolutions", game.buy_evolutions(now_ms())));
-        }
-        if let Some((what, n)) = bought {
-            note = format!("Bought {n} {what}");
-        }
-
-        if let Some(earned) = game.tick(f64::from(get_frame_time()), now_ms()) {
-            note = format!("Earned: {earned}");
-        }
-
-        since_save += get_frame_time();
-        let quitting = is_quit_requested();
-        if can_save && (since_save > 12.0 || quitting) {
-            since_save = 0.0;
-            if let Err(e) = store(&game) {
-                note = format!("Could not save: {e}");
-            }
-        }
-        if quitting {
-            break;
-        }
-
-        clear_background(Color::from_rgba(14, 16, 22, 255));
-        draw_spinner(&game, center, size);
-        let c = &game.save["currencies"];
-        let p = &game.physics;
-        let lines = [
-            format!(
-                "SP {}   RD {}   MAT {}   REV {}",
-                format_num(number(&c["spinPoints"])),
-                format_num(number(&c["researchData"])),
-                format_num(number(&c["materials"])),
-                format_num(number(&c["revolutions"]))
-            ),
-            format!(
-                "RPM {}   Grade {:?}   Time {}",
-                format_num(p.rpm),
-                p.spin_quality,
-                format_duration(p.current_spin_time)
-            ),
-            note.clone(),
-        ];
-        for (i, line) in lines.iter().enumerate() {
-            draw_text(line, 20.0, 34.0 + 28.0 * i as f32, 28.0, WHITE);
-        }
-        let help = "Space/drag: spin  B: brake  1-5: technique  U: parts  M: materials  E: gear  V: evolve";
-        draw_text(help, 20.0, screen_height() - 20.0, 20.0, GRAY);
-        next_frame().await;
+        painter.circle_filled(center, size * 0.16, accent);
     }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let dt = ctx.input(|i| i.stable_dt);
+        if ctx.input(|i| i.key_pressed(egui::Key::Space)) {
+            self.game.flick(0.7, None);
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::B)) {
+            apply_brake_stop(&mut self.game.physics);
+        }
+        if let Some(earned) = self.game.tick(f64::from(dt), now_ms()) {
+            self.note = format!("Earned: {earned}");
+        }
+        self.since_save += dt;
+        if self.since_save > 12.0 {
+            self.save_now();
+        }
+        egui::TopBottomPanel::top("currencies").show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (key, name) in [("spinPoints", "SP"), ("researchData", "RD"), ("materials", "MAT"), ("revolutions", "REV"), ("prestigeTokens", "PT")] {
+                    ui.label(RichText::new(format!("{name} {}", format_num(number(&self.game.save["currencies"][key])))).size(18.0).strong());
+                    ui.add_space(14.0);
+                }
+                ui.label(&self.note);
+            });
+        });
+        egui::TopBottomPanel::bottom("controls").show(ctx, |ui| {
+            let p = &self.game.physics;
+            ui.label(format!("RPM {}    Grade {:?}    Time {}", format_num(p.rpm), p.spin_quality, format_duration(p.current_spin_time)));
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Spin (Space)").clicked() {
+                    self.game.flick(0.7, None);
+                }
+                if ui.button("Brake (B)").clicked() {
+                    apply_brake_stop(&mut self.game.physics);
+                }
+                for t in &CONTENT.techniques {
+                    if ui.selectable_label(self.game.save["activeTechnique"] == t.id.as_str(), &t.name).clicked() {
+                        self.game.set_technique(&t.id);
+                    }
+                }
+            });
+        });
+        egui::SidePanel::right("panels").default_width(480.0).min_width(360.0).show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (tab, name) in TABS {
+                    if ui.selectable_value(&mut self.tab, tab, name).clicked() {
+                        self.confirm_prestige = false;
+                    }
+                }
+            });
+            ui.separator();
+            egui::ScrollArea::vertical().id_salt(self.tab as u8).auto_shrink(false).show(ui, |ui| self.panel(ui));
+        });
+        egui::CentralPanel::default().show(ctx, |ui| self.spinner(ui));
+        ctx.request_repaint();
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_now();
+    }
+}
+
+impl App {
+    fn save_now(&mut self) {
+        self.since_save = 0.0;
+        if self.can_save {
+            if let Err(e) = store(&self.game) {
+                self.note = format!("Could not save: {e}");
+            }
+        }
+    }
+}
+
+fn main() -> eframe::Result {
+    let (game, can_save, note) = load();
+    let app = App { game, can_save, note, tab: Tab::Bearings, since_save: 0.0, drag: None, confirm_prestige: false };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([1150.0, 720.0]),
+        ..Default::default()
+    };
+    eframe::run_native("Infinite Spin", options, Box::new(|cc| {
+        cc.egui_ctx.set_theme(egui::Theme::Dark);
+        Ok(Box::new(app))
+    }))
 }

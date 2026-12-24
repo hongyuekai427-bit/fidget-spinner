@@ -42,6 +42,8 @@ pub struct Content {
     evolutions: Vec<EvolutionManufacturingNode>,
     materials: Vec<MaterialManufacturingNode>,
     pub techniques: Vec<Technique>,
+    /// The exported tables as written, for names and descriptions in the UI.
+    pub raw: Value,
     challenges: Vec<ChallengeNode>,
     milestones: Vec<MilestoneNode>,
 }
@@ -61,7 +63,7 @@ fn whole_numbers(value: &mut Value) {
     }
 }
 
-fn from<T: DeserializeOwned>(value: &Value) -> T {
+pub fn from<T: DeserializeOwned>(value: &Value) -> T {
     let mut value = value.clone();
     whole_numbers(&mut value);
     serde_json::from_value(value).expect("embedded content and normalized saves match the core types")
@@ -80,6 +82,7 @@ pub static CONTENT: LazyLock<Content> = LazyLock::new(|| {
         techniques: from(&c["techniques"]),
         challenges: from(&c["challenges"]),
         milestones: from(&c["milestones"]),
+        raw: c,
     }
 });
 
@@ -276,7 +279,7 @@ impl Session {
         count
     }
 
-    fn refresh_stats(&mut self) {
+    pub fn refresh_stats(&mut self) {
         self.stats = stats_for(&self.save);
     }
 }
