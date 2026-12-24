@@ -38,6 +38,9 @@ use crate::research_rules::{
 use crate::engineering_rules::{
     calibration_cost, purchase_calibration, select_tuning, unlock_tuning,
 };
+use crate::challenge_rules::{
+    evaluate_challenges_and_milestones, ChallengeMilestoneState, ChallengeNode, MilestoneNode,
+};
 use crate::maintenance_rules::{maintenance_cost, purchase_maintenance};
 use crate::economy::apply_fixed_revolution_reward;
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics};
@@ -472,6 +475,13 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let tiers: Vec<PrestigeTier> = decode_field(&request, "tiers", operation)?;
             let now_ms: u64 = decode_field(&request, "nowMs", operation)?;
             Ok(json!({ "save": perform_prestige_reset(&save, &tiers, now_ms) }))
+        }
+        "evaluateMilestonesAndChallenges" => {
+            let state: ChallengeMilestoneState = decode_field(&request, "state", operation)?;
+            let milestones: Vec<MilestoneNode> = decode_field(&request, "milestones", operation)?;
+            let challenges: Vec<ChallengeNode> = decode_field(&request, "challenges", operation)?;
+            let result = evaluate_challenges_and_milestones(&state, &milestones, &challenges);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode evaluation: {error}"))
         }
         "checksum" => {
             let request: ChecksumRequest = decode_request(&request, operation)?;

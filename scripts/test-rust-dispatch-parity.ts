@@ -1,8 +1,9 @@
 // Compares TypeScript with Rust through the shared JSON dispatcher that hosts call.
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { PRESTIGE_TIERS } from '../src/game/data/researchAndPrestige';
-import { createDefaultSave, computePrestigeReward, performPrestigeReset } from '../src/game/physics';
+import { CHALLENGES, MILESTONES, PRESTIGE_TIERS } from '../src/game/data/researchAndPrestige';
+import { createDefaultSave, computePrestigeReward, performPrestigeReset,
+  createInitialPhysics, evaluateMilestonesAndChallenges } from '../src/game/physics';
 
 type Case = { name: string; request: object; expected: unknown };
 const cases: Case[] = [];
@@ -26,6 +27,30 @@ for (let tier = 0; tier <= lastTier + 1; tier++) {
     add(`reset t${tier} p${points}`, { operation: 'performPrestigeReset', save, tiers: PRESTIGE_TIERS, nowMs },
       { save: performPrestigeReset(save) });
   }
+}
+
+for (const [spins, rpm, seconds, stability, level, prestige] of [
+  [0, 0, 0, 0, 0, 0], [100, 999, 30, 99, 1, 0], [1000, 1000, 60, 90, 10, 1],
+  [1e6, 1e5, 1e5, 100, 1000, 20], [50, 3000, 5, 50, 3, 2],
+]) {
+  const save = createDefaultSave();
+  Object.assign(save.stats, { totalSpins: spins, peakRpmEver: rpm / 2, longestSpinSec: seconds / 2 });
+  save.bearingUpgrades = { a: level };
+  save.bodyUpgrades = { b: level };
+  save.evolutions = { e: level };
+  save.prestigeCount = prestige;
+  const physics = { ...createInitialPhysics(save), rpm, currentSpinTime: seconds, stability };
+  const state = {
+    totalSpins: spins, peakRpmEver: rpm / 2, longestSpinSec: seconds / 2,
+    bearingUpgradeLevels: [level], bodyUpgradeLevels: [level], evolutionStages: [level],
+    prestigeCount: prestige, rpm, currentSpinTime: seconds, stability,
+    currencies: { ...save.currencies },
+    completedChallenges: [...save.completedChallenges], claimedMilestones: [...save.claimedMilestones],
+  };
+  const names = evaluateMilestonesAndChallenges(save, physics);
+  add(`evaluate ${spins}/${rpm}`,
+    { operation: 'evaluateMilestonesAndChallenges', state, milestones: MILESTONES, challenges: CHALLENGES },
+    { ...names, claimedMilestones: save.claimedMilestones, completedChallenges: save.completedChallenges, currencies: save.currencies });
 }
 
 const rust = spawnSync('cargo', ['run', '--quiet', '-p', 'spinner-core', '--example', 'dispatch_parity_runner'], {
