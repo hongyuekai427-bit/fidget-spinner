@@ -3,3 +3,4 @@
 spinner-save.json
 crates/spinner-core/data/effective_stats_catalog.json
 node_modules/
+src/game/wasm-pkg/

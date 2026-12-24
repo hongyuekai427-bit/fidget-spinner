@@ -132,6 +132,12 @@ jobs:
       - name: Smoke-test generated JavaScript bindings
         run: bun run test:rust-wasm-smoke
 
+      - name: Build and test the optional web bridge
+        run: |
+          bun run build:wasm
+          bun run test:rust-web-bridge
+          bun run build
+
   native-windows:
     runs-on: windows-latest
     steps:

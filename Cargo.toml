@@ -11,3 +11,10 @@ rust-version = "1.85"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+
+# Small build for the browser bundle.
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+strip = true

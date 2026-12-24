@@ -21,8 +21,8 @@ import { PbrTextureLibrary } from './pbrTextures';
 import {
   BearingKinematics,
   computeBearingKinematics,
-  computeSwipeStrength,
 } from './physics';
+import { computeSwipeStrength } from './rustCore';
 import { buildUniqueSpinnerModel, MotionBlurHandles } from './spinnerModelBuilder';
 import {
   CameraPreset,
