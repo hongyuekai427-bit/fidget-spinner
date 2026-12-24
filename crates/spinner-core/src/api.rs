@@ -19,6 +19,10 @@ use crate::material_manufacturing_rules::{
     get_material_manufacturing_requirements, manufacture_material,
     MaterialManufacturingNode, MaterialManufacturingSave,
 };
+use crate::evolution_manufacturing_rules::{
+    buy_all_evolutions_highest_tier_first, purchase_evolution,
+    EvolutionManufacturingNode, EvolutionManufacturingSave,
+};
 use crate::prestige_rules::{
     can_purchase_prestige_upgrade, get_prestige_upgrade_cost, purchase_prestige_upgrade,
     PrestigeUpgradeNode, PrestigeUpgradeSave,
@@ -288,6 +292,22 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let save: MaterialManufacturingSave = decode_field(&request, "save", operation)?;
             let result = buy_all_materials_highest_tier_first(&nodes, &save);
             serde_json::to_value(result).map_err(|error| format!("Could not encode bulk material manufacturing result: {error}"))
+        }
+        "purchaseEvolution" => {
+            let nodes: Vec<EvolutionManufacturingNode> = decode_field(&request, "nodes", operation)?;
+            let save: EvolutionManufacturingSave = decode_field(&request, "save", operation)?;
+            let evo_id: String = decode_field(&request, "evoId", operation)?;
+            let now_ms: f64 = request.get("nowMs").and_then(Value::as_f64).unwrap_or(0.0);
+            let result = purchase_evolution(&nodes, &save, &evo_id, now_ms);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode evolution purchase: {error}"))
+        }
+        "buyAllEvolutionsHighestTierFirst" => {
+            let nodes: Vec<EvolutionManufacturingNode> = decode_field(&request, "nodes", operation)?;
+            let save: EvolutionManufacturingSave = decode_field(&request, "save", operation)?;
+            let action: String = decode_field(&request, "action", operation)?;
+            let now_ms: f64 = request.get("nowMs").and_then(Value::as_f64).unwrap_or(0.0);
+            let result = buy_all_evolutions_highest_tier_first(&nodes, &save, &action, now_ms);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode bulk evolution manufacturing result: {error}"))
         }
         "canUnlockResearch" => {
             let node: ResearchNode = decode_field(&request, "node", operation)?;
@@ -578,6 +598,39 @@ mod tests {
         assert_eq!(bulk["purchases"], 1);
         assert_eq!(bulk["topId"], "mat_dispatch_test");
         assert_eq!(bulk["selectedMaterialId"], "mat_dispatch_test");
+    }
+
+    #[test]
+    fn evolution_manufacturing_operations_dispatch() {
+        let node = json!({
+            "id":"evo_dispatch_test","category":"bearing","name":"Dispatch Evolution",
+            "stages":2,"prerequisites":[],"minPrestige":0,
+            "minBearingNodes":1.0,"minBodyNodes":null,
+            "costSpinPoints":100.0,"costResearch":2.0,"costMaterials":3.0,
+            "costRevolutions":0.0,"costPrestige":null
+        });
+        let save = json!({
+            "currencies":{"spinPoints":1000.0,"researchData":100.0,"materials":100.0,"revolutions":100.0,"prestigeTokens":10.0},
+            "evolutions":{},"evolutionHistory":[],"prestigeTier":0,
+            "bearingUpgrades":{"fixture":1.0},"bodyUpgrades":{}
+        });
+        let purchase = process_json(&json!({
+            "operation":"purchaseEvolution","nodes":[node],"save":save,"evoId":"evo_dispatch_test","nowMs":123.0
+        }).to_string()).expect("evolution purchase should dispatch");
+        assert_eq!(purchase["purchased"], true);
+        assert_eq!(purchase["stage"], 1);
+        assert_eq!(purchase["currencies"]["spinPoints"], 900.0);
+        assert_eq!(purchase["currencies"]["researchData"], 98.0);
+        assert_eq!(purchase["currencies"]["materials"], 97.0);
+        assert_eq!(purchase["evolutions"]["evo_dispatch_test"], 1);
+        assert_eq!(purchase["evolutionHistory"][0]["timestamp"], 123.0);
+
+        let bulk = process_json(&json!({
+            "operation":"buyAllEvolutionsHighestTierFirst","nodes":[node],"save":save,"action":"buy","nowMs":456.0
+        }).to_string()).expect("bulk evolution purchase should dispatch");
+        assert_eq!(bulk["purchases"], 2);
+        assert_eq!(bulk["evolutions"]["evo_dispatch_test"], 2);
+        assert_eq!(bulk["evolutionHistory"][0]["timestamp"], 456.0);
     }
 
     #[test]
