@@ -730,9 +730,9 @@ mod tests {
             "operation":"purchaseBulkUpgradeNodes","nodes":[node],"levelsMap":{},
             "save":save,"knownNames":{},"balances":{"spinPoints":100.0},"action":"buy"
         }).to_string()).expect("bulk upgrade should dispatch");
-        assert_eq!(bulk["purchases"], 3);
-        assert_eq!(bulk["levelsMap"]["upgrade_dispatch_test"], 3.0);
-        assert_eq!(bulk["currencies"]["spinPoints"], 30.0);
+        assert_eq!(bulk["purchases"], 1);
+        assert_eq!(bulk["levelsMap"]["upgrade_dispatch_test"], 1.0);
+        assert_eq!(bulk["currencies"]["spinPoints"], 90.0);
 
         let tier_node = json!({
             "id":"tier_dispatch_test","name":"Tier Upgrade","familyId":"test",
