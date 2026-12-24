@@ -14,6 +14,11 @@ use crate::equipment_manufacturing_rules::{
     get_equipment_manufacturing_requirements, manufacture_equipment,
     EquipmentManufacturingNode, EquipmentManufacturingSave,
 };
+use crate::material_manufacturing_rules::{
+    buy_all_materials_highest_tier_first, can_manufacture_material,
+    get_material_manufacturing_requirements, manufacture_material,
+    MaterialManufacturingNode, MaterialManufacturingSave,
+};
 use crate::prestige_rules::{
     can_purchase_prestige_upgrade, get_prestige_upgrade_cost, purchase_prestige_upgrade,
     PrestigeUpgradeNode, PrestigeUpgradeSave,
@@ -260,6 +265,29 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let save: EquipmentManufacturingSave = decode_field(&request, "save", operation)?;
             let result = buy_all_equipment_highest_tier_first(&nodes, &save);
             serde_json::to_value(result).map_err(|error| format!("Could not encode bulk equipment manufacturing result: {error}"))
+        }
+        "materialManufacturingRequirements" => {
+            let tier: u32 = decode_field(&request, "tier", operation)?;
+            let result = get_material_manufacturing_requirements(tier);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode material manufacturing requirements: {error}"))
+        }
+        "canManufactureMaterial" => {
+            let node: MaterialManufacturingNode = decode_field(&request, "node", operation)?;
+            let save: MaterialManufacturingSave = decode_field(&request, "save", operation)?;
+            let result = can_manufacture_material(&node, &save);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode material manufacturing eligibility: {error}"))
+        }
+        "manufactureMaterial" => {
+            let node: MaterialManufacturingNode = decode_field(&request, "node", operation)?;
+            let save: MaterialManufacturingSave = decode_field(&request, "save", operation)?;
+            let result = manufacture_material(&node, &save);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode material manufacturing purchase: {error}"))
+        }
+        "buyAllMaterialsHighestTierFirst" => {
+            let nodes: Vec<MaterialManufacturingNode> = decode_field(&request, "nodes", operation)?;
+            let save: MaterialManufacturingSave = decode_field(&request, "save", operation)?;
+            let result = buy_all_materials_highest_tier_first(&nodes, &save);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode bulk material manufacturing result: {error}"))
         }
         "canUnlockResearch" => {
             let node: ResearchNode = decode_field(&request, "node", operation)?;
@@ -513,6 +541,43 @@ mod tests {
         assert_eq!(bulk["purchases"], 1);
         assert_eq!(bulk["topId"], "eq_dispatch_test");
         assert_eq!(bulk["unlockedEquipment"], json!(["eq_dispatch_test"]));
+    }
+
+    #[test]
+    fn material_manufacturing_operations_dispatch() {
+        let node = json!({
+            "id":"mat_dispatch_test","name":"Dispatch Material","tier":4,
+            "unlockCost":100.0,"costCurrency":"spinPoints"
+        });
+        let save = json!({
+            "currencies":{"spinPoints":100.0,"researchData":0.0,"materials":0.0,"revolutions":40.0,"prestigeTokens":0.0},
+            "research":[],"unlockedMaterials":[],"selectedMaterialId":"starter"
+        });
+        let requirements = process_json(r#"{"operation":"materialManufacturingRequirements","tier":7}"#)
+            .expect("requirements should dispatch");
+        assert_eq!(requirements["revCost"], 360.0);
+        assert_eq!(requirements["researchId"], "res_met_2");
+
+        let eligibility = process_json(&json!({
+            "operation":"canManufactureMaterial","node":node,"save":save
+        }).to_string()).expect("eligibility should dispatch");
+        assert_eq!(eligibility["canManufacture"], true);
+
+        let purchase = process_json(&json!({
+            "operation":"manufactureMaterial","node":node,"save":save
+        }).to_string()).expect("purchase should dispatch");
+        assert_eq!(purchase["purchased"], true);
+        assert_eq!(purchase["currencies"]["spinPoints"], 0.0);
+        assert_eq!(purchase["currencies"]["revolutions"], 0.0);
+        assert_eq!(purchase["unlockedMaterials"], json!(["mat_dispatch_test"]));
+        assert_eq!(purchase["selectedMaterialId"], "mat_dispatch_test");
+
+        let bulk = process_json(&json!({
+            "operation":"buyAllMaterialsHighestTierFirst","nodes":[node],"save":save
+        }).to_string()).expect("bulk purchase should dispatch");
+        assert_eq!(bulk["purchases"], 1);
+        assert_eq!(bulk["topId"], "mat_dispatch_test");
+        assert_eq!(bulk["selectedMaterialId"], "mat_dispatch_test");
     }
 
     #[test]
