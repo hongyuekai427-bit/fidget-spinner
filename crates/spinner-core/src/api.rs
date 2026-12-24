@@ -44,6 +44,9 @@ use crate::challenge_rules::{
 };
 use crate::physics_math::{compute_bearing_kinematics, compute_swipe_strength, spin_quality_grade};
 use crate::selection_rules::{equip_item, select_material};
+use crate::bulk_preview::{
+    preview_bulk_counts, upgrade_all_equipment_highest_tier_first, EquipmentLevelNode,
+};
 use crate::maintenance_rules::{maintenance_cost, purchase_maintenance};
 use crate::economy::apply_fixed_revolution_reward;
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics};
@@ -540,6 +543,22 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
                 Some(reason) => json!({ "unlocked": false, "reason": reason }),
                 None => json!({ "unlocked": true }),
             })
+        }
+        "upgradeAllEquipmentHighestTierFirst" => {
+            let nodes: Vec<EquipmentLevelNode> = decode_field(&request, "nodes", operation)?;
+            let mut save: Value = decode_field(&request, "save", operation)?;
+            if !save.is_object() || !save["equipmentLevels"].is_object() {
+                return Err(format!("Invalid save for {operation} operation: missing equipmentLevels"));
+            }
+            let result = upgrade_all_equipment_highest_tier_first(&nodes, &mut save);
+            Ok(json!({ "save": save, "result": result }))
+        }
+        "previewBulkCounts" => {
+            let tab: String = decode_field(&request, "tab", operation)?;
+            let save: Value = decode_field(&request, "save", operation)?;
+            let catalog: Value = decode_field(&request, "catalog", operation)?;
+            let (buy, upgrade) = preview_bulk_counts(&tab, &save, &catalog)?;
+            Ok(json!({ "buyCount": buy, "upgradeCount": upgrade }))
         }
         "checksum" => {
             let request: ChecksumRequest = decode_request(&request, operation)?;

@@ -5,11 +5,15 @@ import { readFileSync } from 'node:fs';
 import { EVOLUTIONS } from '../src/game/data/evolutions';
 import { EQUIPMENT_ITEMS } from '../src/game/data/equipment';
 import { MATERIALS } from '../src/game/data/materials';
+import { BEARING_UPGRADES } from '../src/game/data/bearings';
+import { BODY_UPGRADES } from '../src/game/data/bodyWeights';
+import { RESEARCH_NODES } from '../src/game/data/researchAndPrestige';
 import { CHALLENGES, MILESTONES, PRESTIGE_TIERS } from '../src/game/data/researchAndPrestige';
 import { createDefaultSave, computePrestigeReward, performPrestigeReset,
   createInitialPhysics, evaluateMilestonesAndChallenges,
   computeSwipeStrength, getSpinQualityGrade, computeBearingKinematics,
-  getEvolutionCost, canUnlockEvolution, previewEquipBestCount } from '../src/game/physics';
+  getEvolutionCost, canUnlockEvolution, previewEquipBestCount,
+  previewBulkCounts, buyAllEquipmentHighestTierFirst } from '../src/game/physics';
 
 type Case = { name: string; request: object; expected: unknown };
 const cases: Case[] = [];
@@ -113,6 +117,37 @@ for (const { id } of MATERIALS) {
   }
 }
 
+// Seeded so failures are reproducible.
+let seed = 12345;
+const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+const amount = () => Math.floor(10 ** (random() * 10) - 1);
+const some = <T,>(list: T[], chance: number) => list.filter(() => random() < chance);
+for (let i = 0; i < 60; i++) {
+  const save = createDefaultSave();
+  for (const key of Object.keys(save.currencies) as (keyof typeof save.currencies)[]) save.currencies[key] = amount();
+  const chance = random();
+  save.prestigeTier = Math.floor(random() * 6);
+  save.research = some(RESEARCH_NODES.map((n) => n.id), chance);
+  save.unlockedTierIds = some([...BEARING_UPGRADES, ...BODY_UPGRADES].map((n) => n.id), chance);
+  save.bearingUpgrades = Object.fromEntries(some(BEARING_UPGRADES, chance / 4).map((n) => [n.id, 1]));
+  save.bodyUpgrades = Object.fromEntries(some(BODY_UPGRADES, chance / 4).map((n) => [n.id, 1]));
+  save.evolutions = Object.fromEntries(some(EVOLUTIONS, chance).map((e) => [e.id, 1]));
+  save.unlockedMaterials = ['plastic_abs', ...some(MATERIALS.map((m) => m.id), chance)];
+  save.unlockedEquipment = [...new Set([...save.unlockedEquipment, ...some(EQUIPMENT_ITEMS.map((e) => e.id), chance)])];
+  const catalogs = {
+    bearings: { nodes: BEARING_UPGRADES }, body: { nodes: BODY_UPGRADES, materials: MATERIALS },
+    equipment: { equipment: EQUIPMENT_ITEMS }, evolution: { nodes: EVOLUTIONS },
+  };
+  for (const tab of ['bearings', 'body', 'equipment', 'evolution'] as const) {
+    add(`bulk preview ${tab} #${i}`, { operation: 'previewBulkCounts', tab, save, catalog: catalogs[tab] },
+      previewBulkCounts(save, tab));
+  }
+  const upgraded = structuredClone(save);
+  const { purchases, highestTier, topName } = buyAllEquipmentHighestTierFirst(upgraded, 'upgrade');
+  add(`equipment upgrade-all #${i}`, { operation: 'upgradeAllEquipmentHighestTierFirst', nodes: EQUIPMENT_ITEMS, save },
+    { save: upgraded, result: { purchases, highestTier, topName } });
+}
+
 const rust = spawnSync('cargo', ['run', '--quiet', '-p', 'spinner-core', '--example', 'dispatch_parity_runner'], {
   input: cases.map((c) => JSON.stringify(c.request)).join('\n') + '\n', encoding: 'utf8', maxBuffer: 1 << 27,
 });
@@ -121,4 +156,8 @@ assert.equal(rust.status, 0, rust.stderr);
 const lines = rust.stdout.trim().split(/\r?\n/);
 assert.equal(lines.length, cases.length);
 cases.forEach((c, i) => assert.deepEqual(JSON.parse(lines[i]), JSON.parse(JSON.stringify(c.expected)), c.name));
+const nonZero = cases.filter((c) => c.name.startsWith('bulk preview')
+  && Object.values(c.expected as Record<string, number>).some((n) => n > 0)).length;
+assert.ok(nonZero > 100, `bulk preview cases are too trivial: ${nonZero}`);
 console.log(`Rust/TypeScript dispatcher parity passed: ${cases.length} cases.`);
+console.log(`non-zero bulk previews: ${nonZero}`);

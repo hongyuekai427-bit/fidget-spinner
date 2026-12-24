@@ -13,6 +13,7 @@ pub mod wasm_api;
 pub mod native_api;
 
 pub mod api;
+pub mod bulk_preview;
 
 pub mod physics_math;
 pub mod effective_stats;
