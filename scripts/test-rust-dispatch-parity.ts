@@ -1,10 +1,15 @@
 // Compares TypeScript with Rust through the shared JSON dispatcher that hosts call.
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { EVOLUTIONS } from '../src/game/data/evolutions';
+import { EQUIPMENT_ITEMS } from '../src/game/data/equipment';
+import { MATERIALS } from '../src/game/data/materials';
 import { CHALLENGES, MILESTONES, PRESTIGE_TIERS } from '../src/game/data/researchAndPrestige';
 import { createDefaultSave, computePrestigeReward, performPrestigeReset,
   createInitialPhysics, evaluateMilestonesAndChallenges,
-  computeSwipeStrength, getSpinQualityGrade, computeBearingKinematics } from '../src/game/physics';
+  computeSwipeStrength, getSpinQualityGrade, computeBearingKinematics,
+  getEvolutionCost, canUnlockEvolution, previewEquipBestCount } from '../src/game/physics';
 
 type Case = { name: string; request: object; expected: unknown };
 const cases: Case[] = [];
@@ -67,6 +72,45 @@ for (const stability of [0, 37.5, 50, 75, 90, 99, 100]) {
 for (const [pitchR, ballR] of [[0.386, 0.088], [1, 0.5], [0, 0], [1, 2], [0.5, -1]]) {
   add(`kinematics ${pitchR}/${ballR}`, { operation: 'computeBearingKinematics', pitchR, ballR },
     computeBearingKinematics(pitchR, ballR));
+}
+
+const catalog = JSON.parse(readFileSync('crates/spinner-core/data/effective_stats_catalog.json', 'utf8'));
+const locked = createDefaultSave();
+const rich = createDefaultSave();
+rich.prestigeTier = 99;
+rich.bearingUpgrades = { a: 1e6 };
+rich.bodyUpgrades = { b: 1e6 };
+rich.evolutions = Object.fromEntries(EVOLUTIONS.map((e) => [e.id, 1]));
+rich.unlockedEquipment = EQUIPMENT_ITEMS.map((e) => e.id);
+rich.unlockedMaterials = MATERIALS.map((m) => m.id);
+for (const node of EVOLUTIONS) {
+  for (let stage = 0; stage <= node.stages; stage++) {
+    add(`cost ${node.id} ${stage}`, { operation: 'evolutionCost', node, stage }, getEvolutionCost(node, stage));
+  }
+  for (const save of [locked, rich]) {
+    add(`unlock ${node.id}`, { operation: 'canUnlockEvolution', node, nodes: EVOLUTIONS, save },
+      canUnlockEvolution(node, save));
+  }
+}
+for (const save of [locked, rich]) {
+  add('preview equip best', { operation: 'previewEquipBestCount', save, catalog },
+    { count: previewEquipBestCount(save) });
+}
+
+// handleEquipItem and handleSelectMaterial live inside App.tsx, so expectations mirror them here.
+for (const item of EQUIPMENT_ITEMS) {
+  for (const save of [locked, rich]) {
+    const owned = save.unlockedEquipment.includes(item.id);
+    add(`equip ${item.id}`, { operation: 'equipItem', save, id: item.id, slot: item.slot },
+      { equipped: owned, save: owned ? { ...save, equipped: { ...save.equipped, [item.slot]: item.id } } : save });
+  }
+}
+for (const { id } of MATERIALS) {
+  for (const save of [locked, rich]) {
+    const owned = save.unlockedMaterials.includes(id);
+    add(`select ${id}`, { operation: 'selectMaterial', save, id },
+      { selected: owned, save: owned ? { ...save, selectedMaterialId: id } : save });
+  }
 }
 
 const rust = spawnSync('cargo', ['run', '--quiet', '-p', 'spinner-core', '--example', 'dispatch_parity_runner'], {

@@ -21,6 +21,7 @@ use crate::material_manufacturing_rules::{
 };
 use crate::evolution_manufacturing_rules::{
     buy_all_evolutions_highest_tier_first, purchase_evolution,
+    evolution_cost, evolution_lock_reason,
     EvolutionManufacturingNode, EvolutionManufacturingSave,
 };
 use crate::upgrade_rules::{
@@ -42,6 +43,7 @@ use crate::challenge_rules::{
     evaluate_challenges_and_milestones, ChallengeMilestoneState, ChallengeNode, MilestoneNode,
 };
 use crate::physics_math::{compute_bearing_kinematics, compute_swipe_strength, spin_quality_grade};
+use crate::selection_rules::{equip_item, select_material};
 use crate::maintenance_rules::{maintenance_cost, purchase_maintenance};
 use crate::economy::apply_fixed_revolution_reward;
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics};
@@ -503,6 +505,41 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
                 "ballSpinPerCageRatio": k.ball_spin_per_cage_ratio,
                 "ballWorldSpinRatio": k.ball_world_spin_ratio,
             }))
+        }
+        "equipItem" => {
+            let mut save: Value = decode_field(&request, "save", operation)?;
+            let id: String = decode_field(&request, "id", operation)?;
+            let slot: String = decode_field(&request, "slot", operation)?;
+            let changed = equip_item(&mut save, &id, &slot);
+            Ok(json!({ "save": save, "equipped": changed }))
+        }
+        "selectMaterial" => {
+            let mut save: Value = decode_field(&request, "save", operation)?;
+            let id: String = decode_field(&request, "id", operation)?;
+            let selected = select_material(&mut save, &id);
+            Ok(json!({ "save": save, "selected": selected }))
+        }
+        "previewEquipBestCount" => {
+            let catalog: EffectiveStatsCatalog = decode_field(&request, "catalog", operation)?;
+            // Works on the decoded copy, so the caller's save is never changed.
+            let mut save: Value = decode_field(&request, "save", operation)?;
+            let result = equip_best_loadout(&mut save, &catalog)?;
+            Ok(json!({ "count": result.changed_count }))
+        }
+        "evolutionCost" => {
+            let node: EvolutionManufacturingNode = decode_field(&request, "node", operation)?;
+            let stage: u32 = decode_field(&request, "stage", operation)?;
+            serde_json::to_value(evolution_cost(&node, stage))
+                .map_err(|error| format!("Could not encode evolution cost: {error}"))
+        }
+        "canUnlockEvolution" => {
+            let node: EvolutionManufacturingNode = decode_field(&request, "node", operation)?;
+            let nodes: Vec<EvolutionManufacturingNode> = decode_field(&request, "nodes", operation)?;
+            let save: EvolutionManufacturingSave = decode_field(&request, "save", operation)?;
+            Ok(match evolution_lock_reason(&node, &nodes, &save) {
+                Some(reason) => json!({ "unlocked": false, "reason": reason }),
+                None => json!({ "unlocked": true }),
+            })
         }
         "checksum" => {
             let request: ChecksumRequest = decode_request(&request, operation)?;

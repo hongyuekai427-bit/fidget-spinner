@@ -107,6 +107,41 @@ fn apply_purchase(state: &mut EvolutionManufacturingSave, node: &EvolutionManufa
     state.evolution_history.insert(0, EvolutionRecord { id: node.id.clone(), stage: stage + 1, timestamp: now_ms });
 }
 
+/// Cost of buying the stage after `stage`, mirroring getEvolutionCost.
+pub fn evolution_cost(node: &EvolutionManufacturingNode, stage: u32) -> Currencies {
+    let c = cost(node, stage);
+    Currencies {
+        spin_points: c.spin_points,
+        research_data: c.research_data,
+        materials: c.materials,
+        revolutions: c.revolutions,
+        prestige_tokens: c.prestige_tokens,
+    }
+}
+
+/// Why an evolution is locked, mirroring canUnlockEvolution; `None` means unlocked.
+pub fn evolution_lock_reason(
+    node: &EvolutionManufacturingNode,
+    nodes: &[EvolutionManufacturingNode],
+    save: &EvolutionManufacturingSave,
+) -> Option<String> {
+    if let Some(v) = node.min_prestige.filter(|v| *v > 0 && save.prestige_tier < *v) {
+        return Some(format!("Requires Prestige Tier {v}"));
+    }
+    if let Some(v) = node.min_bearing_nodes.filter(|v| total_levels(&save.bearing_upgrades) < *v) {
+        return Some(format!("Requires {v} bearing levels"));
+    }
+    if let Some(v) = node.min_body_nodes.filter(|v| total_levels(&save.body_upgrades) < *v) {
+        return Some(format!("Requires {v} body/weight levels"));
+    }
+    node.prerequisites.iter()
+        .find(|id| save.evolutions.get(*id).copied().unwrap_or(0) == 0)
+        .map(|id| {
+            let name = nodes.iter().find(|n| &n.id == id).map_or(id.as_str(), |n| n.name.as_str());
+            format!("Requires {name}")
+        })
+}
+
 fn total_levels(levels: &BTreeMap<String, f64>) -> f64 { levels.values().sum() }
 
 fn eligible(node: &EvolutionManufacturingNode, save: &EvolutionManufacturingSave) -> bool {
