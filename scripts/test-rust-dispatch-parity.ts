@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { CHALLENGES, MILESTONES, PRESTIGE_TIERS } from '../src/game/data/researchAndPrestige';
 import { createDefaultSave, computePrestigeReward, performPrestigeReset,
-  createInitialPhysics, evaluateMilestonesAndChallenges } from '../src/game/physics';
+  createInitialPhysics, evaluateMilestonesAndChallenges,
+  computeSwipeStrength, getSpinQualityGrade, computeBearingKinematics } from '../src/game/physics';
 
 type Case = { name: string; request: object; expected: unknown };
 const cases: Case[] = [];
@@ -51,6 +52,21 @@ for (const [spins, rpm, seconds, stability, level, prestige] of [
   add(`evaluate ${spins}/${rpm}`,
     { operation: 'evaluateMilestonesAndChallenges', state, milestones: MILESTONES, challenges: CHALLENGES },
     { ...names, claimedMilestones: save.claimedMilestones, completedChallenges: save.completedChallenges, currencies: save.currencies });
+}
+
+for (const absAngVelRadSec of [-5, 0, 0.05, 0.0501, 1, 10, 27.6, 100, 1e9]) {
+  add(`swipe ${absAngVelRadSec}`, { operation: 'computeSwipeStrength', absAngVelRadSec },
+    { strength: computeSwipeStrength(absAngVelRadSec) });
+}
+for (const stability of [0, 37.5, 50, 75, 90, 99, 100]) {
+  for (const rpm of [0, 29.999, 30, 180, 1000, 5040, 1e6]) {
+    add(`grade ${stability}/${rpm}`, { operation: 'spinQualityGrade', stability, rpm },
+      { quality: getSpinQualityGrade(stability, rpm) });
+  }
+}
+for (const [pitchR, ballR] of [[0.386, 0.088], [1, 0.5], [0, 0], [1, 2], [0.5, -1]]) {
+  add(`kinematics ${pitchR}/${ballR}`, { operation: 'computeBearingKinematics', pitchR, ballR },
+    computeBearingKinematics(pitchR, ballR));
 }
 
 const rust = spawnSync('cargo', ['run', '--quiet', '-p', 'spinner-core', '--example', 'dispatch_parity_runner'], {

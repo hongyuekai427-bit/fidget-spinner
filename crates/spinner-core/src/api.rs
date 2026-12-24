@@ -41,6 +41,7 @@ use crate::engineering_rules::{
 use crate::challenge_rules::{
     evaluate_challenges_and_milestones, ChallengeMilestoneState, ChallengeNode, MilestoneNode,
 };
+use crate::physics_math::{compute_bearing_kinematics, compute_swipe_strength, spin_quality_grade};
 use crate::maintenance_rules::{maintenance_cost, purchase_maintenance};
 use crate::economy::apply_fixed_revolution_reward;
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics};
@@ -482,6 +483,26 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let challenges: Vec<ChallengeNode> = decode_field(&request, "challenges", operation)?;
             let result = evaluate_challenges_and_milestones(&state, &milestones, &challenges);
             serde_json::to_value(result).map_err(|error| format!("Could not encode evaluation: {error}"))
+        }
+        "computeSwipeStrength" => {
+            let speed: f64 = decode_field(&request, "absAngVelRadSec", operation)?;
+            Ok(json!({ "strength": compute_swipe_strength(speed) }))
+        }
+        "spinQualityGrade" => {
+            let stability: f64 = decode_field(&request, "stability", operation)?;
+            let rpm: f64 = decode_field(&request, "rpm", operation)?;
+            Ok(json!({ "quality": spin_quality_grade(stability, rpm) }))
+        }
+        "computeBearingKinematics" => {
+            let pitch_r: f64 = decode_field(&request, "pitchR", operation)?;
+            let ball_r: f64 = decode_field(&request, "ballR", operation)?;
+            let k = compute_bearing_kinematics(pitch_r, ball_r);
+            Ok(json!({
+                "cageRatio": k.cage_ratio,
+                "ballSpinPerOuterRatio": k.ball_spin_per_outer_ratio,
+                "ballSpinPerCageRatio": k.ball_spin_per_cage_ratio,
+                "ballWorldSpinRatio": k.ball_world_spin_ratio,
+            }))
         }
         "checksum" => {
             let request: ChecksumRequest = decode_request(&request, operation)?;
