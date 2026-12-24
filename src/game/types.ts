@@ -10,6 +10,8 @@ export interface Currencies {
 
 export type GraphicsPreset = 'CINEMATIC' | 'HIGH' | 'BALANCED' | 'LOW';
 
+export type ModelQuality = 'realistic' | 'standard' | 'lowpoly';
+
 export type CameraPreset = 'studio' | 'top' | 'macro' | 'side';
 
 export type NavSection =
@@ -335,6 +337,7 @@ export interface AudioSettings {
 
 export interface GraphicsSettings {
   preset: GraphicsPreset;
+  modelQuality: ModelQuality;
   powerSavingMode: boolean;
   resolutionScale: number; // 0.5..2.0
   shadowsEnabled: boolean;
@@ -348,6 +351,9 @@ export interface GraphicsSettings {
 
 export interface ResolvedGraphicsConfig {
   preset: GraphicsPreset;
+  modelQuality: ModelQuality;
+  flatShading: boolean;
+  microDetailsEnabled: boolean;
   powerSavingMode: boolean;
   fpsCap: number; // 0 = uncapped (GPU rAF), 30 = power saving hard cap
   pixelRatio: number;

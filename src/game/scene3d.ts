@@ -10,7 +10,10 @@ import {
   computeCutsceneCameraRig,
   CutsceneCameraRig,
   CutsceneTargetPart,
+  PRESTIGE_CUTSCENE_DURATION_SEC,
+  PrestigeCutsceneInfo,
   sampleCutscenePose,
+  samplePrestigeCutscenePose,
   Vec3Tuple,
 } from './cutscene';
 import { resolveGraphicsConfig } from './graphicsConfig';
@@ -66,7 +69,7 @@ const VignetteShader = {
 };
 
 const CAMERA_PRESETS: Record<CameraPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
-  studio: { pos: [0, 4.45, 5.85], target: [0, 0.12, 0] },
+  studio: { pos: [0, 3.85, 5.45], target: [0, 0.14, 0] },
   top: { pos: [0, 6.9, 0.35], target: [0, 0.1, 0] },
   macro: { pos: [1.95, 1.75, 2.45], target: [0, 0.36, 0] },
   side: { pos: [5.6, 1.15, 0.6], target: [0, 0.32, 0] },
@@ -484,6 +487,7 @@ export class SpinnerScene3D {
 
   // State tracking for minimal rebuilds
   private lastBuildKey = '';
+  private lastBenchQuality = '';
   private graphicsSettings: GraphicsSettings;
   private resolvedConfig: ResolvedGraphicsConfig;
   private cameraGoalPos = new THREE.Vector3(...CAMERA_PRESETS.studio.pos);
@@ -500,6 +504,62 @@ export class SpinnerScene3D {
   private cutsceneStartTarget: Vec3Tuple = [...CAMERA_PRESETS.studio.target];
   private cutsceneOnComplete: (() => void) | null = null;
   private cutsceneCreepAngle = 0;
+
+  // Godlike Prestige Ascension cutscene state & lazy 3D VFX rig
+  private prestigeActive = false;
+  private prestigeElapsed = 0;
+  private prestigeVisualAngle = 0;
+  private prestigeSwapped = false;
+  private prestigeStartCam: Vec3Tuple = [...CAMERA_PRESETS.studio.pos];
+  private prestigeStartTarget: Vec3Tuple = [...CAMERA_PRESETS.studio.target];
+  private prestigeInfo: PrestigeCutsceneInfo | null = null;
+  private prestigeOnClimaxSwap: (() => void) | null = null;
+  private prestigeOnComplete: (() => void) | null = null;
+  private prestigeOnUiUpdate: ((ui: {
+    active: boolean;
+    flashOpacity: number;
+    titleOpacity: number;
+    info: PrestigeCutsceneInfo | null;
+  }) => void) | null = null;
+  private prestigeGroup: THREE.Group | null = null;
+  private prestigeRings: THREE.Group[] = [];
+  private prestigeRingMats: THREE.MeshBasicMaterial[] = [];
+  private prestigeBeamMesh: THREE.Mesh | null = null;
+  private prestigeCoreBeamMesh: THREE.Mesh | null = null;
+  private prestigeBeamUniforms: { uOpacity: { value: number }; uTime: { value: number } } | null = null;
+  private prestigeSigilMesh: THREE.Mesh | null = null;
+  private prestigeSigilUniforms: { uOpacity: { value: number }; uTime: { value: number } } | null = null;
+  private prestigeShockMesh: THREE.Mesh | null = null;
+  private prestigeShockUniforms: { uProgress: { value: number } } | null = null;
+  private prestigeParticles: THREE.Points | null = null;
+  private prestigeParticleTex: THREE.CanvasTexture | null = null;
+  private prestigeParticleData: Array<{
+    baseR: number;
+    baseAng: number;
+    baseY: number;
+    speed: number;
+    burstDirX: number;
+    burstDirY: number;
+    burstDirZ: number;
+  }> = [];
+  private prestigeLight: THREE.PointLight | null = null;
+  private prestigeSavedBg = new THREE.Color(0x07090e);
+  private prestigeSavedFogColor = new THREE.Color(0x07090e);
+  private prestigeCosmicBg = new THREE.Color(0x03050d);
+  private cutsceneMaterialSwaps: Array<{ mesh: THREE.Mesh; orig: THREE.Material | THREE.Material[] }> = [];
+  private cutsceneTempClones: THREE.Material[] = [];
+  private cutsceneHighlightMats: Array<{
+    mat: THREE.Material;
+    origColor: THREE.Color | null;
+    origEmissive: THREE.Color | null;
+    origEmissiveIntensity: number;
+  }> = [];
+  private cutsceneDimMats: Array<{
+    mat: THREE.Material;
+    origColor: THREE.Color | null;
+    origEmissive: THREE.Color | null;
+    origEmissiveIntensity: number;
+  }> = [];
 
   // Pointer swipe interaction
   private raycaster = new THREE.Raycaster();
@@ -704,6 +764,7 @@ export class SpinnerScene3D {
       this.bloomPass.strength = useBloom ? this.resolvedConfig.bloomStrength : 0;
     }
     this.applyParticles();
+    this.rebuildBenchIfNeeded();
     this.rebuildSpinnerIfNeeded(this.getSimSnapshot().stats, true);
     this.wake();
   }
@@ -717,7 +778,123 @@ export class SpinnerScene3D {
   }
 
   public isCutsceneActive(): boolean {
-    return this.cutscenePhase !== 'idle';
+    return this.cutscenePhase !== 'idle' || this.prestigeActive;
+  }
+
+  private isPartTagHighlighted(tag: CutsceneTargetPart | undefined, target: CutsceneTargetPart): boolean {
+    if (!tag) return false;
+    if (tag === target) return true;
+    if (target === 'bearingCore') {
+      return tag === 'balls' || tag === 'raceway' || tag === 'cage' || tag === 'seals' || tag === 'lubricant';
+    }
+    return false;
+  }
+
+  private getObjectPartTag(obj: THREE.Object3D): CutsceneTargetPart | undefined {
+    let cur: THREE.Object3D | null = obj;
+    while (cur && cur !== this.spinnerRoot) {
+      const tag = cur.userData?.partTag as CutsceneTargetPart | undefined;
+      if (tag) return tag;
+      cur = cur.parent;
+    }
+    return undefined;
+  }
+
+  private recordMatEntry(mat: THREE.Material) {
+    const anyMat = mat as THREE.MeshStandardMaterial & THREE.MeshBasicMaterial;
+    return {
+      mat,
+      origColor: anyMat.color instanceof THREE.Color ? anyMat.color.clone() : null,
+      origEmissive: anyMat.emissive instanceof THREE.Color ? anyMat.emissive.clone() : null,
+      origEmissiveIntensity: typeof anyMat.emissiveIntensity === 'number' ? anyMat.emissiveIntensity : 0,
+    };
+  }
+
+  private applyCutsceneHighlights(target: CutsceneTargetPart): void {
+    this.restoreCutsceneHighlights();
+    const groups = [this.rotorGroup, this.cageGroup, this.hubCapGroup, this.evolutionGroup];
+    const hiClones = new Map<THREE.Material, THREE.Material>();
+    const dimClones = new Map<THREE.Material, THREE.Material>();
+
+    const getClone = (mat: THREE.Material, isMatch: boolean): THREE.Material => {
+      const map = isMatch ? hiClones : dimClones;
+      const existing = map.get(mat);
+      if (existing) return existing;
+      const cloned = mat.clone();
+      map.set(mat, cloned);
+      this.cutsceneTempClones.push(cloned);
+      const entry = this.recordMatEntry(cloned);
+      if (isMatch) {
+        this.cutsceneHighlightMats.push(entry);
+      } else {
+        this.cutsceneDimMats.push(entry);
+      }
+      return cloned;
+    };
+
+    for (const grp of groups) {
+      grp.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh && !(obj as THREE.InstancedMesh).isInstancedMesh) return;
+        const tag = this.getObjectPartTag(obj);
+        const isMatch = this.isPartTagHighlighted(tag, target);
+        const orig = mesh.material;
+        this.cutsceneMaterialSwaps.push({ mesh, orig });
+        if (Array.isArray(orig)) {
+          mesh.material = orig.map((mt) => getClone(mt, isMatch));
+        } else if (orig) {
+          mesh.material = getClone(orig, isMatch);
+        }
+      });
+    }
+
+    // Apply clear initial contrast immediately so frame 1 already highlights the upgraded part
+    this.updateCutsceneHighlights(0.45);
+  }
+
+  private updateCutsceneHighlights(intensity01: number): void {
+    const t = Math.max(0, Math.min(1, intensity01));
+    const useBloom = this.resolvedConfig.bloomEnabled && this.resolvedConfig.bloomStrength > 0;
+    const peakEmissive = useBloom ? 0.64 : 0.94;
+    const hiColorTint = 0xffc857;
+    const dimFactor = 1 - 0.56 * t;
+    const tmpCol = new THREE.Color(hiColorTint);
+
+    for (const entry of this.cutsceneHighlightMats) {
+      const mat = entry.mat as THREE.MeshStandardMaterial & THREE.MeshBasicMaterial;
+      if (entry.origEmissive && mat.emissive) {
+        mat.emissive.copy(entry.origEmissive).lerp(tmpCol, 0.78 * t);
+        mat.emissiveIntensity = Math.max(entry.origEmissiveIntensity, peakEmissive * t);
+      } else if (entry.origColor && mat.color) {
+        mat.color.copy(entry.origColor).lerp(tmpCol, 0.42 * t);
+      }
+      if (entry.origColor && mat.color && entry.origEmissive) {
+        mat.color.copy(entry.origColor).multiplyScalar(1 + 0.14 * t);
+      }
+    }
+
+    for (const entry of this.cutsceneDimMats) {
+      const mat = entry.mat as THREE.MeshStandardMaterial & THREE.MeshBasicMaterial;
+      if (entry.origColor && mat.color) {
+        mat.color.copy(entry.origColor).multiplyScalar(dimFactor);
+      }
+      if (entry.origEmissive && mat.emissive) {
+        mat.emissiveIntensity = entry.origEmissiveIntensity * (1 - 0.72 * t);
+      }
+    }
+  }
+
+  private restoreCutsceneHighlights(): void {
+    for (const swap of this.cutsceneMaterialSwaps) {
+      swap.mesh.material = swap.orig;
+    }
+    this.cutsceneMaterialSwaps = [];
+    for (const mat of this.cutsceneTempClones) {
+      mat.dispose();
+    }
+    this.cutsceneTempClones = [];
+    this.cutsceneHighlightMats = [];
+    this.cutsceneDimMats = [];
   }
 
   public playInstallCutscene(
@@ -731,6 +908,7 @@ export class SpinnerScene3D {
       this.cutsceneOnComplete = null;
       this.cutscenePhase = 'idle';
       this.cutsceneRig = null;
+      this.restoreCutsceneHighlights();
       if (this.cutsceneLight) this.cutsceneLight.intensity = 0;
       this.controls.enabled = true;
       prevCb?.();
@@ -742,6 +920,7 @@ export class SpinnerScene3D {
 
     // Synchronously rebuild spinner assets & wait for GPU compile + settled frames before camera moves
     this.rebuildSpinnerIfNeeded(stats, true);
+    this.applyCutsceneHighlights(part);
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
     }
@@ -756,12 +935,353 @@ export class SpinnerScene3D {
     this.wake();
   }
 
+  private ensurePrestigeVfx(): void {
+    if (this.prestigeGroup) return;
+    const g = new THREE.Group();
+    g.visible = false;
+
+    // 1. Three sculptural counter-rotating astrolabe gyro rings with luminous orbital nodes
+    const ringSpecs = [
+      { r: 2.08, tube: 0.032, color: 0xffc85e, tiltX: 0.42, tiltZ: 0.18, nodes: 6 },
+      { r: 2.58, tube: 0.025, color: 0x6cd0ff, tiltX: -0.68, tiltZ: 0.52, nodes: 8 },
+      { r: 3.05, tube: 0.020, color: 0xfff0c8, tiltX: 1.05, tiltZ: -0.35, nodes: 4 },
+    ];
+    this.prestigeRings = [];
+    this.prestigeRingMats = [];
+    for (const spec of ringSpecs) {
+      const rg = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({
+        color: spec.color,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mainRing = new THREE.Mesh(new THREE.TorusGeometry(spec.r, spec.tube, 12, 96), mat);
+      rg.add(mainRing);
+
+      const innerRing = new THREE.Mesh(
+        new THREE.TorusGeometry(spec.r - 0.14, spec.tube * 0.42, 8, 72),
+        mat,
+      );
+      rg.add(innerRing);
+
+      const nodeGeo = new THREE.OctahedronGeometry(0.085, 0);
+      for (let n = 0; n < spec.nodes; n++) {
+        const a = (n / spec.nodes) * Math.PI * 2;
+        const node = new THREE.Mesh(nodeGeo, mat);
+        node.position.set(Math.cos(a) * spec.r, Math.sin(a) * spec.r, 0);
+        rg.add(node);
+      }
+      rg.rotation.set(spec.tiltX, 0, spec.tiltZ);
+      g.add(rg);
+      this.prestigeRings.push(rg);
+      this.prestigeRingMats.push(mat);
+    }
+
+    // 2. Soft volumetric vertical Ascension energy pillar + sharp inner gold core shaft
+    this.prestigeBeamUniforms = {
+      uOpacity: { value: 0 },
+      uTime: { value: 0 },
+    };
+    const beamMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: this.prestigeBeamUniforms,
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        void main() {
+          vUv = uv;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mv.xyz;
+          vNormalView = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        uniform float uOpacity;
+        uniform float uTime;
+        void main() {
+          vec3 vd = normalize(vViewPos);
+          float fres = pow(abs(dot(vNormalView, vd)), 1.45);
+          float vFade = smoothstep(0.0, 0.14, vUv.y) * (1.0 - smoothstep(0.62, 1.0, vUv.y));
+          float pulse = 0.88 + 0.12 * sin(vUv.y * 22.0 - uTime * 6.0);
+          float spiral = 0.85 + 0.15 * sin(vUv.x * 37.699 + vUv.y * 12.0 - uTime * 3.8);
+          vec3 col = mix(vec3(1.0, 0.76, 0.34), vec3(0.42, 0.82, 1.0), smoothstep(0.12, 0.78, vUv.y));
+          float a = uOpacity * fres * vFade * pulse * spiral * 0.40;
+          if (a < 0.004) discard;
+          gl_FragColor = vec4(col, a);
+        }
+      `,
+    });
+    const beamGeo = new THREE.CylinderGeometry(1.18, 1.78, 12.5, 42, 1, true);
+    this.prestigeBeamMesh = new THREE.Mesh(beamGeo, beamMat);
+    this.prestigeBeamMesh.position.y = 5.9;
+    g.add(this.prestigeBeamMesh);
+
+    const coreBeamGeo = new THREE.CylinderGeometry(0.28, 0.62, 11.5, 28, 1, true);
+    this.prestigeCoreBeamMesh = new THREE.Mesh(coreBeamGeo, beamMat);
+    this.prestigeCoreBeamMesh.position.y = 5.4;
+    g.add(this.prestigeCoreBeamMesh);
+
+    // 2b. Glowing turntable Ascension sigil / portal disc directly beneath the levitating spinner
+    this.prestigeSigilUniforms = {
+      uOpacity: { value: 0 },
+      uTime: { value: 0 },
+    };
+    const sigilMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: this.prestigeSigilUniforms,
+      vertexShader: `
+        varying vec2 vLocal;
+        void main() {
+          vLocal = position.xy;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vLocal;
+        uniform float uOpacity;
+        uniform float uTime;
+        void main() {
+          if (uOpacity <= 0.002) discard;
+          float r = length(vLocal) / 3.25;
+          if (r > 1.0) discard;
+          float ang = atan(vLocal.y, vLocal.x);
+          float core = exp(-r * r * 10.0) * 0.85;
+          float ring1 = exp(-pow((r - 0.34) / 0.018, 2.0));
+          float ring2 = exp(-pow((r - 0.62) / 0.014, 2.0));
+          float ring3 = exp(-pow((r - 0.88) / 0.020, 2.0));
+          float arc1 = smoothstep(0.15, 0.55, sin(ang * 3.0 + uTime * 2.1));
+          float arc2 = smoothstep(0.35, 0.72, cos(ang * 6.0 - uTime * 1.4));
+          float ticks = smoothstep(0.86, 0.96, abs(sin(ang * 12.0 + uTime * 0.8))) * smoothstep(0.66, 0.70, r) * (1.0 - smoothstep(0.82, 0.86, r));
+          float energy = core + ring1 * (0.45 + 0.55 * arc1) + ring2 * (0.35 + 0.65 * arc2) + ring3 * 0.72 + ticks * 0.8;
+          vec3 col = mix(vec3(1.0, 0.79, 0.36), vec3(0.45, 0.84, 1.0), smoothstep(0.18, 0.85, r));
+          float a = clamp(energy, 0.0, 1.0) * uOpacity * (1.0 - smoothstep(0.92, 1.0, r));
+          if (a < 0.004) discard;
+          gl_FragColor = vec4(col, a * 0.88);
+        }
+      `,
+    });
+    this.prestigeSigilMesh = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 6.8), sigilMat);
+    this.prestigeSigilMesh.rotation.x = -Math.PI / 2;
+    this.prestigeSigilMesh.position.y = 0.068;
+    g.add(this.prestigeSigilMesh);
+
+    // 3. Expanding radial Singularity shockwave ring across the turntable
+    this.prestigeShockUniforms = { uProgress: { value: 0 } };
+    const shockMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: this.prestigeShockUniforms,
+      vertexShader: `
+        varying vec2 vLocal;
+        void main() {
+          vLocal = position.xy;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vLocal;
+        uniform float uProgress;
+        void main() {
+          if (uProgress <= 0.0 || uProgress >= 1.0) discard;
+          float r = length(vLocal) / 9.5;
+          float front = 0.06 + uProgress * 0.90;
+          float band = exp(-pow((r - front) / (0.045 + uProgress * 0.03), 2.0));
+          float innerGlow = smoothstep(front, front - 0.14, r) * 0.28;
+          float fade = (1.0 - smoothstep(0.35, 1.0, uProgress));
+          vec3 col = mix(vec3(0.45, 0.82, 1.0), vec3(1.0, 0.82, 0.42), smoothstep(front - 0.05, front, r));
+          float a = (band * 0.88 + innerGlow) * fade;
+          if (a < 0.005) discard;
+          gl_FragColor = vec4(col, a);
+        }
+      `,
+    });
+    this.prestigeShockMesh = new THREE.Mesh(new THREE.PlaneGeometry(19, 19), shockMat);
+    this.prestigeShockMesh.rotation.x = -Math.PI / 2;
+    this.prestigeShockMesh.position.y = 0.072;
+    g.add(this.prestigeShockMesh);
+
+    // 4. 180 swirling soft starlight embers (zero blocky squares)
+    if (!this.prestigeParticleTex) {
+      const pCanvas = document.createElement('canvas');
+      pCanvas.width = 64;
+      pCanvas.height = 64;
+      const pCtx = pCanvas.getContext('2d');
+      if (pCtx) {
+        const grad = pCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
+        grad.addColorStop(0, 'rgba(255,255,255,1.0)');
+        grad.addColorStop(0.22, 'rgba(255,244,214,0.92)');
+        grad.addColorStop(0.5, 'rgba(255,214,142,0.34)');
+        grad.addColorStop(1, 'rgba(255,214,142,0.0)');
+        pCtx.fillStyle = grad;
+        pCtx.fillRect(0, 0, 64, 64);
+      }
+      this.prestigeParticleTex = new THREE.CanvasTexture(pCanvas);
+      this.prestigeParticleTex.needsUpdate = true;
+    }
+
+    const count = 180;
+    const posArr = new Float32Array(count * 3);
+    const colArr = new Float32Array(count * 3);
+    this.prestigeParticleData = [];
+    const goldC = new THREE.Color(0xffcf6e);
+    const cyanC = new THREE.Color(0x6fd4ff);
+    const whiteC = new THREE.Color(0xfff4db);
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 * 5 + Math.random() * 0.4;
+      const baseR = 2.0 + Math.random() * 3.8;
+      const baseY = 0.35 + Math.random() * 3.6;
+      const speed = 1.6 + Math.random() * 2.4;
+      const burstPhi = Math.random() * Math.PI * 2;
+      const burstEl = (Math.random() - 0.32) * 1.1;
+      const bSpeed = 4.2 + Math.random() * 5.2;
+      this.prestigeParticleData.push({
+        baseR,
+        baseAng: ang,
+        baseY,
+        speed,
+        burstDirX: Math.cos(burstPhi) * Math.cos(burstEl) * bSpeed,
+        burstDirY: Math.sin(burstEl) * bSpeed + 1.1,
+        burstDirZ: Math.sin(burstPhi) * Math.cos(burstEl) * bSpeed,
+      });
+      const c = i % 3 === 0 ? goldC : i % 3 === 1 ? cyanC : whiteC;
+      colArr[i * 3] = c.r;
+      colArr[i * 3 + 1] = c.g;
+      colArr[i * 3 + 2] = c.b;
+      posArr[i * 3] = Math.cos(ang) * baseR;
+      posArr[i * 3 + 1] = baseY;
+      posArr[i * 3 + 2] = Math.sin(ang) * baseR;
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+    pGeo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+    const pMat = new THREE.PointsMaterial({
+      size: 0.24,
+      map: this.prestigeParticleTex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    this.prestigeParticles = new THREE.Points(pGeo, pMat);
+    g.add(this.prestigeParticles);
+
+    // 5. Dedicated Ascension crown point light
+    this.prestigeLight = new THREE.PointLight(0xffd785, 0, 11.0, 1.6);
+    this.prestigeLight.position.set(0, 2.2, 0);
+    g.add(this.prestigeLight);
+
+    this.prestigeGroup = g;
+    this.scene.add(g);
+  }
+
+  public playPrestigeCutscene(
+    info: PrestigeCutsceneInfo,
+    onClimaxSwap: () => void,
+    onComplete?: () => void,
+    onUiUpdate?: (ui: {
+      active: boolean;
+      flashOpacity: number;
+      titleOpacity: number;
+      info: PrestigeCutsceneInfo | null;
+    }) => void,
+  ): void {
+    if (this.cutscenePhase !== 'idle') {
+      this.finishCutscene();
+    }
+    if (this.prestigeActive) {
+      this.finishPrestigeCutscene();
+    }
+
+    this.ensurePrestigeVfx();
+    this.prestigeStartCam = [this.camera.position.x, this.camera.position.y, this.camera.position.z];
+    this.prestigeStartTarget = [this.controls.target.x, this.controls.target.y, this.controls.target.z];
+    this.prestigeSavedBg.copy(this.scene.background as THREE.Color);
+    if (this.scene.fog) {
+      this.prestigeSavedFogColor.copy((this.scene.fog as THREE.FogExp2).color);
+    }
+
+    this.prestigeInfo = info;
+    this.prestigeOnClimaxSwap = onClimaxSwap;
+    this.prestigeOnComplete = onComplete ?? null;
+    this.prestigeOnUiUpdate = onUiUpdate ?? null;
+    this.prestigeElapsed = 0;
+    this.prestigeVisualAngle = this.rotorGroup.rotation.y;
+    this.prestigeSwapped = false;
+    this.prestigeActive = true;
+    this.cameraTransitioning = false;
+    this.controls.enabled = false;
+    if (this.prestigeGroup) this.prestigeGroup.visible = true;
+    this.prestigeOnUiUpdate?.({ active: true, flashOpacity: 0, titleOpacity: 0, info });
+    this.wake();
+  }
+
+  private finishPrestigeCutscene(): void {
+    if (!this.prestigeActive) return;
+    if (!this.prestigeSwapped) {
+      this.prestigeSwapped = true;
+      this.prestigeOnClimaxSwap?.();
+      this.rebuildSpinnerIfNeeded(this.getSimSnapshot().stats, true);
+    }
+    this.prestigeActive = false;
+    if (this.prestigeGroup) this.prestigeGroup.visible = false;
+    if (this.prestigeLight) this.prestigeLight.intensity = 0;
+    if (this.prestigeBeamUniforms) this.prestigeBeamUniforms.uOpacity.value = 0;
+    if (this.prestigeSigilUniforms) this.prestigeSigilUniforms.uOpacity.value = 0;
+    if (this.prestigeShockUniforms) this.prestigeShockUniforms.uProgress.value = 0;
+    this.spinnerRoot.position.set(0, 0.42, 0);
+    this.spinnerRoot.rotation.set(0, 0, 0);
+    this.scene.background = this.prestigeSavedBg.clone();
+    if (this.scene.fog) (this.scene.fog as THREE.FogExp2).color.copy(this.prestigeSavedFogColor);
+    this.hemiLight.intensity = 0.55;
+    this.keyLight.intensity = 2.5;
+    this.rimLight.intensity = 1.45;
+    if (this.softboxLeft) this.softboxLeft.intensity = 2.4;
+    if (this.softboxRight) this.softboxRight.intensity = 2.1;
+
+    this.camera.position.set(...CAMERA_PRESETS.studio.pos);
+    this.controls.target.set(...CAMERA_PRESETS.studio.target);
+    this.controls.enabled = true;
+    this.controls.update();
+
+    const uiCb = this.prestigeOnUiUpdate;
+    const doneCb = this.prestigeOnComplete;
+    this.prestigeOnUiUpdate = null;
+    this.prestigeOnComplete = null;
+    this.prestigeOnClimaxSwap = null;
+    this.prestigeInfo = null;
+    uiCb?.({ active: false, flashOpacity: 0, titleOpacity: 0, info: null });
+    this.wake();
+    doneCb?.();
+  }
+
   public skipCutscene(): void {
+    if (this.prestigeActive) {
+      this.finishPrestigeCutscene();
+      return;
+    }
     if (this.cutscenePhase === 'idle') return;
     this.finishCutscene();
   }
 
   private finishCutscene(): void {
+    this.restoreCutsceneHighlights();
     this.camera.position.set(...this.cutsceneStartCam);
     this.controls.target.set(...this.cutsceneStartTarget);
     this.controls.enabled = true;
@@ -817,14 +1337,34 @@ export class SpinnerScene3D {
     }
   }
 
+  private rebuildBenchIfNeeded(): void {
+    const key = `${this.resolvedConfig.modelQuality}|${this.resolvedConfig.flatShading}|${this.resolvedConfig.envMapIntensity}`;
+    if (key === this.lastBenchQuality) return;
+    this.clearGroup(this.benchGroup);
+    this.buildBench();
+  }
+
   private buildBench(): void {
+    const isLowPoly = this.resolvedConfig.modelQuality === 'lowpoly';
+    const isStandard = this.resolvedConfig.modelQuality === 'standard';
+    const flat = this.resolvedConfig.flatShading;
+    this.lastBenchQuality = `${this.resolvedConfig.modelQuality}|${this.resolvedConfig.flatShading}|${this.resolvedConfig.envMapIntensity}`;
+
     const knurlSet = this.pbrLib.get('knurled');
     const brushedSet = this.pbrLib.get('brushed_metal');
     const brassSet = this.pbrLib.get('brass_copper');
     const slateSet = this.pbrLib.get('lab_slate');
 
+    const tableSegs = isLowPoly ? 16 : isStandard ? 32 : 48;
+    const baseSegs = isLowPoly ? 20 : isStandard ? 64 : 128;
+    const dialSegs = isLowPoly ? 24 : isStandard ? 64 : 128;
+    const bezelTubSegs = isLowPoly ? 8 : isStandard ? 16 : 24;
+    const bezelRadSegs = isLowPoly ? 20 : isStandard ? 64 : 128;
+    const spindleSegs = isLowPoly ? 12 : isStandard ? 32 : 64;
+    const shadowSegs = isLowPoly ? 16 : 48;
+
     // Matte dark laboratory optical table plane with full lab_slate PBR (breadboard grid + mineral grain)
-    const tableGeo = applyBenchCylUvs(new THREE.CylinderGeometry(18, 18, 0.2, 48), 18, 0.2, 0.28);
+    const tableGeo = applyBenchCylUvs(new THREE.CylinderGeometry(18, 18, 0.2, tableSegs), 18, 0.2, 0.28);
     const tableMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: slateSet.map,
@@ -832,8 +1372,9 @@ export class SpinnerScene3D {
       roughnessMap: slateSet.roughnessMap,
       metalness: 1.0,
       metalnessMap: slateSet.metalnessMap,
-      bumpMap: slateSet.bumpMap,
+      bumpMap: isLowPoly ? null : slateSet.bumpMap,
       bumpScale: 0.016,
+      flatShading: flat,
       envMapIntensity: this.resolvedConfig.envMapIntensity * 0.85,
     });
     const table = new THREE.Mesh(tableGeo, tableMat);
@@ -843,14 +1384,15 @@ export class SpinnerScene3D {
 
     // Anodized precision turntable base with seamless 1:1 diamond-knurled grip skirt
     const baseRim = new THREE.Mesh(
-      applyBenchCylUvs(new THREE.CylinderGeometry(3.25, 3.45, 0.22, 128), 3.35, 0.22, 1.35),
+      applyBenchCylUvs(new THREE.CylinderGeometry(3.25, 3.45, 0.22, baseSegs), 3.35, 0.22, 1.35),
       new THREE.MeshStandardMaterial({
         color: 0x262c36,
-        roughness: 1.0,
-        roughnessMap: knurlSet.roughnessMap,
+        roughness: isLowPoly ? 0.62 : 1.0,
+        roughnessMap: isLowPoly ? null : knurlSet.roughnessMap,
         metalness: 0.84,
-        bumpMap: knurlSet.bumpMap,
+        bumpMap: isLowPoly ? null : knurlSet.bumpMap,
         bumpScale: 0.028,
+        flatShading: flat,
         envMapIntensity: this.resolvedConfig.envMapIntensity,
       }),
     );
@@ -860,7 +1402,7 @@ export class SpinnerScene3D {
 
     // High-resolution 1024x1024 laser-etched metrology dial plate (full PBR)
     const dialDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(3.16, 128),
+      new THREE.CircleGeometry(3.16, dialSegs),
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: this.dialTexSet.map,
@@ -868,8 +1410,9 @@ export class SpinnerScene3D {
         roughnessMap: this.dialTexSet.roughnessMap,
         metalness: 1.0,
         metalnessMap: this.dialTexSet.metalnessMap,
-        bumpMap: this.dialTexSet.bumpMap,
+        bumpMap: isLowPoly ? null : this.dialTexSet.bumpMap,
         bumpScale: 0.018,
+        flatShading: flat,
         envMapIntensity: this.resolvedConfig.envMapIntensity,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -883,15 +1426,16 @@ export class SpinnerScene3D {
 
     // Satin turned-brass precision bezel ring with dedicated brass_copper PBR & balanced torus UVs
     const bezel = new THREE.Mesh(
-      applyBenchTorusUvs(new THREE.TorusGeometry(3.18, 0.036, 24, 128), 3.18, 0.036, 0.88),
+      applyBenchTorusUvs(new THREE.TorusGeometry(3.18, 0.036, bezelTubSegs, bezelRadSegs), 3.18, 0.036, 0.88),
       new THREE.MeshStandardMaterial({
         color: 0xd4a04a,
         map: brassSet.map,
         roughness: 0.28,
         roughnessMap: brassSet.roughnessMap,
         metalness: 0.96,
-        bumpMap: brassSet.bumpMap,
+        bumpMap: isLowPoly ? null : brassSet.bumpMap,
         bumpScale: 0.008,
+        flatShading: flat,
         envMapIntensity: this.resolvedConfig.envMapIntensity,
       }),
     );
@@ -901,14 +1445,15 @@ export class SpinnerScene3D {
 
     // Central raised brushed-steel pedestal spindle beneath the hub
     const spindle = new THREE.Mesh(
-      applyBenchCylUvs(new THREE.CylinderGeometry(0.46, 0.62, 0.28, 64), 0.54, 0.28, 0.95),
+      applyBenchCylUvs(new THREE.CylinderGeometry(0.46, 0.62, 0.28, spindleSegs), 0.54, 0.28, 0.95),
       new THREE.MeshStandardMaterial({
         color: 0x38404d,
-        roughness: 0.85,
-        roughnessMap: brushedSet.roughnessMap,
+        roughness: isLowPoly ? 0.42 : 0.85,
+        roughnessMap: isLowPoly ? null : brushedSet.roughnessMap,
         metalness: 0.92,
-        bumpMap: brushedSet.bumpMap,
+        bumpMap: isLowPoly ? null : brushedSet.bumpMap,
         bumpScale: 0.01,
+        flatShading: flat,
         envMapIntensity: this.resolvedConfig.envMapIntensity,
       }),
     );
@@ -919,7 +1464,7 @@ export class SpinnerScene3D {
 
     // Soft radial contact shadow beneath the spinner arms
     const shadowDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(2.65, 48),
+      new THREE.CircleGeometry(2.65, shadowSegs),
       new THREE.MeshBasicMaterial({
         map: this.shadowTex,
         transparent: true,
@@ -931,7 +1476,9 @@ export class SpinnerScene3D {
     shadowDisc.position.y = 0.025;
     this.benchGroup.add(shadowDisc);
 
-    this.scene.add(this.benchGroup);
+    if (!this.benchGroup.parent) {
+      this.scene.add(this.benchGroup);
+    }
   }
 
   private setupComposer(): void {
@@ -1015,6 +1562,7 @@ export class SpinnerScene3D {
   }
 
   private clearAllSpinnerGroups(): void {
+    this.restoreCutsceneHighlights();
     const seenGeos = new Set<THREE.BufferGeometry>();
     const seenMats = new Set<THREE.Material>();
     this.clearGroup(this.rotorGroup, seenGeos, seenMats);
@@ -1056,6 +1604,9 @@ export class SpinnerScene3D {
       this.resolvedConfig.geometrySegments,
       this.resolvedConfig.ballCount,
       this.resolvedConfig.materialTier,
+      this.resolvedConfig.modelQuality,
+      this.resolvedConfig.flatShading,
+      this.resolvedConfig.microDetailsEnabled,
     ].join('|');
 
     if (!force && key === this.lastBuildKey) return;
@@ -1318,6 +1869,7 @@ export class SpinnerScene3D {
     // Idle rendering check: save power when spinner is stopped and camera settled
     const isMoving =
       this.titleMode ||
+      this.prestigeActive ||
       this.cutscenePhase !== 'idle' ||
       physics.isSpinning ||
       this.cameraTransitioning ||
@@ -1352,6 +1904,110 @@ export class SpinnerScene3D {
         Math.cos(this.titleOrbitAngle) * radius,
       );
       this.camera.lookAt(0, 0.36, 0);
+    } else if (this.prestigeActive) {
+      this.prestigeElapsed += renderDt;
+      const p = Math.min(1, this.prestigeElapsed / PRESTIGE_CUTSCENE_DURATION_SEC);
+      const pose = samplePrestigeCutscenePose(this.prestigeStartCam, this.prestigeStartTarget, p);
+
+      // Swap spinner state atomically at peak Singularity burst
+      if (pose.shouldCommitSwap && !this.prestigeSwapped) {
+        this.prestigeSwapped = true;
+        this.prestigeOnClimaxSwap?.();
+        this.rebuildSpinnerIfNeeded(this.getSimSnapshot().stats, true);
+      }
+
+      // Levitation, gyroscopic tilt, and visual hyper-spin (earns 0 real revolutions)
+      this.spinnerRoot.position.set(0, 0.42 + pose.spinnerLiftY, 0);
+      this.spinnerRoot.rotation.set(pose.spinnerTiltX, 0, pose.spinnerTiltZ);
+      this.prestigeVisualAngle += pose.spinSpeedRadPerSec * renderDt;
+      this.rotorGroup.rotation.y = this.prestigeVisualAngle;
+      this.cageGroup.rotation.y = this.prestigeVisualAngle * this.bearingKinematics.cageRatio;
+      this.syncBearingBallSpin(this.cageGroup.rotation.y);
+
+      // Camera sweep
+      this.camera.position.set(...pose.camPos);
+      this.controls.target.set(...pose.target);
+      this.camera.lookAt(...pose.target);
+
+      // Cosmic sky/lighting dim into celestial deep indigo
+      const bg = this.scene.background as THREE.Color;
+      bg.copy(this.prestigeSavedBg).lerp(this.prestigeCosmicBg, pose.cosmicDim);
+      if (this.scene.fog) {
+        (this.scene.fog as THREE.FogExp2).color.copy(bg);
+      }
+      this.hemiLight.intensity = THREE.MathUtils.lerp(0.55, 0.16, pose.cosmicDim);
+      this.keyLight.intensity = THREE.MathUtils.lerp(2.5, 0.85, pose.cosmicDim);
+      this.rimLight.intensity = THREE.MathUtils.lerp(1.45, 2.35, pose.cosmicDim);
+      if (this.softboxLeft) this.softboxLeft.intensity = THREE.MathUtils.lerp(2.4, 0.5, pose.cosmicDim);
+      if (this.softboxRight) this.softboxRight.intensity = THREE.MathUtils.lerp(2.1, 0.5, pose.cosmicDim);
+
+      // Animate astrolabe gyro rings
+      for (let i = 0; i < this.prestigeRings.length; i++) {
+        const rg = this.prestigeRings[i];
+        rg.position.set(0, 0.42 + pose.spinnerLiftY, 0);
+        rg.scale.setScalar(pose.ringScale);
+        const dir = i % 2 === 0 ? 1 : -1;
+        rg.rotation.y += renderDt * (1.2 + i * 0.65 + (pose.spinSpeedRadPerSec * 0.035)) * dir;
+        rg.rotation.x += renderDt * (0.45 + i * 0.28) * dir;
+        this.prestigeRingMats[i].opacity = pose.ringIntensity * (i === 2 ? 0.68 : 0.88);
+      }
+
+      // Animate vertical Ascension beam, turntable sigil & shockwave
+      if (this.prestigeBeamUniforms) {
+        this.prestigeBeamUniforms.uOpacity.value = pose.beamOpacity;
+        this.prestigeBeamUniforms.uTime.value = this.prestigeElapsed;
+      }
+      if (this.prestigeSigilUniforms) {
+        this.prestigeSigilUniforms.uOpacity.value = Math.max(pose.ringIntensity, pose.beamOpacity);
+        this.prestigeSigilUniforms.uTime.value = this.prestigeElapsed;
+      }
+      if (this.prestigeShockUniforms) {
+        this.prestigeShockUniforms.uProgress.value = pose.shockwaveProgress;
+      }
+      if (this.prestigeLight) {
+        this.prestigeLight.position.set(0, 0.42 + pose.spinnerLiftY + 0.35, 0);
+        const burstBoost = pose.flashOpacity > 0 ? pose.flashOpacity * 7.5 : 0;
+        this.prestigeLight.intensity = Math.max(pose.ringIntensity, pose.beamOpacity) * 4.4 + burstBoost;
+      }
+
+      // Animate spiral inward -> outward supernova particles
+      if (this.prestigeParticles) {
+        const pGeo = this.prestigeParticles.geometry;
+        const posAttr = pGeo.attributes.position as THREE.BufferAttribute;
+        const pMat = this.prestigeParticles.material as THREE.PointsMaterial;
+        const centerY = 0.42 + pose.spinnerLiftY;
+        const phase = pose.particlePhase;
+        for (let i = 0; i < this.prestigeParticleData.length; i++) {
+          const d = this.prestigeParticleData[i];
+          if (phase <= 0) {
+            const c = -phase;
+            const r = THREE.MathUtils.lerp(d.baseR, 0.42, c * c);
+            const ang = d.baseAng + this.prestigeElapsed * d.speed * (0.5 + c * 2.0);
+            const y = THREE.MathUtils.lerp(d.baseY, centerY, c * 0.75);
+            posAttr.setXYZ(i, Math.cos(ang) * r, y, Math.sin(ang) * r);
+          } else {
+            posAttr.setXYZ(
+              i,
+              d.burstDirX * phase,
+              centerY + d.burstDirY * phase - phase * phase * 0.85,
+              d.burstDirZ * phase,
+            );
+          }
+        }
+        posAttr.needsUpdate = true;
+        pMat.opacity = phase <= 0 ? Math.min(0.95, -phase * 1.65) : Math.max(0, (1 - phase) * 0.95);
+      }
+
+      this.prestigeOnUiUpdate?.({
+        active: true,
+        flashOpacity: pose.flashOpacity,
+        titleOpacity: pose.titleCardOpacity,
+        info: this.prestigeInfo,
+      });
+
+      if (p >= 1) {
+        this.finishPrestigeCutscene();
+      }
     } else if (this.cutscenePhase !== 'idle' && this.cutsceneRig) {
       this.rotorGroup.rotation.y = physics.angle;
       const cageAngle = physics.angle * this.bearingKinematics.cageRatio;
@@ -1393,6 +2049,7 @@ export class SpinnerScene3D {
           // Subtle non-HDR specular graze so Cinematic bloom never washes the part out
           this.cutsceneLight.intensity = pose.highlightIntensity * 1.45;
         }
+        this.updateCutsceneHighlights(pose.highlightIntensity);
 
         if (p >= 1) {
           this.finishCutscene();
@@ -1543,6 +2200,16 @@ export class SpinnerScene3D {
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
 
     this.clearAllSpinnerGroups();
+    this.clearGroup(this.benchGroup);
+    if (this.prestigeGroup) {
+      this.clearGroup(this.prestigeGroup);
+      this.scene.remove(this.prestigeGroup);
+      this.prestigeGroup = null;
+    }
+    if (this.prestigeParticleTex) {
+      this.prestigeParticleTex.dispose();
+      this.prestigeParticleTex = null;
+    }
     this.brushedBump.dispose();
     this.dialTexSet.map.dispose();
     this.dialTexSet.roughnessMap.dispose();

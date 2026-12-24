@@ -30,6 +30,7 @@ pub mod material_manufacturing_rules;
 pub mod evolution_manufacturing_rules;
 pub mod maintenance_rules;
 pub mod engineering_rules;
+pub mod progression_helpers;
 
 /// Currency identifiers mirrored from the existing TypeScript game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

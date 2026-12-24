@@ -12,10 +12,12 @@ const effectMap = (items: Array<{ id: string; effectPerLevel: object }>) =>
 
 const catalog = {
   materials: MATERIALS,
+  bearingUpgradeIds: BEARING_UPGRADES.map((item) => item.id),
+  bodyUpgradeIds: BODY_UPGRADES.map((item) => item.id),
   bearingUpgrades: effectMap(BEARING_UPGRADES),
   bodyUpgrades: effectMap(BODY_UPGRADES),
-  equipment: EQUIPMENT_ITEMS.map(({ id, slot, baseEffect, effectPerLevel, visualStyle }) => ({
-    id, slot, baseEffect, effectPerLevel, visualStyle,
+  equipment: EQUIPMENT_ITEMS.map(({ id, slot, name, quality, unlockCost, baseEffect, effectPerLevel, visualStyle }) => ({
+    id, slot, name, quality, unlockCost, baseEffect, effectPerLevel, visualStyle,
   })),
   evolutions: EVOLUTIONS.map(({ id, effectPerStage, visualTrait, visualColor }) => ({
     id, effectPerStage, visualTrait, visualColor,
