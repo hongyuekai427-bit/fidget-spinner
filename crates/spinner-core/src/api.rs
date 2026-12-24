@@ -707,6 +707,75 @@ mod tests {
 
 
     #[test]
+    fn evolution_dispatch_preserves_stage_costs_and_affordability() {
+        let node = json!({
+            "id":"evo_stage_test","category":"bearing","name":"Stage Test",
+            "stages":3,"prerequisites":[],"minPrestige":0,
+            "minBearingNodes":null,"minBodyNodes":null,
+            "costSpinPoints":100.0,"costResearch":2.0,"costMaterials":3.0,
+            "costRevolutions":10.0,"costPrestige":2.0
+        });
+        let save = json!({
+            "currencies":{"spinPoints":1000.0,"researchData":100.0,"materials":100.0,"revolutions":100.0,"prestigeTokens":20.0},
+            "evolutions":{},"evolutionHistory":[],"prestigeTier":0,
+            "bearingUpgrades":{},"bodyUpgrades":{}
+        });
+        let first = process_json(&json!({
+            "operation":"purchaseEvolution","nodes":[node],"save":save,
+            "evoId":"evo_stage_test","nowMs":10.0
+        }).to_string()).expect("first evolution stage should dispatch");
+        assert_eq!(first["purchased"], true);
+        assert_eq!(first["cost"]["revolutions"], 10.0);
+        assert_eq!(first["cost"]["prestigeTokens"], 2.0);
+        assert_eq!(first["evolutionHistory"][0]["stage"], 1);
+
+        let second_save = json!({
+            "currencies":first["currencies"],
+            "evolutions":first["evolutions"],
+            "evolutionHistory":first["evolutionHistory"],
+            "prestigeTier":0,"bearingUpgrades":{},"bodyUpgrades":{}
+        });
+        let second = process_json(&json!({
+            "operation":"purchaseEvolution","nodes":[node],"save":second_save,
+            "evoId":"evo_stage_test","nowMs":20.0
+        }).to_string()).expect("second evolution stage should dispatch");
+        assert_eq!(second["purchased"], true);
+        assert_eq!(second["stage"], 2);
+        assert_eq!(second["cost"]["spinPoints"], 190.0);
+        assert_eq!(second["cost"]["researchData"], 4.0);
+        assert_eq!(second["cost"]["materials"], 6.0);
+        assert_eq!(second["cost"]["revolutions"], 19.0);
+        assert_eq!(second["cost"]["prestigeTokens"], 4.0);
+        assert_eq!(second["evolutionHistory"][0]["timestamp"], 20.0);
+
+        let fallback_node = json!({
+            "id":"evo_fallback_test","category":"body","name":"Fallback Test",
+            "stages":2,"prerequisites":[],"minPrestige":0,
+            "minBearingNodes":null,"minBodyNodes":null,
+            "costSpinPoints":100.0,"costResearch":0.0,"costMaterials":0.0,
+            "costRevolutions":null,"costPrestige":null
+        });
+        let fallback = process_json(&json!({
+            "operation":"purchaseEvolution","nodes":[fallback_node],
+            "save":{"currencies":{"spinPoints":100.0,"researchData":0.0,"materials":0.0,"revolutions":25.0,"prestigeTokens":0.0},
+                "evolutions":{},"evolutionHistory":[],"prestigeTier":0},
+            "evoId":"evo_fallback_test","nowMs":30.0
+        }).to_string()).expect("fallback REV cost should dispatch");
+        assert_eq!(fallback["purchased"], true);
+        assert_eq!(fallback["cost"]["revolutions"], 25.0);
+
+        let unaffordable = process_json(&json!({
+            "operation":"purchaseEvolution","nodes":[fallback_node],
+            "save":{"currencies":{"spinPoints":99.0,"researchData":0.0,"materials":0.0,"revolutions":100.0,"prestigeTokens":0.0},
+                "evolutions":{},"evolutionHistory":[],"prestigeTier":0},
+            "evoId":"evo_fallback_test","nowMs":40.0
+        }).to_string()).expect("unaffordable evolution should return a result");
+        assert_eq!(unaffordable["purchased"], false);
+        assert_eq!(unaffordable["cost"]["spinPoints"], 100.0);
+        assert_eq!(unaffordable["evolutions"], json!({}));
+    }
+
+    #[test]
     fn tier_unlock_cost_dispatch_matches_reference_table() {
         for (tier, expected) in [
             (0, 0.0), (1, 0.0), (2, 15.0), (3, 45.0), (4, 120.0),
