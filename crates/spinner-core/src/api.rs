@@ -313,6 +313,20 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let result = buy_all_evolutions_highest_tier_first(&nodes, &save, &action, now_ms);
             serde_json::to_value(result).map_err(|error| format!("Could not encode bulk evolution manufacturing result: {error}"))
         }
+        "canUnlockUpgrade" => {
+            let node: UpgradeNode = decode_field(&request, "node", operation)?;
+            let levels_map: std::collections::BTreeMap<String, f64> = request.get("levelsMap")
+                .cloned().map(serde_json::from_value).transpose()
+                .map_err(|error| format!("Invalid levelsMap for {operation} operation: {error}"))?
+                .unwrap_or_default();
+            let save: UpgradeRuleSave = decode_field(&request, "save", operation)?;
+            let known_names: std::collections::BTreeMap<String, String> = request.get("knownNames")
+                .cloned().map(serde_json::from_value).transpose()
+                .map_err(|error| format!("Invalid knownNames for {operation} operation: {error}"))?
+                .unwrap_or_default();
+            let result = crate::upgrade_rules::can_unlock_upgrade(&node, &levels_map, &save, &known_names);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode upgrade eligibility: {error}"))
+        }
         "getUpgradeCost" => {
             let node: UpgradeNode = decode_field(&request, "node", operation)?;
             let current_level: f64 = decode_field(&request, "currentLevel", operation)?;
@@ -696,6 +710,12 @@ mod tests {
             "maxLevel":3,"prerequisites":[],"minPrestige":null
         });
         let save = json!({"prestigeTier":0,"revolutions":100.0,"unlockedTierIds":[]});
+        let eligibility = process_json(&json!({
+            "operation":"canUnlockUpgrade","node":node,"levelsMap":{},
+            "save":save,"knownNames":{}
+        }).to_string()).expect("upgrade eligibility should dispatch");
+        assert_eq!(eligibility["unlocked"], true);
+
         let single = process_json(&json!({
             "operation":"purchaseUpgradeLevel","node":node,"levelsMap":{},
             "save":save,"knownNames":{},"balance":100.0
