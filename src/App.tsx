@@ -7,6 +7,7 @@ import {
   Unlock,
   Volume2,
   VolumeX,
+  Wind,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -34,6 +35,8 @@ import { EVOLUTION_MAP } from './game/data/evolutions';
 import { MATERIALS } from './game/data/materials';
 import { PRESTIGE_UPGRADES, RESEARCH_NODES, SPIN_TECHNIQUES } from './game/data/researchAndPrestige';
 import {
+  applyAirJetBoost,
+  applyBearingCleanCompletion,
   applyBrakeStop,
   applyFixedRevolutionReward,
   applyManualSpin,
@@ -45,6 +48,7 @@ import {
   canUnlockUpgrade,
   computeEffectiveStats,
   computePrestigeReward,
+  computeThermalFrictionStats,
   createDefaultSave,
   createInitialPhysics,
   equipBestLoadout,
@@ -55,11 +59,13 @@ import {
   getEvolutionCost,
   getMaintenanceCost,
   getNextPrestigeTier,
+  getThermalStatus,
   getUpgradeCost,
   isTierNodeUnlocked,
   performPrestigeReset,
   previewBulkCounts,
   previewEquipBestCount,
+  previewUnlockCategoryTiers,
   stepPhysics,
   unlockCategoryContent,
 } from './game/physics';
@@ -80,6 +86,8 @@ import {
   SaveDataV1,
   SpinTechniqueId,
 } from './game/types';
+import { CleanBearingModal } from './components/CleanBearingModal';
+import { ThermalFrictionChart, ThermalSamplePoint } from './components/ThermalFrictionChart';
 import { EngineeringPanel } from './components/EngineeringPanel';
 import { EquipmentPanel } from './components/EquipmentPanel';
 import { EvolutionPanel } from './components/EvolutionPanel';
@@ -148,6 +156,13 @@ export default function App() {
     info: PrestigeCutsceneInfo | null;
   }>({ active: false, flashOpacity: 0, titleOpacity: 0, info: null });
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [airJetActive, setAirJetActive] = useState(false);
+  const [cleanModalOpen, setCleanModalOpen] = useState(false);
+  const airJetHeldRef = useRef(false);
+  const cleanModalOpenRef = useRef(false);
+  const thermalHistoryRef = useRef<ThermalSamplePoint[]>([{ tempC: 24.0, frictionPct: 0 }]);
+  const lastThermalSampleRef = useRef(0);
+  const [thermalSamples, setThermalSamples] = useState<ThermalSamplePoint[]>([{ tempC: 24.0, frictionPct: 0 }]);
   const [saveSnapshot, setSaveSnapshot] = useState<SaveDataV1>(() => ({ ...initialLoad.data }));
   const [physicsSnapshot, setPhysicsSnapshot] = useState<PhysicsState>(() => ({ ...physicsRef.current }));
   const [statsSnapshot, setStatsSnapshot] = useState<EffectiveStats>(() => statsRef.current);
@@ -157,6 +172,32 @@ export default function App() {
   const [saveStatusNote, setSaveStatusNote] = useState<string | null>(
     initialLoad.status === 'recovered' || initialLoad.status === 'corrupted' ? initialLoad.message ?? null : null,
   );
+
+  useEffect(() => {
+    cleanModalOpenRef.current = cleanModalOpen;
+    if (cleanModalOpen) {
+      airJetHeldRef.current = false;
+      setAirJetActive(false);
+      sceneRef.current?.setAirJetActive(false);
+    }
+  }, [cleanModalOpen]);
+
+  const setAirJetHeld = useCallback((held: boolean) => {
+    if (held && (cleanModalOpenRef.current || sceneRef.current?.isCutsceneActive())) return;
+    airJetHeldRef.current = held;
+    setAirJetActive(held);
+    if (held) {
+      audioRef.current?.unlock();
+      const dir: 1 | -1 = saveRef.current.activeTechnique === 'reverse' ? -1 : 1;
+      sceneRef.current?.setAirJetActive(true, dir);
+      sceneRef.current?.wake();
+    } else {
+      sceneRef.current?.setAirJetActive(false);
+      if (!cleanModalOpenRef.current) {
+        audioRef.current?.setAirJetActive(false, 0);
+      }
+    }
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -180,6 +221,14 @@ export default function App() {
       evolutions: { ...saveRef.current.evolutions },
       stats: { ...saveRef.current.stats },
     });
+    if (now - lastThermalSampleRef.current >= 320) {
+      lastThermalSampleRef.current = now;
+      const tStats = computeThermalFrictionStats(physicsRef.current, statsRef.current);
+      const next = thermalHistoryRef.current;
+      next.push({ tempC: physicsRef.current.temperatureC, frictionPct: tStats.thermalFrictionPct });
+      if (next.length > 75) next.shift();
+      setThermalSamples([...next]);
+    }
     setStatsSnapshot(statsRef.current);
   }, []);
 
@@ -260,8 +309,28 @@ export default function App() {
       },
       () => ({ physics: physicsRef.current, stats: statsRef.current }),
       (dt) => {
-        const res = stepPhysics(physicsRef.current, statsRef.current, dt, saveRef.current.activeTechnique);
         const s = saveRef.current;
+        const canBlow =
+          airJetHeldRef.current &&
+          !cleanModalOpenRef.current &&
+          !sceneRef.current?.isCutsceneActive();
+        if (canBlow) {
+          const blowDir: 1 | -1 =
+            s.activeTechnique === 'reverse'
+              ? -1
+              : Math.abs(physicsRef.current.angularVelocity) > 0.5
+                ? (physicsRef.current.angularVelocity >= 0 ? 1 : -1)
+                : 1;
+          const boost = applyAirJetBoost(physicsRef.current, statsRef.current, dt, blowDir);
+          sceneRef.current?.setAirJetActive(true, blowDir);
+          audioRef.current?.setAirJetActive(true, boost.rpmOverdriveRatio);
+        } else {
+          sceneRef.current?.setAirJetActive(false);
+          if (!cleanModalOpenRef.current) {
+            audioRef.current?.setAirJetActive(false, 0);
+          }
+        }
+        const res = stepPhysics(physicsRef.current, statsRef.current, dt, s.activeTechnique);
 
         if (res.earnedSpinPoints > 0) {
           s.currencies.spinPoints += res.earnedSpinPoints;
@@ -353,6 +422,10 @@ export default function App() {
       }
       if (e.key === 's' || e.key === 'S') {
         triggerStop();
+      } else if (e.key === 'b' || e.key === 'B') {
+        if (!e.repeat && !cleanModalOpenRef.current) {
+          setAirJetHeld(true);
+        }
       } else if (e.key === 'm' || e.key === 'M') {
         const next: AudioSettings = { ...saveRef.current.audio, muted: !saveRef.current.audio.muted };
         saveRef.current.audio = next;
@@ -361,7 +434,9 @@ export default function App() {
       } else if (e.key === 'h' || e.key === 'H') {
         setDockCollapsed((v) => !v);
       } else if (e.key === 'Escape') {
-        if (sceneRef.current?.isCutsceneActive()) {
+        if (cleanModalOpenRef.current) {
+          setCleanModalOpen(false);
+        } else if (sceneRef.current?.isCutsceneActive()) {
           sceneRef.current.skipCutscene();
         } else {
           setActiveNav('spinner');
@@ -374,9 +449,23 @@ export default function App() {
         }
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'b' || e.key === 'B') {
+        setAirJetHeld(false);
+      }
+    };
+    const onReleaseAll = () => setAirJetHeld(false);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, startLab, triggerSpin, triggerStop, syncUi]);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onReleaseAll);
+    document.addEventListener('visibilitychange', onReleaseAll);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onReleaseAll);
+      document.removeEventListener('visibilitychange', onReleaseAll);
+    };
+  }, [phase, startLab, triggerSpin, triggerStop, syncUi, setAirJetHeld]);
 
   const triggerInstallCutscene = useCallback((part: CutsceneTargetPart) => {
     if (!saveRef.current.graphics.installCutsceneEnabled) return;
@@ -656,11 +745,18 @@ export default function App() {
   const handleUnlockAll = useCallback(() => {
     const res = unlockCategoryContent(saveRef.current, upgradeTab);
     if (res.unlockedCount <= 0) {
-      showToast(`All ${res.label} items are already unlocked`);
+      if (res.remainingLocked > 0) {
+        showToast(`Not enough REV to unlock remaining ${res.label} tiers`);
+      } else {
+        showToast(`All eligible ${res.label} tiers are already unlocked`);
+      }
       return;
     }
     audioRef.current?.playEvolutionChord();
-    showToast(`Unlocked ${res.label} (${res.unlockedCount} unlocked)`);
+    const remNote = res.remainingLocked > 0 ? ` · ${res.remainingLocked} need more REV` : '';
+    showToast(
+      `Unlocked ${res.unlockedCount} ${res.label} tier${res.unlockedCount === 1 ? '' : 's'} (-${formatNum(res.revSpent)} REV)${remNote}`,
+    );
     recalcStats();
     performSave(false);
   }, [upgradeTab, recalcStats, performSave, showToast]);
@@ -762,16 +858,32 @@ export default function App() {
     const cost = getMaintenanceCost(s);
     if (s.currencies.spinPoints < cost) return;
     s.currencies.spinPoints -= cost;
-    physicsRef.current.bearingCondition = 100;
-    physicsRef.current.mechanicalCondition = 100;
-    s.bearingCondition = 100;
-    s.mechanicalCondition = 100;
-    s.stats.totalMaintenanceCount += 1;
+    applyBearingCleanCompletion(physicsRef.current, s);
     audioRef.current?.playUpgradeChime(3);
-    showToast('Bearing cleaned & re-calibrated to 100%.');
+    showToast('Bearing serviced & cooled to 100%.');
     syncUi(true);
     performSave(false);
   }, [performSave, showToast, syncUi]);
+
+  const handleCleanMiniGameComplete = useCallback(() => {
+    applyBearingCleanCompletion(physicsRef.current, saveRef.current);
+    audioRef.current?.playCleanComplete();
+    showToast('Bearing degreased, scrubbed & dried to 100%!');
+    syncUi(true);
+    performSave(false);
+  }, [performSave, showToast, syncUi]);
+
+  const handleDryAirAudio = useCallback((active: boolean, intensity = 0) => {
+    audioRef.current?.setAirJetActive(active, intensity);
+  }, []);
+
+  const handlePlayCleanSplash = useCallback(() => {
+    audioRef.current?.playCleanSplash();
+  }, []);
+
+  const handlePlayCleanScrub = useCallback(() => {
+    audioRef.current?.playScrubTick();
+  }, []);
 
   const handleUpdateGraphics = useCallback((next: GraphicsSettings) => {
     const camChanged = next.cameraPreset !== saveRef.current.graphics.cameraPreset;
@@ -817,6 +929,11 @@ export default function App() {
   const activeTech = SPIN_TECHNIQUES.find((t) => t.id === saveSnapshot.activeTechnique) ?? SPIN_TECHNIQUES[1];
   const maintenanceCost = getMaintenanceCost(saveSnapshot);
   const needsService = physicsSnapshot.bearingCondition < 90 || physicsSnapshot.mechanicalCondition < 92;
+  const thermalStatus = getThermalStatus(physicsSnapshot.temperatureC);
+  const thermalStats = useMemo(
+    () => computeThermalFrictionStats(physicsSnapshot, statsSnapshot),
+    [physicsSnapshot.temperatureC, statsSnapshot],
+  );
   const bulkCounts = useMemo(
     () => (
       activeNav === 'upgrades' && upgradeTab !== 'engineering'
@@ -828,6 +945,14 @@ export default function App() {
   const equipBestCount = useMemo(
     () => (activeNav === 'upgrades' ? previewEquipBestCount(saveSnapshot) : 0),
     [activeNav, saveSnapshot],
+  );
+  const unlockTiersPreview = useMemo(
+    () => (
+      activeNav === 'upgrades'
+        ? previewUnlockCategoryTiers(saveSnapshot, upgradeTab)
+        : { hasTierGates: false, lockedCount: 0, totalRevCost: 0, affordableCount: 0, affordableRevCost: 0, label: '' }
+    ),
+    [activeNav, saveSnapshot, upgradeTab],
   );
 
   return (
@@ -933,46 +1058,68 @@ export default function App() {
         >
           {/* TOP BAR (left telemetry + right currencies & utilities) */}
           <div className="pointer-events-none fixed top-0 left-0 right-0 z-20 flex flex-wrap items-start justify-between gap-3 p-3 sm:p-4">
-            {/* Top-Left Primary Spin Readout */}
-            <div className="pointer-events-auto px-3.5 py-2.5 rounded border border-white/10 bg-[#0d1016]/90 min-w-[205px]">
-              <div className="flex items-baseline gap-2.5">
-                <span className="font-mono-num text-3xl sm:text-4xl font-semibold text-[#f3f5f8] leading-none" data-testid="rpm-readout">
-                  {Math.round(physicsSnapshot.rpm).toLocaleString()}
-                </span>
-                <span className="text-[11px] font-medium text-amber-300 uppercase tracking-wider">RPM</span>
-                <span className="ml-auto font-mono-num text-xs font-semibold text-sky-300">
-                  {physicsSnapshot.spinQuality}
-                </span>
+            {/* Top-Left Primary Spin Readout + Dual-Axis Thermal/Friction Mini-Chart */}
+            <div className="pointer-events-none flex flex-wrap items-stretch gap-2">
+              <div className="pointer-events-auto px-3.5 py-2.5 rounded border border-white/10 bg-[#0d1016]/90 min-w-[205px]">
+                <div className="flex items-baseline gap-2.5">
+                  <span className="font-mono-num text-3xl sm:text-4xl font-semibold text-[#f3f5f8] leading-none" data-testid="rpm-readout">
+                    {Math.round(physicsSnapshot.rpm).toLocaleString()}
+                  </span>
+                  <span className="text-[11px] font-medium text-amber-300 uppercase tracking-wider">RPM</span>
+                  <span className="ml-auto font-mono-num text-xs font-semibold text-sky-300">
+                    {physicsSnapshot.spinQuality}
+                  </span>
+                </div>
+                <div className="mt-1.5 flex items-center gap-2 text-[11px] font-mono-num text-slate-400">
+                  <span data-testid="duration-readout">
+                    {formatDuration(physicsSnapshot.isSpinning ? physicsSnapshot.currentSpinTime : physicsSnapshot.lastSpinTime)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{physicsSnapshot.direction === 1 ? 'CCW' : physicsSnapshot.direction === -1 ? 'CW' : 'Idle'}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Stab {Math.round(physicsSnapshot.stability)}%</span>
+                </div>
+                <div className="mt-1 text-[11px] text-slate-400 truncate max-w-[260px]">
+                  {activeBearingName} · {statsSnapshot.bodyMaterial.name}
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-mono-num">
+                  <span className="text-slate-400">
+                    Cond {Math.round(physicsSnapshot.bearingCondition)}% ·{' '}
+                    <span
+                      data-testid="temp-readout"
+                      title="Uncapped bearing temperature balanced by Newton convection + T⁴ radiative cooling. Thermal expansion increases drag and lowers stability."
+                      className={
+                        thermalStatus === 'critical'
+                          ? 'text-red-400 font-semibold'
+                          : thermalStatus === 'hot'
+                            ? 'text-orange-400 font-semibold'
+                            : thermalStatus === 'warm'
+                              ? 'text-amber-300'
+                              : 'text-slate-400'
+                      }
+                    >
+                      {physicsSnapshot.temperatureC.toFixed(1)}°C
+                      {thermalStatus === 'critical' ? ' CRIT' : thermalStatus === 'hot' ? ' HOT' : ''}
+                    </span>
+                  </span>
+                  {needsService && (
+                    <button
+                      type="button"
+                      data-testid="clean-bearing-btn"
+                      onClick={() => setCleanModalOpen(true)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-sans font-medium bg-sky-500/20 text-sky-200 border border-sky-400/35 hover:bg-sky-500/30 whitespace-nowrap"
+                    >
+                      <Wrench className="w-3 h-3" /> Clean Bearing
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="mt-1.5 flex items-center gap-2 text-[11px] font-mono-num text-slate-400">
-                <span data-testid="duration-readout">
-                  {formatDuration(physicsSnapshot.isSpinning ? physicsSnapshot.currentSpinTime : physicsSnapshot.lastSpinTime)}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{physicsSnapshot.direction === 1 ? 'CCW' : physicsSnapshot.direction === -1 ? 'CW' : 'Idle'}</span>
-                <span aria-hidden="true">·</span>
-                <span>Stab {Math.round(physicsSnapshot.stability)}%</span>
-              </div>
-              <div className="mt-1 text-[11px] text-slate-400 truncate max-w-[260px]">
-                {activeBearingName} · {statsSnapshot.bodyMaterial.name}
-              </div>
-              <div className="mt-1 flex items-center justify-between text-[11px] font-mono-num text-slate-500">
-                <span>Cond {Math.round(physicsSnapshot.bearingCondition)}% · {physicsSnapshot.temperatureC.toFixed(1)}°C</span>
-                {needsService && (
-                  <button
-                    type="button"
-                    disabled={saveSnapshot.currencies.spinPoints < maintenanceCost}
-                    onClick={handleMaintenance}
-                    className={`ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-sans font-medium ${
-                      saveSnapshot.currencies.spinPoints >= maintenanceCost
-                        ? 'bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
-                        : 'text-slate-600 cursor-not-allowed'
-                    }`}
-                  >
-                    <Wrench className="w-3 h-3" /> Service {formatNum(maintenanceCost)}
-                  </button>
-                )}
-              </div>
+
+              <ThermalFrictionChart
+                samples={thermalSamples}
+                current={thermalStats}
+                temperatureC={physicsSnapshot.temperatureC}
+              />
             </div>
 
             {/* Top-Right Currency Strip & Quick Utilities */}
@@ -1112,16 +1259,35 @@ export default function App() {
                       className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-t border-white/6 bg-[#080b10]"
                       data-testid="upgrade-actions-row"
                     >
-                      <button
-                        type="button"
-                        data-testid="unlock-all-btn"
-                        onClick={handleUnlockAll}
-                        title={`Unlock all items and tier gates in ${UPGRADE_SUB_TABS.find((t) => t.id === upgradeTab)?.label ?? upgradeTab}`}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border bg-violet-500/18 border-violet-400/45 text-violet-200 hover:bg-violet-500/28 whitespace-nowrap shrink-0 transition-colors"
-                      >
-                        <Unlock className="w-3.5 h-3.5" />
-                        <span>Unlock {UPGRADE_SUB_TABS.find((t) => t.id === upgradeTab)?.label ?? 'All'}</span>
-                      </button>
+                      {unlockTiersPreview.hasTierGates && (
+                        <button
+                          type="button"
+                          data-testid="unlock-all-btn"
+                          disabled={unlockTiersPreview.affordableCount <= 0}
+                          onClick={handleUnlockAll}
+                          title={
+                            unlockTiersPreview.lockedCount === 0
+                              ? `All eligible ${unlockTiersPreview.label} tiers are unlocked`
+                              : unlockTiersPreview.affordableCount > 0
+                                ? `Unlock ${unlockTiersPreview.affordableCount} of ${unlockTiersPreview.lockedCount} locked ${unlockTiersPreview.label} tier gates for ${formatNum(unlockTiersPreview.affordableRevCost)} REV`
+                                : `${unlockTiersPreview.lockedCount} locked ${unlockTiersPreview.label} tiers require ${formatNum(unlockTiersPreview.totalRevCost)} REV total`
+                          }
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border whitespace-nowrap shrink-0 transition-colors ${
+                            unlockTiersPreview.affordableCount > 0
+                              ? 'bg-violet-500/18 border-violet-400/45 text-violet-200 hover:bg-violet-500/28'
+                              : 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <Unlock className="w-3.5 h-3.5" />
+                          <span>
+                            {unlockTiersPreview.lockedCount === 0
+                              ? 'All Tiers Unlocked'
+                              : unlockTiersPreview.affordableCount > 0
+                                ? `Unlock Tiers (${unlockTiersPreview.affordableCount} · ${formatNum(unlockTiersPreview.affordableRevCost)} REV)`
+                                : `Unlock Tiers (${unlockTiersPreview.lockedCount} locked)`}
+                          </span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         data-testid="equip-best-btn"
@@ -1267,6 +1433,23 @@ export default function App() {
                 >
                   Stop
                 </button>
+                <button
+                  type="button"
+                  data-testid="air-jet-btn"
+                  title="Hold (or B) for compressed air overdrive — ramps RPM past hand-flick limit at the cost of rapid heat & faster wear"
+                  onPointerDown={() => setAirJetHeld(true)}
+                  onPointerUp={() => setAirJetHeld(false)}
+                  onPointerLeave={() => setAirJetHeld(false)}
+                  onPointerCancel={() => setAirJetHeld(false)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded border whitespace-nowrap shrink-0 transition-colors touch-none ${
+                    airJetActive
+                      ? 'bg-cyan-400 text-[#071319] border-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.45)]'
+                      : 'bg-cyan-500/16 text-cyan-200 border-cyan-400/35 hover:bg-cyan-500/26'
+                  }`}
+                >
+                  <Wind className="w-3.5 h-3.5" />
+                  <span>{airJetActive ? 'Blowing' : 'Air-Jet'}</span>
+                </button>
                 <select
                   value={saveSnapshot.activeTechnique}
                   onChange={(e) => {
@@ -1326,6 +1509,21 @@ export default function App() {
               })}
             </nav>
           </div>
+
+          {cleanModalOpen && (
+            <CleanBearingModal
+              bearingCondition={physicsSnapshot.bearingCondition}
+              temperatureC={physicsSnapshot.temperatureC}
+              maintenanceCost={maintenanceCost}
+              spinPoints={saveSnapshot.currencies.spinPoints}
+              onComplete={handleCleanMiniGameComplete}
+              onQuickService={handleMaintenance}
+              onClose={() => setCleanModalOpen(false)}
+              onPlaySplash={handlePlayCleanSplash}
+              onPlayScrub={handlePlayCleanScrub}
+              onSetDryAir={handleDryAirAudio}
+            />
+          )}
         </div>
       )}
     </div>

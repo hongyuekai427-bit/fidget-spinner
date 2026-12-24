@@ -561,6 +561,23 @@ export class SpinnerScene3D {
     origEmissiveIntensity: number;
   }> = [];
 
+  // Compressed-air blower VFX & subtle thermal glow
+  private airJetActive = false;
+  private airJetDir: 1 | -1 = 1;
+  private airJetIntensity = 0;
+  private airJetElapsed = 0;
+  private airJetGroup: THREE.Group | null = null;
+  private airJetConeUniforms: { uOpacity: { value: number }; uTime: { value: number } } | null = null;
+  private airJetStreaks: THREE.Points | null = null;
+  private airJetParticleTex: THREE.CanvasTexture | null = null;
+  private airJetStreakData: Array<{ u: number; rad: number; ang: number; speed: number }> = [];
+  private bearingThermalMats: Array<{
+    mat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
+    origEmissive: THREE.Color;
+    origEmissiveIntensity: number;
+    weight: number;
+  }> = [];
+
   // Pointer swipe interaction
   private raycaster = new THREE.Raycaster();
   private pointerDown = false;
@@ -781,6 +798,152 @@ export class SpinnerScene3D {
     return this.cutscenePhase !== 'idle' || this.prestigeActive;
   }
 
+  private ensureAirJetVfx(): void {
+    if (this.airJetGroup) return;
+    const g = new THREE.Group();
+    g.visible = false;
+
+    // Sleek machined aluminum & brass blowgun nozzle body + collar (positioned safely outside outer rim)
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4454,
+      metalness: 0.85,
+      roughness: 0.32,
+    });
+    const tipMat = new THREE.MeshStandardMaterial({
+      color: 0xd9a048,
+      metalness: 0.92,
+      roughness: 0.24,
+    });
+    const nozzleAssembly = new THREE.Group();
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 0.95, 18), bodyMat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0, 0.68);
+    nozzleAssembly.add(barrel);
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.16, 18), tipMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0, 0, 0.34);
+    nozzleAssembly.add(collar);
+
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.058, 0.28, 18), tipMat);
+    tip.rotation.x = Math.PI / 2;
+    tip.position.set(0, 0, 0.12);
+    nozzleAssembly.add(tip);
+
+    // Subtle mounting base post angled back toward the edge
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.075, 0.65, 14), bodyMat);
+    grip.position.set(0.18, -0.18, 0.92);
+    grip.rotation.z = 0.58;
+    nozzleAssembly.add(grip);
+    g.add(nozzleAssembly);
+
+    // Additive feathered compressed-air jet cone extending tangentially across the spinner arm tips
+    this.airJetConeUniforms = {
+      uOpacity: { value: 0 },
+      uTime: { value: 0 },
+    };
+    const coneMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: this.airJetConeUniforms,
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        void main() {
+          vUv = uv;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mv.xyz;
+          vNormalView = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalView;
+        varying vec3 vViewPos;
+        uniform float uOpacity;
+        uniform float uTime;
+        void main() {
+          vec3 vd = normalize(vViewPos);
+          float fres = pow(abs(dot(vNormalView, vd)), 1.15);
+          // vUv.y = 1 near nozzle tip, 0 at far end of jet
+          float along = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.9, vUv.y);
+          float bands = 0.72 + 0.28 * sin(vUv.y * 28.0 + uTime * 34.0);
+          float streak = 0.78 + 0.22 * sin(vUv.x * 25.13 + uTime * 16.0);
+          vec3 col = mix(vec3(0.55, 0.85, 1.0), vec3(0.92, 0.97, 1.0), vUv.y);
+          float a = uOpacity * fres * along * bands * streak * 0.48;
+          if (a < 0.004) discard;
+          gl_FragColor = vec4(col, a);
+        }
+      `,
+    });
+    // Cylinder tip (top, radius 0.03) at nozzle z=0 -> expands toward z=-2.45 (bottom, radius 0.38)
+    const coneGeo = new THREE.CylinderGeometry(0.032, 0.38, 2.45, 24, 1, true);
+    const coneMesh = new THREE.Mesh(coneGeo, coneMat);
+    coneMesh.rotation.x = Math.PI / 2;
+    coneMesh.position.set(0, 0, -1.24);
+    g.add(coneMesh);
+
+    // Fast-moving air micro-streaks inside the cone
+    const count = 48;
+    const pos = new Float32Array(count * 3);
+    this.airJetStreakData = [];
+    for (let i = 0; i < count; i++) {
+      const u = Math.random();
+      const rad = Math.random();
+      const ang = Math.random() * Math.PI * 2;
+      const speed = 1.65 + Math.random() * 1.45;
+      this.airJetStreakData.push({ u, rad, ang, speed });
+      const r = (0.03 + u * 0.34) * rad;
+      pos[i * 3] = Math.cos(ang) * r;
+      pos[i * 3 + 1] = Math.sin(ang) * r;
+      pos[i * 3 + 2] = -u * 2.45;
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const tc = document.createElement('canvas');
+    tc.width = 64;
+    tc.height = 64;
+    const tCtx = tc.getContext('2d')!;
+    const tGrad = tCtx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    tGrad.addColorStop(0, 'rgba(235, 250, 255, 1.0)');
+    tGrad.addColorStop(0.35, 'rgba(180, 232, 255, 0.7)');
+    tGrad.addColorStop(0.7, 'rgba(120, 205, 255, 0.18)');
+    tGrad.addColorStop(1, 'rgba(120, 205, 255, 0.0)');
+    tCtx.fillStyle = tGrad;
+    tCtx.fillRect(0, 0, 64, 64);
+    this.airJetParticleTex = new THREE.CanvasTexture(tc);
+    const pMat = new THREE.PointsMaterial({
+      color: 0xc8eeff,
+      map: this.airJetParticleTex,
+      size: 0.16,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.airJetStreaks = new THREE.Points(pGeo, pMat);
+    g.add(this.airJetStreaks);
+
+    // Position nozzle on +X side aimed tangentially along -Z (for CCW +Y spin)
+    g.position.set(1.76, 0.44, 1.32);
+    g.rotation.y = 0.28;
+    this.scene.add(g);
+    this.airJetGroup = g;
+  }
+
+  public setAirJetActive(active: boolean, direction: 1 | -1 = 1): void {
+    this.airJetActive = active;
+    this.airJetDir = direction;
+    if (active) {
+      this.ensureAirJetVfx();
+      this.wake();
+    }
+  }
+
   private isPartTagHighlighted(tag: CutsceneTargetPart | undefined, target: CutsceneTargetPart): boolean {
     if (!tag) return false;
     if (tag === target) return true;
@@ -812,6 +975,10 @@ export class SpinnerScene3D {
 
   private applyCutsceneHighlights(target: CutsceneTargetPart): void {
     this.restoreCutsceneHighlights();
+    for (const entry of this.bearingThermalMats) {
+      entry.mat.emissive.copy(entry.origEmissive);
+      entry.mat.emissiveIntensity = entry.origEmissiveIntensity;
+    }
     const groups = [this.rotorGroup, this.cageGroup, this.hubCapGroup, this.evolutionGroup];
     const hiClones = new Map<THREE.Material, THREE.Material>();
     const dimClones = new Map<THREE.Material, THREE.Material>();
@@ -1563,6 +1730,7 @@ export class SpinnerScene3D {
 
   private clearAllSpinnerGroups(): void {
     this.restoreCutsceneHighlights();
+    this.bearingThermalMats = [];
     const seenGeos = new Set<THREE.BufferGeometry>();
     const seenMats = new Set<THREE.Material>();
     this.clearGroup(this.rotorGroup, seenGeos, seenMats);
@@ -1570,6 +1738,53 @@ export class SpinnerScene3D {
     this.clearGroup(this.hubCapGroup, seenGeos, seenMats);
     this.clearGroup(this.evolutionGroup, seenGeos, seenMats);
     this.clearGroup(this.motionBlurGroup, seenGeos, seenMats);
+  }
+
+  private cacheBearingThermalMaterials(): void {
+    this.bearingThermalMats = [];
+    const bearingTags = new Set<CutsceneTargetPart>(['balls', 'raceway', 'cage', 'seals', 'lubricant']);
+    const bearingMatWeights = new Map<THREE.Material, number>();
+    const nonBearingMats = new Set<THREE.Material>();
+
+    const tagWeight = (tag: CutsceneTargetPart): number => {
+      if (tag === 'balls' || tag === 'raceway') return 1.0;
+      if (tag === 'cage') return 0.72;
+      return 0.36; // seals & lubricant stay cooler/subtler so bearing geometry stays crisp
+    };
+
+    const visit = (obj: THREE.Object3D) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh && !(obj as THREE.InstancedMesh).isInstancedMesh) return;
+      const tag = this.getObjectPartTag(obj);
+      const isBearing = tag ? bearingTags.has(tag) : false;
+      const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+      for (const m of mats) {
+        if (isBearing && tag) {
+          const prev = bearingMatWeights.get(m) ?? 0;
+          bearingMatWeights.set(m, Math.max(prev, tagWeight(tag)));
+        } else {
+          nonBearingMats.add(m);
+        }
+      }
+    };
+
+    this.rotorGroup.traverse(visit);
+    this.cageGroup.traverse(visit);
+    this.hubCapGroup.traverse(visit);
+    this.evolutionGroup.traverse(visit);
+
+    for (const [mat, weight] of bearingMatWeights.entries()) {
+      // Never tint any material shared with the center cap, body, or accessories
+      if (nonBearingMats.has(mat)) continue;
+      const m = mat as THREE.MeshStandardMaterial & THREE.MeshLambertMaterial;
+      if (!(m.emissive instanceof THREE.Color)) continue;
+      this.bearingThermalMats.push({
+        mat: m,
+        origEmissive: m.emissive.clone(),
+        origEmissiveIntensity: typeof m.emissiveIntensity === 'number' ? m.emissiveIntensity : 0,
+        weight,
+      });
+    }
   }
 
   private rebuildSpinnerIfNeeded(stats: EffectiveStats, force = false): void {
@@ -1642,6 +1857,7 @@ export class SpinnerScene3D {
     this.coreGlowRing = handles.coreGlowRing;
     this.counterRing = handles.counterRing;
     this.motionBlur = handles.motionBlur;
+    this.cacheBearingThermalMaterials();
   }
 
   private syncBearingBallSpin(cageAngle: number): void {
@@ -1871,7 +2087,10 @@ export class SpinnerScene3D {
       this.titleMode ||
       this.prestigeActive ||
       this.cutscenePhase !== 'idle' ||
+      this.airJetActive ||
+      this.airJetIntensity > 0.01 ||
       physics.isSpinning ||
+      physics.temperatureC > 50.5 ||
       this.cameraTransitioning ||
       this.pointerDown ||
       this.wakeFlag ||
@@ -2128,6 +2347,71 @@ export class SpinnerScene3D {
       }
     }
 
+    // Compressed-air nozzle jet animation & subtle bearing heat glow
+    const jetTarget = this.airJetActive && !this.titleMode && !this.isCutsceneActive() ? 1 : 0;
+    this.airJetIntensity = THREE.MathUtils.damp(this.airJetIntensity, jetTarget, jetTarget > 0 ? 16 : 9, renderDt);
+    if (this.airJetGroup) {
+      const showJet = this.airJetIntensity > 0.015;
+      this.airJetGroup.visible = showJet;
+      if (showJet) {
+        this.airJetElapsed += renderDt;
+        const dirSign = this.airJetDir >= 0 ? 1 : -1;
+        this.airJetGroup.position.set(1.76, 0.44, dirSign * 1.32);
+        this.airJetGroup.rotation.y = dirSign >= 0 ? 0.28 : Math.PI - 0.28;
+        if (this.airJetConeUniforms) {
+          this.airJetConeUniforms.uOpacity.value = this.airJetIntensity;
+          this.airJetConeUniforms.uTime.value = this.airJetElapsed;
+        }
+        if (this.airJetStreaks) {
+          const pGeo = this.airJetStreaks.geometry;
+          const posAttr = pGeo.attributes.position as THREE.BufferAttribute;
+          const pMat = this.airJetStreaks.material as THREE.PointsMaterial;
+          for (let i = 0; i < this.airJetStreakData.length; i++) {
+            const d = this.airJetStreakData[i];
+            d.u = (d.u + renderDt * d.speed) % 1;
+            const r = (0.03 + d.u * 0.36) * d.rad;
+            const spinAng = d.ang + this.airJetElapsed * 3.0;
+            posAttr.setXYZ(i, Math.cos(spinAng) * r, Math.sin(spinAng) * r, -d.u * 2.48);
+          }
+          posAttr.needsUpdate = true;
+          pMat.opacity = this.airJetIntensity * 0.85;
+        }
+      }
+    }
+
+    // View-independent blackbody emissive glow strictly on bearing components (never on the center cap)
+    if (this.bearingThermalMats.length > 0 && !this.isCutsceneActive()) {
+      const heatNorm = THREE.MathUtils.clamp((physics.temperatureC - 50) / 190, 0, 1);
+      const heatEase = Math.pow(heatNorm, 1.35);
+      const peakIntensity = this.resolvedConfig.bloomEnabled ? 0.68 : 0.78;
+      const glowColorHex =
+        physics.temperatureC >= 180 ? 0xff6b14
+          : physics.temperatureC >= 105 ? 0xff2a04
+            : 0xe64508;
+      const glowCol = _v3A.set(
+        ((glowColorHex >> 16) & 255) / 255,
+        ((glowColorHex >> 8) & 255) / 255,
+        (glowColorHex & 255) / 255,
+      );
+      for (const entry of this.bearingThermalMats) {
+        if (heatEase <= 0.001) {
+          entry.mat.emissive.copy(entry.origEmissive);
+          entry.mat.emissiveIntensity = entry.origEmissiveIntensity;
+        } else {
+          const blend = Math.min(0.95, Math.sqrt(heatNorm) * 0.92 * entry.weight);
+          entry.mat.emissive.setRGB(
+            THREE.MathUtils.lerp(entry.origEmissive.r, glowCol.x, blend),
+            THREE.MathUtils.lerp(entry.origEmissive.g, glowCol.y, blend),
+            THREE.MathUtils.lerp(entry.origEmissive.b, glowCol.z, blend),
+          );
+          entry.mat.emissiveIntensity = Math.max(
+            entry.origEmissiveIntensity,
+            heatEase * peakIntensity * entry.weight,
+          );
+        }
+      }
+    }
+
     // Ambient lab dust drift (disabled in Low / Balanced / Power Saving)
     if (this.particlePoints && this.resolvedConfig.particlesEnabled) {
       this.particlePoints.rotation.y += renderDt * (0.04 + Math.min(0.18, physics.rpm / 18000));
@@ -2209,6 +2493,15 @@ export class SpinnerScene3D {
     if (this.prestigeParticleTex) {
       this.prestigeParticleTex.dispose();
       this.prestigeParticleTex = null;
+    }
+    if (this.airJetGroup) {
+      this.clearGroup(this.airJetGroup);
+      this.scene.remove(this.airJetGroup);
+      this.airJetGroup = null;
+    }
+    if (this.airJetParticleTex) {
+      this.airJetParticleTex.dispose();
+      this.airJetParticleTex = null;
     }
     this.brushedBump.dispose();
     this.dialTexSet.map.dispose();

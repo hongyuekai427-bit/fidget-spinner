@@ -33,7 +33,17 @@ export function EquipmentPanel({
   onUpgradeEquipment,
 }: EquipmentPanelProps) {
   const [slot, setSlot] = useState<EquipmentSlotId>('bearing');
-  const items = EQUIPMENT_ITEMS.filter((i) => i.slot === slot);
+  const [search, setSearch] = useState('');
+  const allSlotItems = EQUIPMENT_ITEMS.filter((i) => i.slot === slot);
+  const q = search.trim().toLowerCase();
+  const items = q
+    ? allSlotItems.filter(
+        (i) =>
+          i.name.toLowerCase().includes(q) ||
+          i.description.toLowerCase().includes(q) ||
+          i.specialization.toLowerCase().includes(q),
+      )
+    : allSlotItems;
   const currentId = save.equipped[slot];
   const currentItem = currentId ? EQUIPMENT_MAP[currentId] : null;
 
@@ -59,7 +69,10 @@ export function EquipmentPanel({
               <button
                 key={s.id}
                 type="button"
-                onClick={() => setSlot(s.id)}
+                onClick={() => {
+                  setSlot(s.id);
+                  setSearch('');
+                }}
                 className={`text-left px-3 py-2 rounded text-xs transition-colors shrink-0 md:shrink ${
                   active
                     ? 'bg-amber-500/18 text-amber-200 border border-amber-500/40'
@@ -89,6 +102,22 @@ export function EquipmentPanel({
               <div className="font-mono-num text-[11px] text-sky-300">
                 {formatEffectSummary(currentItem.baseEffect).join(' · ') || 'Baseline'}
               </div>
+            </div>
+          )}
+
+          {allSlotItems.length > 8 && (
+            <div className="flex items-center justify-between gap-3">
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter bearings or metals..."
+                aria-label="Filter equipment items"
+                className="w-full max-w-xs px-3 py-1.5 text-xs rounded bg-[#101319] border border-white/12 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/50"
+              />
+              <span className="text-[11px] font-mono-num text-slate-400 whitespace-nowrap">
+                {items.length}/{allSlotItems.length} shown
+              </span>
             </div>
           )}
 

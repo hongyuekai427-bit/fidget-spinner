@@ -33,7 +33,13 @@ import {
 } from './types';
 
 export const AMBIENT_TEMP_C = 24.0;
+export const THERMAL_EXPANSION_ONSET_C = 50.0;
 export const STOP_OMEGA_THRESHOLD = 0.22; // ~2.1 RPM
+
+export const AIR_JET_OVERDRIVE_MULT = 1.85; // Ramps past normal hand-flick maxRpm
+export const AIR_JET_HEAT_PER_SEC = 21.0; // Rapid thermal climb under compressed air
+export const AIR_JET_BEARING_WEAR_PER_SEC = 1.45;
+export const AIR_JET_MECH_WEAR_PER_SEC = 0.62;
 
 export const BEARING_PITCH_R = 0.386;
 export const BEARING_BALL_R = 0.088;
@@ -202,15 +208,43 @@ function applyEffect(acc: Required<StatEffect> & { inertiaMul: number }, eff: St
   if (eff.heatGenMul !== undefined) acc.heatGenMul *= Math.pow(eff.heatGenMul, scale);
   if (eff.durabilityMul !== undefined) acc.durabilityMul *= Math.pow(eff.durabilityMul, scale);
   if (eff.spinTorqueMul !== undefined) acc.spinTorqueMul *= Math.pow(eff.spinTorqueMul, scale);
-  if (eff.spinPointMul !== undefined) acc.spinPointMul *= Math.pow(eff.spinPointMul, scale);
-  if (eff.researchMul !== undefined) acc.researchMul *= Math.pow(eff.researchMul, scale);
-  if (eff.materialMul !== undefined) acc.materialMul *= Math.pow(eff.materialMul, scale);
+  // Economy bonuses (spinPointMul/researchMul/materialMul) are pooled additively in computeEffectiveStats
   if (eff.autoRepairPerSec !== undefined) acc.autoRepairPerSec += eff.autoRepairPerSec * scale;
   if (eff.maxRpmBonus !== undefined) acc.maxRpmBonus += eff.maxRpmBonus * scale;
   if (eff.acousticClarity !== undefined) acc.acousticClarity += eff.acousticClarity * scale;
   if (eff.efficiencyBonus !== undefined) acc.efficiencyBonus += eff.efficiencyBonus * scale;
   if (eff.clearanceStability !== undefined) acc.clearanceStability += eff.clearanceStability * scale;
   if (eff.bearingGradeBonus !== undefined) acc.bearingGradeBonus += eff.bearingGradeBonus * scale;
+}
+
+interface EconomyPool {
+  sp: number;
+  rd: number;
+  mat: number;
+  spPenalty: number;
+  rdPenalty: number;
+  matPenalty: number;
+}
+
+function addEconomyBonus(pool: EconomyPool, eff: StatEffect | undefined, scale = 1): void {
+  if (!eff || scale === 0) return;
+  if (eff.spinPointMul !== undefined && eff.spinPointMul !== 1) {
+    if (eff.spinPointMul > 1) pool.sp += (eff.spinPointMul - 1) * scale;
+    else pool.spPenalty *= Math.pow(eff.spinPointMul, scale);
+  }
+  if (eff.researchMul !== undefined && eff.researchMul !== 1) {
+    if (eff.researchMul > 1) pool.rd += (eff.researchMul - 1) * scale;
+    else pool.rdPenalty *= Math.pow(eff.researchMul, scale);
+  }
+  if (eff.materialMul !== undefined && eff.materialMul !== 1) {
+    if (eff.materialMul > 1) pool.mat += (eff.materialMul - 1) * scale;
+    else pool.matPenalty *= Math.pow(eff.materialMul, scale);
+  }
+}
+
+function softTaperBonus(bonus: number, knee: number, spread: number): number {
+  if (bonus <= knee) return bonus;
+  return knee + Math.sqrt((bonus - knee) * spread);
 }
 
 function maxFamilyTier(
@@ -258,14 +292,19 @@ export function computeEffectiveStats(save: SaveDataV1): EffectiveStats {
     bearingGradeBonus: 0,
   };
 
+  const buildEcon: EconomyPool = { sp: 0, rd: 0, mat: 0, spPenalty: 1, rdPenalty: 1, matPenalty: 1 };
+  const prestigeEcon: EconomyPool = { sp: 0, rd: 0, mat: 0, spPenalty: 1, rdPenalty: 1, matPenalty: 1 };
+
   // Selected material
   const mat = getMaterialById(save.selectedMaterialId);
   applyEffect(acc, mat.stats, 1);
+  addEconomyBonus(buildEcon, mat.stats, 1);
 
   // Bearing upgrades
   for (const [id, level] of Object.entries(save.bearingUpgrades)) {
     if (level > 0 && BEARING_UPGRADE_MAP[id]) {
       applyEffect(acc, BEARING_UPGRADE_MAP[id].effectPerLevel, level);
+      addEconomyBonus(buildEcon, BEARING_UPGRADE_MAP[id].effectPerLevel, level);
     }
   }
 
@@ -273,6 +312,7 @@ export function computeEffectiveStats(save: SaveDataV1): EffectiveStats {
   for (const [id, level] of Object.entries(save.bodyUpgrades)) {
     if (level > 0 && BODY_UPGRADE_MAP[id]) {
       applyEffect(acc, BODY_UPGRADE_MAP[id].effectPerLevel, level);
+      addEconomyBonus(buildEcon, BODY_UPGRADE_MAP[id].effectPerLevel, level);
     }
   }
 
@@ -289,8 +329,12 @@ export function computeEffectiveStats(save: SaveDataV1): EffectiveStats {
     const item = EQUIPMENT_MAP[eqId];
     if (!item) continue;
     applyEffect(acc, item.baseEffect, 1);
+    addEconomyBonus(buildEcon, item.baseEffect, 1);
     const lvl = save.equipmentLevels[eqId] ?? 0;
-    if (lvl > 0) applyEffect(acc, item.effectPerLevel, lvl);
+    if (lvl > 0) {
+      applyEffect(acc, item.effectPerLevel, lvl);
+      addEconomyBonus(buildEcon, item.effectPerLevel, lvl);
+    }
 
     if (item.visualStyle.bearingClass) bearingClass = item.visualStyle.bearingClass;
     if (item.visualStyle.arms) arms = item.visualStyle.arms;
@@ -306,6 +350,7 @@ export function computeEffectiveStats(save: SaveDataV1): EffectiveStats {
     if (stage > 0 && EVOLUTION_MAP[id]) {
       const evo = EVOLUTION_MAP[id];
       applyEffect(acc, evo.effectPerStage, stage);
+      addEconomyBonus(buildEcon, evo.effectPerStage, stage);
       if (evo.visualTrait !== 'none') visualTraits.add(evo.visualTrait);
       if (evo.visualColor && evo.visualTrait !== 'none') visualGlowHex = evo.visualColor;
     }
@@ -314,29 +359,73 @@ export function computeEffectiveStats(save: SaveDataV1): EffectiveStats {
   // Research
   for (const resId of save.research) {
     const node = RESEARCH_NODES.find((r) => r.id === resId);
-    if (node) applyEffect(acc, node.effect, 1);
+    if (node) {
+      applyEffect(acc, node.effect, 1);
+      addEconomyBonus(buildEcon, node.effect, 1);
+    }
   }
 
   // Prestige tiers & upgrades
   for (const tier of PRESTIGE_TIERS) {
     if (save.prestigeTier >= tier.tier) {
       applyEffect(acc, tier.permanentBonus, 1);
+      addEconomyBonus(prestigeEcon, tier.permanentBonus, 1);
     }
   }
   for (const [id, level] of Object.entries(save.prestigeUpgrades)) {
     const pu = PRESTIGE_UPGRADES.find((p) => p.id === id);
-    if (pu && level > 0) applyEffect(acc, pu.effectPerLevel, level);
+    if (pu && level > 0) {
+      applyEffect(acc, pu.effectPerLevel, level);
+      addEconomyBonus(prestigeEcon, pu.effectPerLevel, level);
+    }
   }
 
   // Precision calibration (REV upgrades — persist across prestige)
   for (const [id, level] of Object.entries(save.calibrationLevels ?? {})) {
     const cal = CALIBRATION_MAP[id];
-    if (cal && level > 0) applyEffect(acc, cal.effectPerLevel, level);
+    if (cal && level > 0) {
+      applyEffect(acc, cal.effectPerLevel, level);
+      addEconomyBonus(buildEcon, cal.effectPerLevel, level);
+    }
   }
 
   // Active experimental tuning profile
   const tuning = EXPERIMENTAL_TUNING_MAP[save.activeTuningId];
-  if (tuning) applyEffect(acc, tuning.effect, 1);
+  let tuningSp = 1;
+  let tuningRd = 1;
+  let tuningMat = 1;
+  if (tuning) {
+    applyEffect(acc, tuning.effect, 1);
+    if (tuning.effect.spinPointMul !== undefined) tuningSp = tuning.effect.spinPointMul;
+    if (tuning.effect.researchMul !== undefined) tuningRd = tuning.effect.researchMul;
+    if (tuning.effect.materialMul !== undefined) tuningMat = tuning.effect.materialMul;
+  }
+
+  // Balanced currency multipliers: additive within Build & Prestige pools with smooth taper
+  const spinPointMult = Math.max(
+    1,
+    (1 + softTaperBonus(buildEcon.sp, 18, 12)) *
+      (1 + Math.log1p(prestigeEcon.sp) * 1.15) *
+      tuningSp *
+      buildEcon.spPenalty *
+      prestigeEcon.spPenalty,
+  );
+  const researchMult = Math.max(
+    1,
+    (1 + softTaperBonus(buildEcon.rd, 18, 12)) *
+      (1 + Math.log1p(prestigeEcon.rd) * 1.1) *
+      tuningRd *
+      buildEcon.rdPenalty *
+      prestigeEcon.rdPenalty,
+  );
+  const materialMult = Math.max(
+    1,
+    (1 + softTaperBonus(buildEcon.mat, 18, 12)) *
+      (1 + Math.log1p(prestigeEcon.mat) * 1.1) *
+      tuningMat *
+      buildEcon.matPenalty *
+      prestigeEcon.matPenalty,
+  );
 
   // Derive realistic base physical values (starts intentionally poor!)
   const massGrams = Math.max(18, 22 + acc.massAdd);
@@ -368,9 +457,9 @@ export function computeEffectiveStats(save: SaveDataV1): EffectiveStats {
     durability: Math.max(0.4, 1.0 * acc.durabilityMul),
     spinTorque: Math.max(0.5, 1.0 * acc.spinTorqueMul),
     maxRpm,
-    spinPointMult: Math.max(1, acc.spinPointMul),
-    researchMult: Math.max(1, acc.researchMul),
-    materialMult: Math.max(1, acc.materialMul),
+    spinPointMult,
+    researchMult,
+    materialMult,
     autoRepairPerSec: acc.autoRepairPerSec,
     acousticClarity: clamp(acc.acousticClarity, 0.05, 4.0),
     clearanceStability: clamp(acc.clearanceStability, 0, 0.92),
@@ -465,10 +554,13 @@ export function stepPhysics(
     state.mechanicalCondition = Math.min(100, state.mechanicalCondition + stats.autoRepairPerSec * 0.7 * safeDt);
   }
 
-  // Ambient cooling
+  // Uncapped realistic cooling: Newton convection + Stefan-Boltzmann T⁴ radiation
   const tempDiff = state.temperatureC - AMBIENT_TEMP_C;
-  const coolingRate = 0.22 * stats.thermalDissipation;
-  state.temperatureC = Math.max(AMBIENT_TEMP_C, state.temperatureC - tempDiff * coolingRate * safeDt);
+  const tK = state.temperatureC + 273.15;
+  const tAmbK = AMBIENT_TEMP_C + 273.15;
+  const convCool = tempDiff * 0.14 * stats.thermalDissipation;
+  const radCool = (Math.pow(tK, 4) - Math.pow(tAmbK, 4)) * 2.2e-10 * (0.65 + stats.thermalDissipation * 0.35);
+  state.temperatureC = Math.max(AMBIENT_TEMP_C, state.temperatureC - (convCool + radCool) * safeDt);
 
   const absOmega = Math.abs(state.angularVelocity);
 
@@ -499,11 +591,12 @@ export function stepPhysics(
   const sign = state.angularVelocity >= 0 ? 1 : -1;
   state.direction = sign as 1 | -1;
 
-  // Condition and temperature influence friction realistically
+  // Condition and material-specific linear thermal expansion influence friction realistically
   const bearingCondFactor = 1 + (100 - state.bearingCondition) * 0.011;
   const mechCondFactor = 1 + (100 - state.mechanicalCondition) * 0.005;
-  const tempRise = Math.max(0, state.temperatureC - AMBIENT_TEMP_C);
-  const thermalExpansionPenalty = 1 + tempRise * 0.008 * (1 - stats.clearanceStability);
+  const thermalStats = computeThermalFrictionStats(state, stats);
+  const tempRise = thermalStats.deltaTempC;
+  const thermalExpansionPenalty = thermalStats.thermalExpansionPenalty;
 
   // Stribeck low-speed static-to-kinetic rise
   const stribeck = 1 + 0.32 * Math.exp(-absOmega / 9.0);
@@ -536,10 +629,10 @@ export function stepPhysics(
     state.estimatedRemainingSec = Math.min(36000, newAbsOmega / (angularDecel * 0.62));
   }
 
-  // Thermal generation from bearing friction
-  const frictionPower = (coulombTorque + viscousTorque) * newAbsOmega * 0.00018;
-  state.temperatureC = Math.min(
-    95,
+  // Uncapped thermal generation from bearing friction (bounded naturally by radiative + convective cooling)
+  const frictionPower = (coulombTorque + viscousTorque) * newAbsOmega * 0.00022;
+  state.temperatureC = Math.max(
+    AMBIENT_TEMP_C,
     state.temperatureC + frictionPower * stats.heatGeneration * safeDt,
   );
 
@@ -669,8 +762,11 @@ export function applyManualSpin(
   state.currentSpinPeakRpm = Math.max(state.currentSpinPeakRpm, state.rpm);
 
   const intensityScale = Math.min(1.8, 0.25 + clampedStrength * 0.75);
-  // Brief launch heat spike scaled to swipe intensity
-  state.temperatureC = Math.min(92, state.temperatureC + 1.15 * intensityScale * tech.heatMult * stats.heatGeneration);
+  // Brief launch heat spike scaled to swipe intensity (uncapped)
+  state.temperatureC = Math.max(
+    AMBIENT_TEMP_C,
+    state.temperatureC + 1.15 * intensityScale * tech.heatMult * stats.heatGeneration,
+  );
   // Small launch wear scaled to swipe intensity
   const launchWear = (0.35 * intensityScale * tech.wearMult) / stats.durability;
   state.bearingCondition = Math.max(12, state.bearingCondition - launchWear);
@@ -684,8 +780,161 @@ export function applyBrakeStop(state: PhysicsState): number {
     state.angularVelocity = 0;
   }
   state.rpm = (Math.abs(state.angularVelocity) * 60) / (Math.PI * 2);
-  state.temperatureC = Math.min(92, state.temperatureC + prevRpm * 0.0005);
+  state.temperatureC = Math.max(AMBIENT_TEMP_C, state.temperatureC + prevRpm * 0.0005);
   return prevRpm;
+}
+
+export type ThermalStatus = 'cool' | 'warm' | 'hot' | 'critical';
+
+export function getThermalStatus(tempC: number): ThermalStatus {
+  if (tempC >= 160) return 'critical';
+  if (tempC >= 90) return 'hot';
+  if (tempC >= THERMAL_EXPANSION_ONSET_C) return 'warm';
+  return 'cool';
+}
+
+export interface ThermalFrictionStats {
+  bearingSpec: '608' | 'R188';
+  bearingDiameterMm: number;
+  alphaPerC: number; // Coefficient of linear thermal expansion (1/°C)
+  deltaTempC: number;
+  expansionMicrons: number; // ΔD = D₀ · α · ΔT in µm
+  thermalExpansionPenalty: number; // Coulomb friction multiplier (>= 1.0)
+  thermalFrictionPct: number; // Extra rolling friction in %
+}
+
+const BEARING_CTE_MAP: Record<string, number> = {
+  eq_br_rusted: 11.5e-6, // 52100 / carbon bearing steel
+  eq_br_cast_iron: 10.5e-6, // Ductile cast iron
+  eq_br_brass: 19.0e-6, // C360 brass
+  eq_br_bronze: 17.8e-6, // Phosphor bronze C510
+  eq_br_chrome: 11.5e-6, // 52100 chrome steel
+  eq_br_copper: 16.5e-6, // Tellurium copper
+  eq_br_stainless_440c: 10.3e-6, // 440C martensitic stainless
+  eq_br_aluminum: 23.0e-6, // 7075-T6 aluminum
+  eq_br_stainless_316l: 16.0e-6, // 316L austenitic stainless
+  eq_br_m50_tool: 11.1e-6, // M50 tool steel
+  eq_br_nickel_monel: 13.9e-6, // Monel 400 nickel-copper
+  eq_br_hybrid: 5.4e-6, // Si3N4 hybrid effective
+  eq_br_titanium: 8.6e-6, // Ti-6Al-4V Grade 5
+  eq_br_cobalt_chrome: 12.1e-6, // CoCrMo surgical alloy
+  eq_br_silver: 18.9e-6, // Silver-plated 52100
+  eq_br_inconel: 13.0e-6, // Inconel 718
+  eq_br_full_ceramic: 10.0e-6, // Full ZrO2 ceramic
+  eq_br_invar: 1.2e-6, // Invar 36 (Fe-36Ni)
+  eq_br_gold: 14.2e-6, // 18K gold alloy
+  eq_br_tungsten_carbide: 4.5e-6, // WC-Co carbide
+  eq_br_platinum: 8.8e-6, // Platinum-Iridium
+  eq_br_maglev: 1.2e-6, // Low-CTE maglev core
+  eq_br_osmium: 5.1e-6, // Osmium-Iridium
+  eq_br_chronos: 1.2e-6, // Experimental vacuum lattice
+};
+
+/**
+ * Computes material-aware linear thermal expansion (ΔD = D₀ · α · ΔT)
+ * and resulting rolling-friction penalty for 608 (22 mm) vs R188 (12.7 mm) bearings.
+ */
+export function computeThermalFrictionStats(
+  state: Pick<PhysicsState, 'temperatureC'>,
+  stats: Pick<EffectiveStats, 'equippedBearingId' | 'bearingClass' | 'clearanceStability'>,
+): ThermalFrictionStats {
+  const is608 =
+    stats.equippedBearingId === 'eq_br_rusted' || stats.equippedBearingId === 'eq_br_cast_iron';
+  const bearingDiameterMm = is608 ? 22.0 : 12.7;
+
+  // Real-world CTE values (1/°C) keyed by bearing material, falling back to bearingClass
+  const alphaPerC =
+    BEARING_CTE_MAP[stats.equippedBearingId] ??
+    (stats.bearingClass === 'experimental' ? 1.2e-6
+      : stats.bearingClass === 'ceramic' ? 5.4e-6
+        : stats.bearingClass === 'precision' ? 10.3e-6
+          : 11.5e-6);
+
+  const deltaTempC = Math.max(0, state.temperatureC - AMBIENT_TEMP_C);
+  const expansionMicrons = bearingDiameterMm * 1000 * alphaPerC * deltaTempC;
+  const alphaScale = alphaPerC / 11.5e-6;
+  const thermalExpansionPenalty =
+    1 + deltaTempC * 0.008 * alphaScale * Math.max(0.08, 1 - stats.clearanceStability);
+
+  return {
+    bearingSpec: is608 ? '608' : 'R188',
+    bearingDiameterMm,
+    alphaPerC,
+    deltaTempC,
+    expansionMicrons,
+    thermalExpansionPenalty,
+    thermalFrictionPct: (thermalExpansionPenalty - 1) * 100,
+  };
+}
+
+/**
+ * Applies continuous compressed-air blower torque while held.
+ * Ramps RPM past normal hand-flick limits (up to AIR_JET_OVERDRIVE_MULT × maxRpm)
+ * at the cost of uncapped bearing heat (balanced by convection + T⁴ radiation) and faster wear.
+ */
+export function applyAirJetBoost(
+  state: PhysicsState,
+  stats: EffectiveStats,
+  dt: number,
+  preferredDir?: 1 | -1,
+): { rpmOverdriveRatio: number; isOverheating: boolean } {
+  const safeDt = Math.max(0, Math.min(dt, 0.1));
+  const targetDir: 1 | -1 =
+    preferredDir ?? (Math.abs(state.angularVelocity) > 0.5 ? (state.angularVelocity >= 0 ? 1 : -1) : 1);
+
+  const normalMaxOmega = (stats.maxRpm * Math.PI * 2) / 60;
+  const overdriveMaxOmega = normalMaxOmega * AIR_JET_OVERDRIVE_MULT;
+
+  if (!state.isSpinning && safeDt > 0) {
+    state.currentSpinTime = 0;
+    state.currentSpinPeakRpm = 0;
+  }
+
+  // Tangential nozzle jet torque ramps briskly at low speed and tapers smoothly into overdrive
+  const inertiaScale = Math.max(0.85, Math.pow(stats.inertia / 1.5, 0.28));
+  const signedOmega = state.angularVelocity * targetDir;
+  const headroom = Math.max(0.28, 1 - Math.max(0, signedOmega) / Math.max(1, overdriveMaxOmega * 1.1));
+  const airAccel = (195 * (0.85 + stats.spinTorque * 0.24) * headroom) / inertiaScale;
+
+  let nextOmega = state.angularVelocity + targetDir * airAccel * safeDt;
+  nextOmega = clamp(nextOmega, -overdriveMaxOmega, overdriveMaxOmega);
+
+  state.angularVelocity = nextOmega;
+  state.rpm = (Math.abs(state.angularVelocity) * 60) / (Math.PI * 2);
+  state.direction = state.angularVelocity >= 0 ? 1 : -1;
+  state.isSpinning = Math.abs(state.angularVelocity) > STOP_OMEGA_THRESHOLD;
+  state.currentSpinPeakRpm = Math.max(state.currentSpinPeakRpm, state.rpm);
+
+  const speedNorm = Math.min(1.85, Math.abs(state.angularVelocity) / Math.max(1, normalMaxOmega));
+
+  // Uncapped rapid heat generation (equilibrates naturally against convective + T⁴ radiative cooling)
+  const heatRate = AIR_JET_HEAT_PER_SEC * (0.55 + speedNorm * 0.72) * Math.max(0.35, stats.heatGeneration);
+  state.temperatureC = Math.max(AMBIENT_TEMP_C, state.temperatureC + heatRate * safeDt);
+
+  // Significantly faster mechanical & bearing wear under overdrive air blast
+  const wearScale = 0.75 + speedNorm * 0.95;
+  const bWear = (AIR_JET_BEARING_WEAR_PER_SEC * wearScale) / Math.max(0.4, stats.durability);
+  const mWear = (AIR_JET_MECH_WEAR_PER_SEC * wearScale) / Math.max(0.4, stats.durability);
+  state.bearingCondition = Math.max(12, state.bearingCondition - bWear * safeDt);
+  state.mechanicalCondition = Math.max(20, state.mechanicalCondition - mWear * safeDt);
+
+  return {
+    rpmOverdriveRatio: speedNorm,
+    isOverheating: state.temperatureC >= 90,
+  };
+}
+
+/**
+ * Completes the active 3-step Soak / Scrub / Dry bearing cleaning cycle:
+ * restores 100% bearing & mechanical condition, flushes heat to ambient, and increments service count.
+ */
+export function applyBearingCleanCompletion(state: PhysicsState, save: SaveDataV1): void {
+  state.bearingCondition = 100;
+  state.mechanicalCondition = 100;
+  state.temperatureC = AMBIENT_TEMP_C;
+  save.bearingCondition = 100;
+  save.mechanicalCondition = 100;
+  save.stats.totalMaintenanceCount += 1;
 }
 
 export function getUpgradeCost(node: UpgradeNodeDef, currentLevel: number): number {
@@ -789,7 +1038,7 @@ export function getNextPrestigeTier(save: SaveDataV1) {
 export function computePrestigeReward(save: SaveDataV1): number {
   const next = getNextPrestigeTier(save);
   const base = next ? next.tokenRewardBase : Math.max(5, Math.floor(save.prestigeTier * 12));
-  const lifetimeBonus = Math.floor(Math.log10(Math.max(1000, save.stats.lifetimeSpinPoints)) - 3);
+  const lifetimeBonus = Math.min(12, Math.floor(Math.log10(Math.max(1000, save.stats.lifetimeSpinPoints)) - 3));
   return Math.max(1, base + Math.max(0, lifetimeBonus));
 }
 
@@ -1275,110 +1524,162 @@ export function previewBulkCounts(
 
 export type UnlockAllCategory = 'bearings' | 'body' | 'equipment' | 'evolution' | 'engineering';
 
+export interface UnlockCategoryPreview {
+  hasTierGates: boolean;
+  lockedCount: number;
+  totalRevCost: number;
+  affordableCount: number;
+  affordableRevCost: number;
+  label: string;
+}
+
+function getTierGateNodesForCategory(category: UnlockAllCategory): { nodes: UpgradeNodeDef[]; label: string } | null {
+  if (category === 'bearings') return { nodes: BEARING_UPGRADES, label: 'Bearings' };
+  if (category === 'body') return { nodes: BODY_UPGRADES, label: 'Body & Weights' };
+  return null;
+}
+
 /**
- * Unlocks content strictly within the requested Upgrades category without modifying unrelated tabs
- * or overwriting the player's currently equipped spinner loadout.
+ * Previews how many locked tier gates (tier > 1) exist in the active Upgrades category
+ * and how many the player's current REV balance can unlock (lowest tier first).
+ */
+export function previewUnlockCategoryTiers(
+  save: SaveDataV1,
+  category: UnlockAllCategory,
+): UnlockCategoryPreview {
+  const info = getTierGateNodesForCategory(category);
+  if (!info) {
+    const label =
+      category === 'equipment' ? 'Equipment'
+      : category === 'evolution' ? 'Evolution'
+      : 'Engineering';
+    return { hasTierGates: false, lockedCount: 0, totalRevCost: 0, affordableCount: 0, affordableRevCost: 0, label };
+  }
+
+  const levelsMap = category === 'bearings' ? save.bearingUpgrades : save.bodyUpgrades;
+  const locked = info.nodes
+    .filter((node) => {
+      if (node.tier <= 1) return false;
+      if (node.minPrestige && save.prestigeTier < node.minPrestige) return false;
+      return !isTierNodeUnlocked(node, levelsMap, save);
+    })
+    .sort((a, b) => a.tier - b.tier);
+
+  let totalRevCost = 0;
+  let remainingRev = Math.max(0, save.currencies.revolutions);
+  let affordableCount = 0;
+  let affordableRevCost = 0;
+
+  for (const node of locked) {
+    const cost = getTierUnlockRevCost(node.tier);
+    totalRevCost += cost;
+    if (remainingRev >= cost) {
+      remainingRev -= cost;
+      affordableRevCost += cost;
+      affordableCount += 1;
+    }
+  }
+
+  return {
+    hasTierGates: true,
+    lockedCount: locked.length,
+    totalRevCost,
+    affordableCount,
+    affordableRevCost,
+    label: info.label,
+  };
+}
+
+/**
+ * Unlocks tier gates strictly within the requested Upgrades category (lowest tier first),
+ * consuming the exact REV cost required for each tier. Never grants free upgrade levels
+ * or unlocks items/materials from other categories.
  */
 export function unlockCategoryContent(
   save: SaveDataV1,
   category: UnlockAllCategory,
-): { unlockedCount: number; label: string } {
+): { unlockedCount: number; revSpent: number; remainingLocked: number; label: string } {
+  const info = getTierGateNodesForCategory(category);
+  if (!info) {
+    const label =
+      category === 'equipment' ? 'Equipment'
+      : category === 'evolution' ? 'Evolution'
+      : 'Engineering';
+    return { unlockedCount: 0, revSpent: 0, remainingLocked: 0, label };
+  }
+
+  const levelsMap = category === 'bearings' ? save.bearingUpgrades : save.bodyUpgrades;
+  const locked = info.nodes
+    .filter((node) => {
+      if (node.tier <= 1) return false;
+      if (node.minPrestige && save.prestigeTier < node.minPrestige) return false;
+      return !isTierNodeUnlocked(node, levelsMap, save);
+    })
+    .sort((a, b) => a.tier - b.tier);
+
+  const tierSet = new Set<string>(save.unlockedTierIds ?? []);
   let unlockedCount = 0;
+  let revSpent = 0;
 
-  if (category === 'bearings') {
-    const tierSet = new Set<string>(save.unlockedTierIds ?? []);
-    for (const node of BEARING_UPGRADES) {
-      if (!tierSet.has(node.id)) {
-        tierSet.add(node.id);
-        unlockedCount += 1;
-      }
-      if ((save.bearingUpgrades[node.id] ?? 0) < 1) {
-        save.bearingUpgrades[node.id] = 1;
-        unlockedCount += 1;
-      }
-    }
-    save.unlockedTierIds = Array.from(tierSet);
-    return { unlockedCount, label: 'Bearings' };
+  for (const node of locked) {
+    const cost = getTierUnlockRevCost(node.tier);
+    if (save.currencies.revolutions < cost) continue;
+    save.currencies.revolutions -= cost;
+    revSpent += cost;
+    tierSet.add(node.id);
+    unlockedCount += 1;
   }
 
-  if (category === 'body') {
-    const tierSet = new Set<string>(save.unlockedTierIds ?? []);
-    for (const node of BODY_UPGRADES) {
-      if (!tierSet.has(node.id)) {
-        tierSet.add(node.id);
-        unlockedCount += 1;
-      }
-      if ((save.bodyUpgrades[node.id] ?? 0) < 1) {
-        save.bodyUpgrades[node.id] = 1;
-        unlockedCount += 1;
-      }
-    }
-    save.unlockedTierIds = Array.from(tierSet);
+  save.unlockedTierIds = Array.from(tierSet);
+  return {
+    unlockedCount,
+    revSpent,
+    remainingLocked: Math.max(0, locked.length - unlockedCount),
+    label: info.label,
+  };
+}
 
-    const matSet = new Set<string>(save.unlockedMaterials);
-    for (const mat of MATERIALS) {
-      if (!matSet.has(mat.id)) {
-        matSet.add(mat.id);
-        unlockedCount += 1;
-      }
+/**
+ * Sandbox/test helper that unlocks every category directly without currency consumption.
+ * Never wired to player-facing buttons.
+ */
+export function unlockAllContent(save: SaveDataV1): void {
+  const tierSet = new Set<string>(save.unlockedTierIds ?? []);
+  for (const node of BEARING_UPGRADES) {
+    tierSet.add(node.id);
+    if ((save.bearingUpgrades[node.id] ?? 0) < 1) save.bearingUpgrades[node.id] = 1;
+  }
+  for (const node of BODY_UPGRADES) {
+    tierSet.add(node.id);
+    if ((save.bodyUpgrades[node.id] ?? 0) < 1) save.bodyUpgrades[node.id] = 1;
+  }
+  save.unlockedTierIds = Array.from(tierSet);
+
+  const matSet = new Set<string>(save.unlockedMaterials);
+  for (const mat of MATERIALS) matSet.add(mat.id);
+  save.unlockedMaterials = Array.from(matSet);
+
+  const eqSet = new Set<string>(save.unlockedEquipment);
+  for (const item of EQUIPMENT_ITEMS) eqSet.add(item.id);
+  save.unlockedEquipment = Array.from(eqSet);
+
+  const now = Date.now();
+  for (const evo of EVOLUTIONS) {
+    if ((save.evolutions[evo.id] ?? 0) < 1) {
+      save.evolutions[evo.id] = 1;
+      save.evolutionHistory.unshift({ id: evo.id, stage: 1, timestamp: now });
     }
-    save.unlockedMaterials = Array.from(matSet);
-    return { unlockedCount, label: 'Body & Weights' };
   }
 
-  if (category === 'equipment') {
-    const eqSet = new Set<string>(save.unlockedEquipment);
-    for (const item of EQUIPMENT_ITEMS) {
-      if (!eqSet.has(item.id)) {
-        eqSet.add(item.id);
-        unlockedCount += 1;
-      }
-    }
-    save.unlockedEquipment = Array.from(eqSet);
-    return { unlockedCount, label: 'Equipment' };
-  }
-
-  if (category === 'evolution') {
-    const now = Date.now();
-    for (const evo of EVOLUTIONS) {
-      if ((save.evolutions[evo.id] ?? 0) < 1) {
-        save.evolutions[evo.id] = 1;
-        save.evolutionHistory.unshift({ id: evo.id, stage: 1, timestamp: now });
-        unlockedCount += 1;
-      }
-    }
-    return { unlockedCount, label: 'Evolution' };
-  }
-
-  // category === 'engineering'
   const tuneSet = new Set<string>(save.unlockedTunings ?? ['tune_balanced']);
-  for (const tune of EXPERIMENTAL_TUNINGS) {
-    if (!tuneSet.has(tune.id)) {
-      tuneSet.add(tune.id);
-      unlockedCount += 1;
-    }
-  }
+  for (const tune of EXPERIMENTAL_TUNINGS) tuneSet.add(tune.id);
   save.unlockedTunings = Array.from(tuneSet);
 
   if (!save.calibrationLevels) save.calibrationLevels = {};
   for (const cal of CALIBRATION_ITEMS) {
-    if ((save.calibrationLevels[cal.id] ?? 0) < 1) {
-      save.calibrationLevels[cal.id] = 1;
-      unlockedCount += 1;
-    }
+    if ((save.calibrationLevels[cal.id] ?? 0) < 1) save.calibrationLevels[cal.id] = 1;
   }
-  return { unlockedCount, label: 'Engineering' };
-}
 
-/**
- * Unlocks every category (kept for compatibility with global sandbox helpers/tests).
- */
-export function unlockAllContent(save: SaveDataV1): void {
-  unlockCategoryContent(save, 'bearings');
-  unlockCategoryContent(save, 'body');
-  unlockCategoryContent(save, 'equipment');
-  unlockCategoryContent(save, 'evolution');
-  unlockCategoryContent(save, 'engineering');
   const allResearch = new Set<string>(save.research);
   for (const r of RESEARCH_NODES) allResearch.add(r.id);
   save.research = Array.from(allResearch);

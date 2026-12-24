@@ -27,6 +27,14 @@ export class AsmrAudioEngine {
   private ballPassLfo: OscillatorNode | null = null;
   private ballPassGain: GainNode | null = null;
 
+  // Dedicated compressed-air jet layer
+  private airJetSource: AudioBufferSourceNode | null = null;
+  private airJetBandFilter: BiquadFilterNode | null = null;
+  private airJetHighFilter: BiquadFilterNode | null = null;
+  private airJetGain: GainNode | null = null;
+  private airJetWhistleOsc: OscillatorNode | null = null;
+  private airJetWhistleGain: GainNode | null = null;
+
   private unlocked = false;
   private settings: AudioSettings = {
     muted: false,
@@ -165,6 +173,61 @@ export class AsmrAudioEngine {
     this.humOsc.start();
     this.humOsc2.start();
     this.ballPassLfo.start();
+
+    // Dedicated white-noise compressed-air blower layer
+    const whiteLen = Math.floor(ctx.sampleRate * 2);
+    const whiteBuf = ctx.createBuffer(1, whiteLen, ctx.sampleRate);
+    const wData = whiteBuf.getChannelData(0);
+    for (let i = 0; i < whiteLen; i++) {
+      wData[i] = (Math.random() * 2 - 1) * 0.25;
+    }
+    this.airJetSource = ctx.createBufferSource();
+    this.airJetSource.buffer = whiteBuf;
+    this.airJetSource.loop = true;
+
+    this.airJetHighFilter = ctx.createBiquadFilter();
+    this.airJetHighFilter.type = 'highpass';
+    this.airJetHighFilter.frequency.value = 1100;
+
+    this.airJetBandFilter = ctx.createBiquadFilter();
+    this.airJetBandFilter.type = 'bandpass';
+    this.airJetBandFilter.frequency.value = 3400;
+    this.airJetBandFilter.Q.value = 1.4;
+
+    this.airJetGain = ctx.createGain();
+    this.airJetGain.gain.value = 0;
+
+    this.airJetSource.connect(this.airJetHighFilter);
+    this.airJetHighFilter.connect(this.airJetBandFilter);
+    this.airJetBandFilter.connect(this.airJetGain);
+    this.airJetGain.connect(this.masterGain);
+
+    this.airJetWhistleOsc = ctx.createOscillator();
+    this.airJetWhistleOsc.type = 'sine';
+    this.airJetWhistleOsc.frequency.value = 1650;
+    this.airJetWhistleGain = ctx.createGain();
+    this.airJetWhistleGain.gain.value = 0;
+    this.airJetWhistleOsc.connect(this.airJetWhistleGain);
+    this.airJetWhistleGain.connect(this.masterGain);
+
+    this.airJetSource.start();
+    this.airJetWhistleOsc.start();
+  }
+
+  public setAirJetActive(active: boolean, rpmNorm = 0): void {
+    if (active) this.unlock();
+    if (!this.ctx || !this.airJetGain || !this.airJetBandFilter || !this.airJetWhistleOsc || !this.airJetWhistleGain) return;
+    const now = this.ctx.currentTime;
+    const clampedRpm = Math.max(0, Math.min(1.6, rpmNorm));
+    if (!active || this.settings.muted) {
+      this.airJetGain.gain.setTargetAtTime(0, now, 0.045);
+      this.airJetWhistleGain.gain.setTargetAtTime(0, now, 0.045);
+      return;
+    }
+    this.airJetBandFilter.frequency.setTargetAtTime(2800 + clampedRpm * 2100, now, 0.05);
+    this.airJetGain.gain.setTargetAtTime(0.26, now, 0.035);
+    this.airJetWhistleOsc.frequency.setTargetAtTime(1400 + clampedRpm * 1450, now, 0.06);
+    this.airJetWhistleGain.gain.setTargetAtTime(0.014 + clampedRpm * 0.014, now, 0.05);
   }
 
   public update(physics: PhysicsState, stats: EffectiveStats): void {
@@ -373,12 +436,77 @@ export class AsmrAudioEngine {
     });
   }
 
+  public playCleanSplash(): void {
+    this.unlock();
+    if (!this.ctx || !this.masterGain || this.settings.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.08);
+    osc.frequency.exponentialRampToValueAtTime(180, now + 0.16);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.06, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+
+  public playScrubTick(): void {
+    this.unlock();
+    if (!this.ctx || !this.masterGain || this.settings.muted) return;
+    const now = this.ctx.currentTime;
+    const len = Math.floor(this.ctx.sampleRate * 0.045);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1750 + Math.random() * 750;
+    bp.Q.value = 2.6;
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0.075;
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+  }
+
+  public playCleanComplete(): void {
+    this.unlock();
+    if (!this.ctx || !this.masterGain || this.settings.muted) return;
+    const now = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+      const osc = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'sine';
+      const t = now + idx * 0.05;
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.065, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(t);
+      osc.stop(t + 0.48);
+    });
+  }
+
   public dispose(): void {
     try {
       this.noiseSource?.stop();
       this.humOsc?.stop();
       this.humOsc2?.stop();
       this.ballPassLfo?.stop();
+      this.airJetSource?.stop();
+      this.airJetWhistleOsc?.stop();
       this.ctx?.close();
     } catch {
       // ignore cleanup errors

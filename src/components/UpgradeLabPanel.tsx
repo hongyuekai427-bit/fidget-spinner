@@ -110,7 +110,7 @@ export function UpgradeLabPanel({
                   : 'text-slate-300 hover:bg-white/5 border border-transparent'
               }`}
             >
-              <div className="font-semibold whitespace-nowrap">Materials (12)</div>
+              <div className="font-semibold whitespace-nowrap">Materials ({MATERIALS.length})</div>
               <div className="text-[11px] text-slate-400 hidden md:block">Alloys &amp; 3D finishes</div>
             </button>
           )}
@@ -155,7 +155,18 @@ export function UpgradeLabPanel({
         <div className="flex-1 overflow-y-auto lab-scroll p-4">
           {mode === 'body' && selectedFamily === 'materials' ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {MATERIALS.map((mat) => {
+              {MATERIALS.filter((mat) => {
+                const q = search.trim().toLowerCase();
+                if (q && !mat.name.toLowerCase().includes(q) && !mat.description.toLowerCase().includes(q)) return false;
+                if (onlyAvailable) {
+                  const unlocked = save.unlockedMaterials.includes(mat.id);
+                  if (unlocked) return false;
+                  const reqs = getMaterialManufacturingReqs(mat);
+                  const researchOk = !reqs.researchId || save.research.includes(reqs.researchId);
+                  if (!researchOk || save.currencies[mat.costCurrency] < mat.unlockCost || save.currencies.revolutions < reqs.revCost) return false;
+                }
+                return true;
+              }).map((mat) => {
                 const unlocked = save.unlockedMaterials.includes(mat.id);
                 const selected = save.selectedMaterialId === mat.id;
                 const reqs = getMaterialManufacturingReqs(mat);
