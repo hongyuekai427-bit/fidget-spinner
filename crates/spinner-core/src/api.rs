@@ -313,7 +313,7 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let result = buy_all_evolutions_highest_tier_first(&nodes, &save, &action, now_ms);
             serde_json::to_value(result).map_err(|error| format!("Could not encode bulk evolution manufacturing result: {error}"))
         }
-        "upgradeCost" => {
+        "getUpgradeCost" => {
             let node: UpgradeNode = decode_field(&request, "node", operation)?;
             let current_level: f64 = decode_field(&request, "currentLevel", operation)?;
             Ok(json!({ "cost": get_upgrade_cost(&node, current_level) }))
