@@ -23,6 +23,10 @@ use crate::evolution_manufacturing_rules::{
     buy_all_evolutions_highest_tier_first, purchase_evolution,
     EvolutionManufacturingNode, EvolutionManufacturingSave,
 };
+use crate::upgrade_rules::{
+    get_upgrade_cost, purchase_upgrade_tier_unlock, purchase_upgrade_level,
+    purchase_bulk_upgrade_nodes, UpgradeNode, UpgradeRuleSave,
+};
 use crate::prestige_rules::{
     can_purchase_prestige_upgrade, get_prestige_upgrade_cost, purchase_prestige_upgrade,
     PrestigeUpgradeNode, PrestigeUpgradeSave,
@@ -308,6 +312,56 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let now_ms: f64 = request.get("nowMs").and_then(Value::as_f64).unwrap_or(0.0);
             let result = buy_all_evolutions_highest_tier_first(&nodes, &save, &action, now_ms);
             serde_json::to_value(result).map_err(|error| format!("Could not encode bulk evolution manufacturing result: {error}"))
+        }
+        "upgradeCost" => {
+            let node: UpgradeNode = decode_field(&request, "node", operation)?;
+            let current_level: f64 = decode_field(&request, "currentLevel", operation)?;
+            Ok(json!({ "cost": get_upgrade_cost(&node, current_level) }))
+        }
+        "purchaseUpgradeTierUnlock" => {
+            let node: UpgradeNode = decode_field(&request, "node", operation)?;
+            let levels_map: std::collections::BTreeMap<String, f64> = request.get("levelsMap")
+                .cloned().map(serde_json::from_value).transpose()
+                .map_err(|error| format!("Invalid levelsMap for {operation} operation: {error}"))?
+                .unwrap_or_default();
+            let save: UpgradeRuleSave = decode_field(&request, "save", operation)?;
+            let known_names: std::collections::BTreeMap<String, String> = request.get("knownNames")
+                .cloned().map(serde_json::from_value).transpose()
+                .map_err(|error| format!("Invalid knownNames for {operation} operation: {error}"))?
+                .unwrap_or_default();
+            let result = purchase_upgrade_tier_unlock(&node, &levels_map, &save, &known_names);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode upgrade tier unlock: {error}"))
+        }
+        "purchaseUpgradeLevel" => {
+            let node: UpgradeNode = decode_field(&request, "node", operation)?;
+            let levels_map: std::collections::BTreeMap<String, f64> = request.get("levelsMap")
+                .cloned().map(serde_json::from_value).transpose()
+                .map_err(|error| format!("Invalid levelsMap for {operation} operation: {error}"))?
+                .unwrap_or_default();
+            let save: UpgradeRuleSave = decode_field(&request, "save", operation)?;
+            let known_names: std::collections::BTreeMap<String, String> = request.get("knownNames")
+                .cloned().map(serde_json::from_value).transpose()
+                .map_err(|error| format!("Invalid knownNames for {operation} operation: {error}"))?
+                .unwrap_or_default();
+            let balance: f64 = decode_field(&request, "balance", operation)?;
+            let result = purchase_upgrade_level(&node, &levels_map, &save, &known_names, balance);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode upgrade level purchase: {error}"))
+        }
+        "purchaseBulkUpgradeNodes" => {
+            let nodes: Vec<UpgradeNode> = decode_field(&request, "nodes", operation)?;
+            let levels_map: std::collections::BTreeMap<String, f64> = request.get("levelsMap")
+                .cloned().map(serde_json::from_value).transpose()
+                .map_err(|error| format!("Invalid levelsMap for {operation} operation: {error}"))?
+                .unwrap_or_default();
+            let save: UpgradeRuleSave = decode_field(&request, "save", operation)?;
+            let known_names: std::collections::BTreeMap<String, String> = request.get("knownNames")
+                .cloned().map(serde_json::from_value).transpose()
+                .map_err(|error| format!("Invalid knownNames for {operation} operation: {error}"))?
+                .unwrap_or_default();
+            let balances: std::collections::BTreeMap<String, f64> = decode_field(&request, "balances", operation)?;
+            let action: String = decode_field(&request, "action", operation)?;
+            let result = purchase_bulk_upgrade_nodes(&nodes, &levels_map, &save, &known_names, &balances, &action);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode bulk upgrade purchase: {error}"))
         }
         "canUnlockResearch" => {
             let node: ResearchNode = decode_field(&request, "node", operation)?;
@@ -631,6 +685,49 @@ mod tests {
         assert_eq!(bulk["purchases"], 1);
         assert_eq!(bulk["evolutions"]["evo_dispatch_test"], 1);
         assert_eq!(bulk["evolutionHistory"][0]["timestamp"], 456.0);
+    }
+
+
+    #[test]
+    fn upgrade_purchase_operations_dispatch() {
+        let node = json!({
+            "id":"upgrade_dispatch_test","name":"Dispatch Upgrade","familyId":"test",
+            "costCurrency":"spinPoints","tier":1,"baseCost":10.0,"costGrowth":2.0,
+            "maxLevel":3,"prerequisites":[],"minPrestige":null
+        });
+        let save = json!({"prestigeTier":0,"revolutions":100.0,"unlockedTierIds":[]});
+        let single = process_json(&json!({
+            "operation":"purchaseUpgradeLevel","node":node,"levelsMap":{},
+            "save":save,"knownNames":{},"balance":100.0
+        }).to_string()).expect("single upgrade should dispatch");
+        assert_eq!(single["purchased"], true);
+        assert_eq!(single["cost"], 10.0);
+        assert_eq!(single["level"], 1.0);
+        assert_eq!(single["balance"], 90.0);
+        assert_eq!(single["levelsMap"]["upgrade_dispatch_test"], 1.0);
+
+        let bulk = process_json(&json!({
+            "operation":"purchaseBulkUpgradeNodes","nodes":[node],"levelsMap":{},
+            "save":save,"knownNames":{},"balances":{"spinPoints":100.0},"action":"buy"
+        }).to_string()).expect("bulk upgrade should dispatch");
+        assert_eq!(bulk["purchases"], 3);
+        assert_eq!(bulk["levelsMap"]["upgrade_dispatch_test"], 3.0);
+        assert_eq!(bulk["currencies"]["spinPoints"], 30.0);
+
+        let tier_node = json!({
+            "id":"tier_dispatch_test","name":"Tier Upgrade","familyId":"test",
+            "costCurrency":"spinPoints","tier":2,"baseCost":10.0,"costGrowth":2.0,
+            "maxLevel":0,"prerequisites":[],"minPrestige":null
+        });
+        let tier = process_json(&json!({
+            "operation":"purchaseUpgradeTierUnlock","node":tier_node,
+            "levelsMap":{},"save":{"prestigeTier":0,"revolutions":20.0,"unlockedTierIds":[]},
+            "knownNames":{}
+        }).to_string()).expect("tier unlock should dispatch");
+        assert_eq!(tier["purchased"], true);
+        assert_eq!(tier["cost"], 15.0);
+        assert_eq!(tier["revolutions"], 5.0);
+        assert_eq!(tier["unlockedTierIds"], json!(["tier_dispatch_test"]));
     }
 
     #[test]
