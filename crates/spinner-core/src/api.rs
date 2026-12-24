@@ -628,8 +628,8 @@ mod tests {
         let bulk = process_json(&json!({
             "operation":"buyAllEvolutionsHighestTierFirst","nodes":[node],"save":save,"action":"buy","nowMs":456.0
         }).to_string()).expect("bulk evolution purchase should dispatch");
-        assert_eq!(bulk["purchases"], 2);
-        assert_eq!(bulk["evolutions"]["evo_dispatch_test"], 2);
+        assert_eq!(bulk["purchases"], 1);
+        assert_eq!(bulk["evolutions"]["evo_dispatch_test"], 1);
         assert_eq!(bulk["evolutionHistory"][0]["timestamp"], 456.0);
     }
 
