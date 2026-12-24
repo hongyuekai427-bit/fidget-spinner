@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { BookOpen, Globe } from 'lucide-react';
 import { GRAPHICS_PRESET_SPECS, MODEL_QUALITY_SPECS, resolveGraphicsConfig } from '../game/graphicsConfig';
+import { getTranslations, LANGUAGE_OPTIONS } from '../game/i18n';
 import {
   formatDuration,
   formatNum,
@@ -14,6 +16,7 @@ import {
   EffectiveStats,
   GraphicsPreset,
   GraphicsSettings,
+  LanguageCode,
   ModelQuality,
   PhysicsState,
   RendererTelemetry,
@@ -29,6 +32,7 @@ export function StatsPanel({
   physics: PhysicsState;
   stats: EffectiveStats;
 }) {
+  const t = getTranslations(save.language);
   const history = save.stats.spinHistory;
   const maxDur = Math.max(5, ...history.map((h) => h.durationSec));
   const chartW = 540;
@@ -38,29 +42,29 @@ export function StatsPanel({
     <div className="flex flex-col h-full min-h-0">
       <div className="px-5 py-3.5 border-b border-white/10">
         <h2 className="font-display text-lg font-semibold tracking-wide text-[#f0f2f5]">
-          Telemetry &amp; Performance Statistics
+          {t.statsTitle}
         </h2>
         <p className="text-xs text-slate-400">
-          Real-time physics breakdown and historical spin comparisons
+          {t.statsSubtitle}
         </p>
       </div>
 
       <div className="flex-1 overflow-y-auto lab-scroll p-4 space-y-5">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
-            { label: 'Total Spins', value: save.stats.totalSpins.toLocaleString() },
-            { label: 'Lifetime Revolutions', value: formatNum(save.stats.totalRevolutions) },
-            { label: 'Spendable REV', value: formatNum(Math.floor(save.currencies.revolutions)) },
+            { label: t.totalSpins, value: save.stats.totalSpins.toLocaleString() },
+            { label: t.lifetimeRevs, value: formatNum(save.stats.totalRevolutions) },
+            { label: t.spendableRev, value: formatNum(Math.floor(save.currencies.revolutions)) },
             {
-              label: 'Next REV Progress',
+              label: t.nextRevProgress,
               value: `${Math.min(99, Math.round(Math.abs(save.stats.fractionalRevolutions ?? 0) * 100))}%`,
             },
-            { label: 'Longest Spin', value: formatDuration(save.stats.longestSpinSec) },
-            { label: 'Peak RPM Ever', value: Math.round(save.stats.peakRpmEver).toLocaleString() },
-            { label: 'Bearing Levels', value: String(getBearingUpgradeTotalLevels(save)) },
-            { label: 'Body/Weight Levels', value: String(getBodyUpgradeTotalLevels(save)) },
-            { label: 'Evolution Stages', value: String(getEvolutionTotalStages(save)) },
-            { label: 'Lifetime SP', value: formatNum(save.stats.lifetimeSpinPoints) },
+            { label: t.longestSpin, value: formatDuration(save.stats.longestSpinSec) },
+            { label: t.peakRpmEver, value: Math.round(save.stats.peakRpmEver).toLocaleString() },
+            { label: t.bearingLevels, value: String(getBearingUpgradeTotalLevels(save)) },
+            { label: t.bodyLevels, value: String(getBodyUpgradeTotalLevels(save)) },
+            { label: t.evolutionStages, value: String(getEvolutionTotalStages(save)) },
+            { label: t.lifetimeSp, value: formatNum(save.stats.lifetimeSpinPoints) },
           ].map((kpi) => (
             <div key={kpi.label} className="p-3 rounded border border-white/10 bg-[#131720]">
               <div className="text-[11px] text-slate-400">{kpi.label}</div>
@@ -72,7 +76,7 @@ export function StatsPanel({
         {/* Mechanical Breakdown */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="p-4 rounded border border-white/10 bg-[#131720] space-y-2 text-xs">
-            <h3 className="text-sm font-semibold text-slate-100 mb-2">Active Mechanical Model</h3>
+            <h3 className="text-sm font-semibold text-slate-100 mb-2">{t.activeMechModel}</h3>
             {[
               ['Body Material', stats.bodyMaterial.name],
               ['Total Mass', `${stats.massGrams.toFixed(1)} g`],
@@ -94,10 +98,10 @@ export function StatsPanel({
           </div>
 
           <div className="p-4 rounded border border-white/10 bg-[#131720]">
-            <h3 className="text-sm font-semibold text-slate-100 mb-2">Recent Spin Durations</h3>
+            <h3 className="text-sm font-semibold text-slate-100 mb-2">{t.recentSpinDurations}</h3>
             {history.length === 0 ? (
               <div className="h-32 flex items-center justify-center text-xs text-slate-400">
-                Complete a spin to plot duration comparisons.
+                {t.noSpinHistory}
               </div>
             ) : (
               <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-32" aria-label="Spin duration bar chart">
@@ -149,6 +153,8 @@ interface SettingsPanelProps {
   saveStatusNote: string | null;
   onUpdateGraphics: (next: GraphicsSettings) => void;
   onUpdateAudio: (next: AudioSettings) => void;
+  onChangeLanguage: (lang: LanguageCode) => void;
+  onOpenTutorial: () => void;
   onManualSave: () => void;
   onImportSave: (text: string) => { ok: boolean; message: string };
   onResetSave: () => void;
@@ -160,6 +166,8 @@ export function SettingsPanel({
   saveStatusNote,
   onUpdateGraphics,
   onUpdateAudio,
+  onChangeLanguage,
+  onOpenTutorial,
   onManualSave,
   onImportSave,
   onResetSave,
@@ -168,6 +176,7 @@ export function SettingsPanel({
   const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [confirmHardReset, setConfirmHardReset] = useState(false);
 
+  const t = getTranslations(save.language);
   const g = save.graphics;
   const a = save.audio;
   const resolved = resolveGraphicsConfig(g, typeof window !== 'undefined' ? window.devicePixelRatio : 1, telemetry.isSoftwareGl);
@@ -205,30 +214,77 @@ export function SettingsPanel({
 
   const presetList: GraphicsPreset[] = ['CINEMATIC', 'HIGH', 'BALANCED', 'LOW'];
   const camList: Array<{ id: CameraPreset; label: string }> = [
-    { id: 'studio', label: 'Studio' },
-    { id: 'top', label: 'Top Bearing' },
-    { id: 'macro', label: 'Macro' },
-    { id: 'side', label: 'Profile' },
+    { id: 'studio', label: t.camStudio },
+    { id: 'top', label: t.camTop },
+    { id: 'macro', label: t.camMacro },
+    { id: 'side', label: t.camSide },
   ];
 
   return (
     <div className="flex flex-col h-full min-h-0">
       <div className="px-5 py-3.5 border-b border-white/10">
         <h2 className="font-display text-lg font-semibold tracking-wide text-[#f0f2f5]">
-          Graphics, Power Saving, Audio &amp; Save
+          {t.settingsTitle}
         </h2>
         <p className="text-xs text-slate-400">
-          Rendering quality and Power Saving Mode are completely independent of physics accuracy
+          {t.settingsSubtitle}
         </p>
       </div>
 
       <div className="flex-1 overflow-y-auto lab-scroll p-4 grid grid-cols-1 lg:grid-cols-2 gap-4 content-start">
+        {/* Language & Tutorial (Full Width) */}
+        <section className="lg:col-span-2 p-4 rounded border border-white/10 bg-[#131720] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-2 flex-1">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+              <Globe className="w-4 h-4 text-amber-300" />
+              <span>{t.languageAndTutorialTitle}</span>
+            </div>
+            <p className="text-[11px] text-slate-400">{t.languageHelp}</p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5" role="group" aria-label={t.languageLabel}>
+              {LANGUAGE_OPTIONS.map((opt) => {
+                const active = (save.language ?? 'en') === opt.code;
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    data-testid={`settings-lang-${opt.code}`}
+                    aria-pressed={active}
+                    onClick={() => onChangeLanguage(opt.code)}
+                    className={`px-3.5 py-1.5 text-xs font-semibold rounded border transition-colors ${
+                      active
+                        ? 'bg-amber-500/20 border-amber-500 text-amber-200'
+                        : 'bg-[#0f131a] border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:items-end gap-1.5 shrink-0 sm:border-l sm:border-white/10 sm:pl-5">
+            <button
+              type="button"
+              data-testid="replay-tutorial-btn"
+              onClick={onOpenTutorial}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold rounded bg-sky-500/20 border border-sky-400/45 text-sky-100 hover:bg-sky-500/30 transition-colors"
+            >
+              <BookOpen className="w-4 h-4" />
+              <span>{t.replayTutorial}</span>
+            </button>
+            <p className="text-[11px] text-slate-400 max-w-[240px] sm:text-right">
+              {t.replayTutorialHint}
+            </p>
+          </div>
+        </section>
+
         {/* Graphics & Power Saving */}
         <section className="p-4 rounded border border-white/10 bg-[#131720] space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-slate-100">Three.js Graphics Preset</h3>
+            <h3 className="text-sm font-semibold text-slate-100">{t.graphicsPresetTitle}</h3>
             <span className="font-mono-num text-xs text-amber-300">
-              {telemetry.idleSuspended ? 'Idle' : `${telemetry.fps} FPS`}
+              {telemetry.idleSuspended ? t.idle : `${telemetry.fps} FPS`}
               {resolved.fpsCap > 0 ? ` · Cap ${resolved.fpsCap}` : ''}
             </span>
           </div>
@@ -257,7 +313,7 @@ export function SettingsPanel({
           {/* Model Geometry Quality: Realistic <-> Low Poly */}
           <div className="p-3 rounded border border-white/12 bg-[#0f131a] space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-slate-100">Model Quality</div>
+              <div className="text-xs font-semibold text-slate-100">{t.modelQualityTitle}</div>
               <span className="text-[11px] text-slate-400">
                 {MODEL_QUALITY_SPECS[g.modelQuality ?? 'realistic'].label}
               </span>
@@ -296,10 +352,10 @@ export function SettingsPanel({
           }`}>
             <div>
               <div className="text-xs font-semibold text-slate-100">
-                Power Saving Mode {g.powerSavingMode ? '(Active · 30 FPS Render Cap)' : '(Off)'}
+                {t.powerSavingTitle} {g.powerSavingMode ? t.powerSavingOn : t.powerSavingOff}
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Independent of preset. Hard-caps rendering at 30 FPS, disables bloom, post-processing, shadows, softboxes, particles, and decorative wobble while keeping physics &amp; audio full-speed.
+                {t.powerSavingDesc}
               </p>
             </div>
             <button
@@ -313,7 +369,7 @@ export function SettingsPanel({
                   : 'bg-white/10 text-slate-200 border-white/15 hover:bg-white/16'
               }`}
             >
-              {g.powerSavingMode ? 'On' : 'Off'}
+              {g.powerSavingMode ? t.on : t.off}
             </button>
           </div>
 
@@ -325,10 +381,10 @@ export function SettingsPanel({
           }`}>
             <div>
               <div className="text-xs font-semibold text-slate-100">
-                Bloom Glow {!g.bloomEnabled ? '(Disabled · Eye Comfort)' : resolved.bloomEnabled ? '(On)' : '(Off by Preset / Power Saving)'}
+                {t.bloomTitle} {!g.bloomEnabled ? t.bloomDisabled : resolved.bloomEnabled ? t.bloomOn : t.bloomOffByPreset}
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Turns off bright specular glow halos that can strain eyes. Lighting, reflections, and vignette post-processing stay available.
+                {t.bloomDesc}
               </p>
             </div>
             <button
@@ -343,14 +399,14 @@ export function SettingsPanel({
                   : 'bg-sky-500/20 text-sky-200 border-sky-400/50 hover:bg-sky-500/30'
               }`}
             >
-              {g.bloomEnabled ? 'On' : 'Off'}
+              {g.bloomEnabled ? t.on : t.off}
             </button>
           </div>
 
           <div className="space-y-2.5 text-xs">
             <label className="block">
               <div className="flex justify-between mb-1">
-                <span className="text-slate-300">Resolution Scale</span>
+                <span className="text-slate-300">{t.resolutionScale}</span>
                 <span className="font-mono-num text-slate-400">{Math.round(g.resolutionScale * 100)}% (Active DPR {telemetry.activePixelRatio.toFixed(2)})</span>
               </div>
               <input
@@ -372,7 +428,7 @@ export function SettingsPanel({
                   g.shadowsEnabled && !g.powerSavingMode ? 'bg-white/12 border-white/30 text-slate-100' : 'bg-[#0f131a] border-white/10 text-slate-500'
                 }`}
               >
-                Shadows: {resolved.shadowsEnabled ? 'On' : 'Off'}
+                {t.shadowsLabel}: {resolved.shadowsEnabled ? t.on : t.off}
               </button>
               <button
                 type="button"
@@ -381,7 +437,7 @@ export function SettingsPanel({
                   g.postProcessingEnabled && !g.powerSavingMode ? 'bg-white/12 border-white/30 text-slate-100' : 'bg-[#0f131a] border-white/10 text-slate-500'
                 }`}
               >
-                Post-FX: {resolved.postProcessingEnabled ? 'On' : 'Off'}
+                {t.postFxLabel}: {resolved.postProcessingEnabled ? t.on : t.off}
               </button>
               <button
                 type="button"
@@ -391,7 +447,7 @@ export function SettingsPanel({
                   g.motionBlurEnabled ? 'bg-amber-500/20 border-amber-500/50 text-amber-200' : 'bg-[#0f131a] border-white/10 text-slate-500'
                 }`}
               >
-                Motion Blur: {g.motionBlurEnabled ? 'On' : 'Off'}
+                {t.motionBlurLabel}: {g.motionBlurEnabled ? t.on : t.off}
               </button>
               <button
                 type="button"
@@ -400,12 +456,12 @@ export function SettingsPanel({
                   g.adaptiveQuality ? 'bg-white/12 border-white/30 text-slate-100' : 'bg-[#0f131a] border-white/10 text-slate-500'
                 }`}
               >
-                Adaptive: {g.adaptiveQuality ? 'On' : 'Off'}
+                {t.adaptiveLabel}: {g.adaptiveQuality ? t.on : t.off}
               </button>
             </div>
 
             <div className="pt-2">
-              <div className="text-slate-400 mb-1.5">Camera Viewpoint</div>
+              <div className="text-slate-400 mb-1.5">{t.cameraViewpoint}</div>
               <div className="flex flex-wrap gap-1.5">
                 {camList.map((c) => (
                   <button
@@ -435,7 +491,7 @@ export function SettingsPanel({
         <div className="space-y-4">
           <section className="p-4 rounded border border-white/10 bg-[#131720] space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-100">ASMR Audio Engine (Web Audio API)</h3>
+              <h3 className="text-sm font-semibold text-slate-100">{t.audioTitle}</h3>
               <button
                 type="button"
                 onClick={() => onUpdateAudio({ ...a, muted: !a.muted })}
@@ -443,14 +499,14 @@ export function SettingsPanel({
                   a.muted ? 'bg-rose-500/20 border-rose-500/50 text-rose-200' : 'bg-white/10 border-white/15 text-slate-200'
                 }`}
               >
-                {a.muted ? 'Muted' : 'Sound On'}
+                {a.muted ? t.muted : t.soundOn}
               </button>
             </div>
 
             {[
-              { key: 'masterVolume' as const, label: 'Master Volume' },
-              { key: 'bearingVolume' as const, label: 'Bearing Rolling Texture' },
-              { key: 'ambienceVolume' as const, label: 'Resonance & Air Ambience' },
+              { key: 'masterVolume' as const, label: t.masterVolume },
+              { key: 'bearingVolume' as const, label: t.bearingVolume },
+              { key: 'ambienceVolume' as const, label: t.ambienceVolume },
             ].map((row) => (
               <label key={row.key} className="block text-xs">
                 <div className="flex justify-between mb-1">
@@ -470,7 +526,7 @@ export function SettingsPanel({
             ))}
 
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-slate-400">Synthesis Quality:</span>
+              <span className="text-slate-400">{t.synthQuality}</span>
               {(['low', 'medium', 'high'] as const).map((q) => (
                 <button
                   key={q}
@@ -490,7 +546,7 @@ export function SettingsPanel({
 
           <section className="p-4 rounded border border-white/10 bg-[#131720] space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-100">Save System &amp; Offline Export</h3>
+              <h3 className="text-sm font-semibold text-slate-100">{t.saveSystemTitle}</h3>
               <span className="font-mono-num text-[11px] text-slate-500">v{save.version}</span>
             </div>
 
@@ -506,28 +562,28 @@ export function SettingsPanel({
                 onClick={onManualSave}
                 className="px-3 py-1.5 text-xs font-medium rounded bg-amber-500 text-[#0b0d11] hover:bg-amber-400"
               >
-                Save Now
+                {t.saveNow}
               </button>
               <button
                 type="button"
                 onClick={handleCopyExport}
                 className="px-3 py-1.5 text-xs font-medium rounded bg-white/10 text-slate-200 hover:bg-white/18"
               >
-                Export Code
+                {t.exportCode}
               </button>
               <button
                 type="button"
                 onClick={handleDownloadSave}
                 className="px-3 py-1.5 text-xs font-medium rounded bg-white/10 text-slate-200 hover:bg-white/18"
               >
-                Download Backup
+                {t.downloadBackup}
               </button>
               <button
                 type="button"
                 onClick={handleDownloadStandaloneHtml}
                 className="px-3 py-1.5 text-xs font-medium rounded border border-sky-400/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25"
               >
-                Save Standalone HTML
+                {t.saveStandaloneHtml}
               </button>
             </div>
 
@@ -536,7 +592,7 @@ export function SettingsPanel({
                 value={importText}
                 onChange={(e) => setImportText(e.target.value)}
                 rows={2}
-                placeholder="Paste exported Base64 or JSON save here..."
+                placeholder={t.importPlaceholder}
                 aria-label="Import save data"
                 className="w-full p-2 text-[11px] font-mono bg-[#0d1016] border border-white/12 rounded text-slate-200 placeholder:text-slate-500"
               />
@@ -549,7 +605,7 @@ export function SettingsPanel({
                   }}
                   className="px-3 py-1.5 text-xs font-medium rounded bg-white/10 text-slate-200 hover:bg-white/18"
                 >
-                  Import Save
+                  {t.importSave}
                 </button>
 
                 {confirmHardReset ? (
@@ -563,14 +619,14 @@ export function SettingsPanel({
                       }}
                       className="px-2.5 py-1.5 text-xs font-semibold rounded bg-rose-600 text-white hover:bg-rose-500"
                     >
-                      Confirm Reset
+                      {t.confirmReset}
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmHardReset(false)}
                       className="px-2.5 py-1.5 text-xs rounded bg-white/10 text-slate-200"
                     >
-                      Cancel
+                      {t.cancel}
                     </button>
                   </div>
                 ) : (
@@ -579,7 +635,7 @@ export function SettingsPanel({
                     onClick={() => setConfirmHardReset(true)}
                     className="px-3 py-1.5 text-xs font-medium rounded border border-rose-500/40 text-rose-300 hover:bg-rose-500/15"
                   >
-                    Reset Save
+                    {t.resetSave}
                   </button>
                 )}
               </div>

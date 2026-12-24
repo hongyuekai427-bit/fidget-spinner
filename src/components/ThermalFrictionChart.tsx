@@ -1,4 +1,6 @@
+import { getTranslations } from '../game/i18n';
 import { AMBIENT_TEMP_C, THERMAL_EXPANSION_ONSET_C, ThermalFrictionStats } from '../game/physics';
+import { LanguageCode } from '../game/types';
 
 export interface ThermalSamplePoint {
   tempC: number;
@@ -9,6 +11,7 @@ interface ThermalFrictionChartProps {
   samples: ThermalSamplePoint[];
   current: ThermalFrictionStats;
   temperatureC: number;
+  language?: LanguageCode;
 }
 
 const CHART_W = 204;
@@ -24,7 +27,9 @@ export function ThermalFrictionChart({
   samples,
   current,
   temperatureC,
+  language = 'en',
 }: ThermalFrictionChartProps) {
+  const t = getTranslations(language);
   const maxSampleTemp = samples.reduce((m, s) => Math.max(m, s.tempC), temperatureC);
   const maxSampleDrag = samples.reduce((m, s) => Math.max(m, s.frictionPct), current.thermalFrictionPct);
 
@@ -63,7 +68,7 @@ export function ThermalFrictionChart({
     <div
       className="pointer-events-auto px-2.5 py-2 rounded border border-white/10 bg-[#0d1016]/90 w-[224px] hidden sm:flex flex-col justify-between"
       data-testid="thermal-friction-chart"
-      title="Dual-axis live telemetry: Temperature (°C, left axis) vs Thermal Rolling Friction (+%, right axis). Dashed line marks 50°C expansion onset."
+      title={t.thermalChartTitle}
     >
       {/* Header Legend */}
       <div className="flex items-center justify-between text-[10px] font-mono-num leading-none mb-1">
@@ -71,7 +76,7 @@ export function ThermalFrictionChart({
           {temperatureC.toFixed(1)}°C
         </span>
         <span className="text-[9px] text-slate-500 uppercase tracking-wider font-sans">
-          Temp · Drag
+          {t.tempDrag}
         </span>
         <span className="text-sky-300 font-semibold">
           +{current.thermalFrictionPct.toFixed(1)}%

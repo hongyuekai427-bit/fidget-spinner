@@ -7,7 +7,8 @@ import {
   getEvolutionCost,
   getEvolutionTotalStages,
 } from '../game/physics';
-import { EvolutionPathDef, SaveDataV1 } from '../game/types';
+import { getTranslations } from '../game/i18n';
+import { EvolutionPathDef, LanguageCode, SaveDataV1 } from '../game/types';
 
 const CATEGORIES: Array<{ id: 'all' | 'history' | EvolutionPathDef['category']; label: string }> = [
   { id: 'all', label: 'All Paths (44)' },
@@ -24,10 +25,12 @@ const CATEGORIES: Array<{ id: 'all' | 'history' | EvolutionPathDef['category']; 
 
 interface EvolutionPanelProps {
   save: SaveDataV1;
+  language?: LanguageCode;
   onEvolve: (evoId: string) => void;
 }
 
-export function EvolutionPanel({ save, onEvolve }: EvolutionPanelProps) {
+export function EvolutionPanel({ save, language, onEvolve }: EvolutionPanelProps) {
+  const t = getTranslations(language ?? save.language);
   const [cat, setCat] = useState<'all' | 'history' | EvolutionPathDef['category']>('all');
   const totalStages = getEvolutionTotalStages(save);
 
@@ -38,37 +41,45 @@ export function EvolutionPanel({ save, onEvolve }: EvolutionPanelProps) {
       <div className="px-5 py-3.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="font-display text-lg font-semibold tracking-wide text-[#f0f2f5]">
-            Evolution Laboratory
+            {t.evolutionTitle}
           </h2>
           <p className="text-xs text-slate-400">
-            {EVOLUTIONS.length} distinct branching paths · {totalStages} evolution stages unlocked · Persists across Prestige
+            {EVOLUTIONS.length} {t.allPaths} · {t.stage}: {totalStages} · {t.evolutionSubtitle}
           </p>
         </div>
       </div>
 
       {/* Category tabs */}
       <div className="flex items-center gap-1 overflow-x-auto lab-scroll px-4 py-2 border-b border-white/10 shrink-0">
-        {CATEGORIES.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            onClick={() => setCat(c.id)}
-            className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-              cat === c.id
-                ? 'bg-amber-500/20 text-amber-200 border border-amber-500/45'
-                : 'text-slate-300 hover:bg-white/5 border border-transparent'
-            }`}
-          >
-            {c.label}
-          </button>
-        ))}
+        {CATEGORIES.map((c) => {
+          const label =
+            c.id === 'all'
+              ? `${t.allPaths} (${EVOLUTIONS.length})`
+              : c.id === 'history'
+                ? t.history
+                : c.label;
+          return (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => setCat(c.id)}
+              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                cat === c.id
+                  ? 'bg-amber-500/20 text-amber-200 border border-amber-500/45'
+                  : 'text-slate-300 hover:bg-white/5 border border-transparent'
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
       </div>
 
       <div className="flex-1 overflow-y-auto lab-scroll p-4">
         {cat === 'history' ? (
           save.evolutionHistory.length === 0 ? (
             <div className="py-12 text-center text-sm text-slate-400">
-              No evolution stages completed yet. Upgrade bearings and body systems to unlock your first branch.
+              {t.noEvolutionsYet}
             </div>
           ) : (
             <div className="divide-y divide-white/8 border border-white/10 rounded bg-[#131720]">
@@ -123,7 +134,7 @@ export function EvolutionPanel({ save, onEvolve }: EvolutionPanelProps) {
                       <h3 className="text-sm font-semibold text-slate-100 mt-0.5">{evo.name}</h3>
                     </div>
                     <span className="font-mono-num text-xs text-slate-300 shrink-0">
-                      Stage {stage}/{evo.stages}
+                      {t.stage} {stage}/{evo.stages}
                     </span>
                   </div>
 
@@ -142,7 +153,7 @@ export function EvolutionPanel({ save, onEvolve }: EvolutionPanelProps) {
                         </span>
                       </div>
                     ) : maxed ? (
-                      <span className="text-xs font-medium text-emerald-300">Evolution Complete</span>
+                      <span className="text-xs font-medium text-emerald-300">{t.maxed}</span>
                     ) : (
                       <>
                         <span className="font-mono-num text-[11px] text-slate-300">
@@ -160,7 +171,7 @@ export function EvolutionPanel({ save, onEvolve }: EvolutionPanelProps) {
                               : 'bg-white/6 text-slate-500 cursor-not-allowed'
                           }`}
                         >
-                          Evolve
+                          {t.evolve}
                         </button>
                       </>
                     )}

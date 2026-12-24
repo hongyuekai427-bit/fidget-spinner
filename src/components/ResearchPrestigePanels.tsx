@@ -13,7 +13,8 @@ import {
   getCurrencyLabel,
   getNextPrestigeTier,
 } from '../game/physics';
-import { ResearchNodeDef, SaveDataV1 } from '../game/types';
+import { getTranslations } from '../game/i18n';
+import { LanguageCode, ResearchNodeDef, SaveDataV1 } from '../game/types';
 
 const BRANCHES: Array<{ id: 'all' | ResearchNodeDef['branch']; label: string }> = [
   { id: 'all', label: 'All (30)' },
@@ -26,22 +27,36 @@ const BRANCHES: Array<{ id: 'all' | ResearchNodeDef['branch']; label: string }> 
 
 export function ResearchPanel({
   save,
+  language,
   onUnlockResearch,
 }: {
   save: SaveDataV1;
+  language?: LanguageCode;
   onUnlockResearch: (id: string) => void;
 }) {
+  const t = getTranslations(language ?? save.language);
   const [branch, setBranch] = useState<'all' | ResearchNodeDef['branch']>('all');
   const visible = RESEARCH_NODES.filter((n) => branch === 'all' || n.branch === branch);
+
+  const getBranchLabel = (id: 'all' | ResearchNodeDef['branch']) => {
+    switch (id) {
+      case 'all': return `${t.allBranches} (${RESEARCH_NODES.length})`;
+      case 'tribology': return t.branchTribology;
+      case 'metallurgy': return t.branchMetallurgy;
+      case 'aerodynamics': return t.branchAerodynamics;
+      case 'acoustics': return t.branchAcoustics;
+      case 'quantum': return t.branchQuantum;
+    }
+  };
 
   return (
     <div className="flex flex-col h-full min-h-0">
       <div className="px-5 py-3.5 border-b border-white/10">
         <h2 className="font-display text-lg font-semibold tracking-wide text-[#f0f2f5]">
-          Research &amp; Discovery
+          {t.researchTitle}
         </h2>
         <p className="text-xs text-slate-400">
-          {save.research.length}/{RESEARCH_NODES.length} completed · Persists across Prestige · Spend Research Data ({formatNum(save.currencies.researchData)} RD)
+          {save.research.length}/{RESEARCH_NODES.length} {t.completed} · {t.persistsAcrossPrestige} · {t.spendRd} ({formatNum(save.currencies.researchData)} RD)
         </p>
       </div>
 
@@ -57,7 +72,7 @@ export function ResearchPanel({
                 : 'text-slate-300 hover:bg-white/5 border border-transparent'
             }`}
           >
-            {b.label}
+            {getBranchLabel(b.id)}
           </button>
         ))}
       </div>
@@ -87,7 +102,7 @@ export function ResearchPanel({
                   <div className="text-[11px] text-slate-400 capitalize">{node.branch}</div>
                   <h3 className="text-sm font-semibold text-slate-100">{node.name}</h3>
                 </div>
-                {done && <span className="text-xs font-medium text-emerald-300 shrink-0">Researched</span>}
+                {done && <span className="text-xs font-medium text-emerald-300 shrink-0">{t.researched}</span>}
               </div>
               <p className="mt-1.5 text-xs text-slate-300">{node.description}</p>
               <div className="mt-2 text-[11px] font-mono-num text-sky-300/90">{effects.join(' · ')}</div>
@@ -97,8 +112,8 @@ export function ResearchPanel({
                   {!preOk ? (
                     <span className="text-[11px] text-slate-400">
                       {node.minPrestige && save.prestigeTier < node.minPrestige
-                        ? `Requires Prestige Tier ${node.minPrestige}`
-                        : 'Requires prior branch research'}
+                        ? `${t.requiresPrestige} ${node.minPrestige}`
+                        : t.requiresPriorResearch}
                     </span>
                   ) : (
                     <>
@@ -113,7 +128,7 @@ export function ResearchPanel({
                             : 'bg-white/6 text-slate-500 cursor-not-allowed'
                         }`}
                       >
-                        Research
+                        {t.researchAction}
                       </button>
                     </>
                   )}
@@ -129,13 +144,16 @@ export function ResearchPanel({
 
 export function PrestigePanel({
   save,
+  language,
   onPrestige,
   onBuyPrestigeUpgrade,
 }: {
   save: SaveDataV1;
+  language?: LanguageCode;
   onPrestige: () => void;
   onBuyPrestigeUpgrade: (id: string) => void;
 }) {
+  const t = getTranslations(language ?? save.language);
   const [confirmReset, setConfirmReset] = useState(false);
   const nextTier = getNextPrestigeTier(save);
   const reward = computePrestigeReward(save);
@@ -146,10 +164,10 @@ export function PrestigePanel({
     <div className="flex flex-col h-full min-h-0">
       <div className="px-5 py-3.5 border-b border-white/10">
         <h2 className="font-display text-lg font-semibold tracking-wide text-[#f0f2f5]">
-          Prestige Ascension &amp; Endgame
+          {t.prestigeTitle}
         </h2>
         <p className="text-xs text-slate-400">
-          Tier {save.prestigeTier}/{PRESTIGE_TIERS.length} · Ascensions {save.prestigeCount} · Tokens {formatNum(save.currencies.prestigeTokens)} PT
+          {t.tier} {save.prestigeTier}/{PRESTIGE_TIERS.length} · {t.ascensions} {save.prestigeCount} · {t.tokens} {formatNum(save.currencies.prestigeTokens)} PT
         </p>
       </div>
 
@@ -158,14 +176,14 @@ export function PrestigePanel({
         <div className="p-4 rounded border border-amber-500/35 bg-[#171b24] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="text-sm font-semibold text-amber-200">
-              {nextTier ? `Next: ${nextTier.name}` : 'Repeat Singularity Calibration'}
+              {nextTier ? `${t.nextLabel} ${nextTier.name}` : t.repeatSingularity}
             </div>
             <p className="text-xs text-slate-300 max-w-xl">
-              {nextTier ? nextTier.description : 'Recalibrate the Chronos laboratory for additional Prestige Tokens.'}
+              {nextTier ? nextTier.description : t.repeatSingularityDesc}
             </p>
             {nextTier && <p className="text-[11px] text-sky-300/90">{nextTier.unlocks}</p>}
             <p className="text-[11px] font-mono-num text-slate-400">
-              Progress: {formatNum(save.stats.lifetimeSpinPoints)} / {formatNum(threshold)} lifetime SP · Reward: +{reward} PT · Retains Evolutions, Research &amp; 25–30% RD/MAT
+              {t.progress} {formatNum(save.stats.lifetimeSpinPoints)} / {formatNum(threshold)} SP · {t.reward} +{reward} PT · {t.retainsNote}
             </p>
           </div>
           <div className="shrink-0">
@@ -179,14 +197,14 @@ export function PrestigePanel({
                   }}
                   className="px-3.5 py-2 text-xs font-semibold rounded bg-amber-500 text-[#0b0d11] hover:bg-amber-400"
                 >
-                  Confirm Ascend
+                  {t.confirmAscend}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmReset(false)}
                   className="px-3 py-2 text-xs rounded bg-white/10 text-slate-200 hover:bg-white/18"
                 >
-                  Cancel
+                  {t.cancel}
                 </button>
               </div>
             ) : (
@@ -200,7 +218,7 @@ export function PrestigePanel({
                     : 'bg-white/6 text-slate-500 cursor-not-allowed'
                 }`}
               >
-                Ascend (+{reward} PT)
+                {t.ascendNow} (+{reward} PT)
               </button>
             )}
           </div>
@@ -231,9 +249,9 @@ export function PrestigePanel({
                   </div>
                   <div className="mt-2.5 pt-2 border-t border-white/8 flex items-center justify-between">
                     {maxed ? (
-                      <span className="text-xs text-emerald-300 font-medium">Maxed</span>
+                      <span className="text-xs text-emerald-300 font-medium">{t.maxed}</span>
                     ) : !unlocked ? (
-                      <span className="text-[11px] text-slate-500">Locked until Tier {pu.minPrestigeTier}</span>
+                      <span className="text-[11px] text-slate-500">{t.requiresPrestige} {pu.minPrestigeTier}</span>
                     ) : (
                       <>
                         <span className="font-mono-num text-xs text-amber-200">{cost} PT</span>
@@ -247,7 +265,7 @@ export function PrestigePanel({
                               : 'bg-white/6 text-slate-500 cursor-not-allowed'
                           }`}
                         >
-                          Upgrade
+                          {t.upgrade}
                         </button>
                       </>
                     )}

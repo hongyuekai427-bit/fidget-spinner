@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Film,
+  Globe,
   Unlock,
   Volume2,
   VolumeX,
@@ -77,9 +78,15 @@ import {
 } from './game/save';
 import { SpinnerScene3D } from './game/scene3d';
 import {
+  getTechniqueName,
+  getTranslations,
+  LANGUAGE_OPTIONS,
+} from './game/i18n';
+import {
   AudioSettings,
   EffectiveStats,
   GraphicsSettings,
+  LanguageCode,
   NavSection,
   PhysicsState,
   RendererTelemetry,
@@ -88,6 +95,7 @@ import {
 } from './game/types';
 import { CleanBearingModal } from './components/CleanBearingModal';
 import { ThermalFrictionChart, ThermalSamplePoint } from './components/ThermalFrictionChart';
+import { TutorialOverlay } from './components/TutorialOverlay';
 import { EngineeringPanel } from './components/EngineeringPanel';
 import { EquipmentPanel } from './components/EquipmentPanel';
 import { EvolutionPanel } from './components/EvolutionPanel';
@@ -158,8 +166,11 @@ export default function App() {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [airJetActive, setAirJetActive] = useState(false);
   const [cleanModalOpen, setCleanModalOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [tutorialStep, setTutorialStep] = useState(0);
   const airJetHeldRef = useRef(false);
   const cleanModalOpenRef = useRef(false);
+  const tutorialOpenRef = useRef(false);
   const thermalHistoryRef = useRef<ThermalSamplePoint[]>([{ tempC: 24.0, frictionPct: 0 }]);
   const lastThermalSampleRef = useRef(0);
   const [thermalSamples, setThermalSamples] = useState<ThermalSamplePoint[]>([{ tempC: 24.0, frictionPct: 0 }]);
@@ -181,6 +192,20 @@ export default function App() {
       sceneRef.current?.setAirJetActive(false);
     }
   }, [cleanModalOpen]);
+
+  useEffect(() => {
+    tutorialOpenRef.current = tutorialOpen;
+    if (tutorialOpen) {
+      airJetHeldRef.current = false;
+      setAirJetActive(false);
+      sceneRef.current?.setAirJetActive(false);
+    }
+  }, [tutorialOpen]);
+
+  useEffect(() => {
+    const opt = LANGUAGE_OPTIONS.find((o) => o.code === saveSnapshot.language);
+    document.documentElement.lang = opt?.htmlLang ?? 'en';
+  }, [saveSnapshot.language]);
 
   const setAirJetHeld = useCallback((held: boolean) => {
     if (held && (cleanModalOpenRef.current || sceneRef.current?.isCutsceneActive())) return;
@@ -273,11 +298,37 @@ export default function App() {
     syncUi(true);
   }, [syncUi]);
 
+  const handleChangeLanguage = useCallback((lang: LanguageCode) => {
+    saveRef.current.language = lang;
+    syncUi(true);
+    performSave(false);
+  }, [performSave, syncUi]);
+
+  const handleOpenTutorial = useCallback(() => {
+    setActiveNav('spinner');
+    setTutorialStep(0);
+    setTutorialOpen(true);
+  }, []);
+
+  const handleFinishTutorial = useCallback(() => {
+    setTutorialOpen(false);
+    if (!saveRef.current.tutorialCompleted) {
+      saveRef.current.tutorialCompleted = true;
+      syncUi(true);
+      performSave(false);
+    }
+  }, [performSave, syncUi]);
+
   const startLab = useCallback(() => {
     audioRef.current?.unlock();
     setPhase('playing');
     document.body.dataset.state = 'playing';
     sceneRef.current?.setTitleMode(false);
+    if (!saveRef.current.tutorialCompleted && !window.location.search.includes('notutorial=1')) {
+      setActiveNav('spinner');
+      setTutorialStep(0);
+      setTutorialOpen(true);
+    }
     (document.activeElement as HTMLElement | null)?.blur?.();
   }, []);
 
@@ -418,6 +469,9 @@ export default function App() {
           e.preventDefault();
           startLab();
         }
+        return;
+      }
+      if (tutorialOpenRef.current) {
         return;
       }
       if (e.key === 's' || e.key === 'S') {
@@ -925,8 +979,9 @@ export default function App() {
     setSaveStatusNote(null);
   }, [recalcStats]);
 
+  const t = getTranslations(saveSnapshot.language);
   const activeBearingName = EQUIPMENT_MAP[saveSnapshot.equipped.bearing ?? '']?.name ?? 'Starter Bearing';
-  const activeTech = SPIN_TECHNIQUES.find((t) => t.id === saveSnapshot.activeTechnique) ?? SPIN_TECHNIQUES[1];
+  const activeTech = SPIN_TECHNIQUES.find((tech) => tech.id === saveSnapshot.activeTechnique) ?? SPIN_TECHNIQUES[1];
   const maintenanceCost = getMaintenanceCost(saveSnapshot);
   const needsService = physicsSnapshot.bearingCondition < 90 || physicsSnapshot.mechanicalCondition < 92;
   const thermalStatus = getThermalStatus(physicsSnapshot.temperatureC);
@@ -980,22 +1035,44 @@ export default function App() {
               </text>
             </svg>
             <p className="mt-2 text-xs sm:text-sm text-slate-300 max-w-sm">
-              Precision bearing laboratory, rotational physics, and procedural ASMR simulation.
+              {t.tagline}
             </p>
-            <div className="mt-6 flex items-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 data-start="true"
                 onClick={startLab}
                 className="px-6 py-2.5 text-sm font-semibold rounded bg-amber-500 text-[#0b0d11] hover:bg-amber-400 transition-colors"
               >
-                Start Lab
+                {t.startLab}
               </button>
+              <div
+                className="inline-flex items-center gap-1 p-1 rounded border border-white/15 bg-[#0d1118]/85"
+                role="group"
+                aria-label={t.languageLabel}
+              >
+                <Globe className="w-3.5 h-3.5 text-slate-400 ml-1.5 mr-0.5" />
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    data-testid={`title-lang-${opt.code}`}
+                    onClick={() => handleChangeLanguage(opt.code)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                      saveSnapshot.language === opt.code
+                        ? 'bg-amber-500 text-[#0b0d11] font-semibold'
+                        : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
           <div className="text-xs text-slate-400 tracking-wide">
-            Swipe spinner edge to spin · S Brake · M Mute · H Hide Controls
+            {t.titleControlsHint}
           </div>
         </div>
       )}
@@ -1028,13 +1105,13 @@ export default function App() {
               data-testid="prestige-title-card"
             >
               <div className="text-[11px] sm:text-xs font-semibold tracking-[0.38em] text-amber-300/95 uppercase drop-shadow">
-                Ascension {prestigeOverlay.info.prestigeCount}
+                {t.ascension} {prestigeOverlay.info.prestigeCount}
               </div>
               <div className="mt-1.5 font-display text-3xl sm:text-5xl font-bold tracking-[0.06em] text-[#fff6df] drop-shadow-[0_4px_24px_rgba(242,180,72,0.55)]">
                 {prestigeOverlay.info.tierName}
               </div>
               <div className="mt-2 font-mono-num text-xs sm:text-sm tracking-[0.14em] text-sky-200/95 uppercase">
-                +{prestigeOverlay.info.rewardTokens} PT · Tier {prestigeOverlay.info.prestigeTier}
+                +{prestigeOverlay.info.rewardTokens} PT · {t.tier} {prestigeOverlay.info.prestigeTier}
               </div>
             </div>
           )}
@@ -1043,7 +1120,7 @@ export default function App() {
           {prestigeOverlay.active && (
             <div className="pointer-events-none absolute bottom-4 inset-x-0 flex justify-center">
               <span className="px-3 py-1 rounded-full bg-[#050811]/70 border border-white/10 text-[11px] tracking-[0.18em] text-slate-200/80 uppercase">
-                Click or press Esc to skip
+                {t.skipHint}
               </span>
             </div>
           )}
@@ -1065,7 +1142,7 @@ export default function App() {
                   <span className="font-mono-num text-3xl sm:text-4xl font-semibold text-[#f3f5f8] leading-none" data-testid="rpm-readout">
                     {Math.round(physicsSnapshot.rpm).toLocaleString()}
                   </span>
-                  <span className="text-[11px] font-medium text-amber-300 uppercase tracking-wider">RPM</span>
+                  <span className="text-[11px] font-medium text-amber-300 uppercase tracking-wider">{t.rpm}</span>
                   <span className="ml-auto font-mono-num text-xs font-semibold text-sky-300">
                     {physicsSnapshot.spinQuality}
                   </span>
@@ -1075,19 +1152,19 @@ export default function App() {
                     {formatDuration(physicsSnapshot.isSpinning ? physicsSnapshot.currentSpinTime : physicsSnapshot.lastSpinTime)}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span>{physicsSnapshot.direction === 1 ? 'CCW' : physicsSnapshot.direction === -1 ? 'CW' : 'Idle'}</span>
+                  <span>{physicsSnapshot.direction === 1 ? t.ccw : physicsSnapshot.direction === -1 ? t.cw : t.idle}</span>
                   <span aria-hidden="true">·</span>
-                  <span>Stab {Math.round(physicsSnapshot.stability)}%</span>
+                  <span>{t.stab} {Math.round(physicsSnapshot.stability)}%</span>
                 </div>
                 <div className="mt-1 text-[11px] text-slate-400 truncate max-w-[260px]">
                   {activeBearingName} · {statsSnapshot.bodyMaterial.name}
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-2 text-[11px] font-mono-num">
                   <span className="text-slate-400">
-                    Cond {Math.round(physicsSnapshot.bearingCondition)}% ·{' '}
+                    {t.cond} {Math.round(physicsSnapshot.bearingCondition)}% ·{' '}
                     <span
                       data-testid="temp-readout"
-                      title="Uncapped bearing temperature balanced by Newton convection + T⁴ radiative cooling. Thermal expansion increases drag and lowers stability."
+                      title={t.tempTitle}
                       className={
                         thermalStatus === 'critical'
                           ? 'text-red-400 font-semibold'
@@ -1099,7 +1176,7 @@ export default function App() {
                       }
                     >
                       {physicsSnapshot.temperatureC.toFixed(1)}°C
-                      {thermalStatus === 'critical' ? ' CRIT' : thermalStatus === 'hot' ? ' HOT' : ''}
+                      {thermalStatus === 'critical' ? ` ${t.crit}` : thermalStatus === 'hot' ? ` ${t.hot}` : ''}
                     </span>
                   </span>
                   {needsService && (
@@ -1109,7 +1186,7 @@ export default function App() {
                       onClick={() => setCleanModalOpen(true)}
                       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-sans font-medium bg-sky-500/20 text-sky-200 border border-sky-400/35 hover:bg-sky-500/30 whitespace-nowrap"
                     >
-                      <Wrench className="w-3 h-3" /> Clean Bearing
+                      <Wrench className="w-3 h-3" /> {t.cleanBearing}
                     </button>
                   )}
                 </div>
@@ -1119,6 +1196,7 @@ export default function App() {
                 samples={thermalSamples}
                 current={thermalStats}
                 temperatureC={physicsSnapshot.temperatureC}
+                language={saveSnapshot.language}
               />
             </div>
 
@@ -1137,7 +1215,7 @@ export default function App() {
                   <div className="text-[10px] text-slate-400">MAT</div>
                   <div className="text-emerald-300 font-semibold">{formatNum(saveSnapshot.currencies.materials)}</div>
                 </div>
-                <div className="text-right" title="Fixed 1 per completed revolution">
+                <div className="text-right" title={t.revTooltip}>
                   <div className="text-[10px] text-slate-400">REV</div>
                   <div className="text-violet-300 font-semibold" data-testid="currency-rev">
                     {saveSnapshot.currencies.revolutions >= 10000
@@ -1155,8 +1233,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleUpdateGraphics({ ...saveRef.current.graphics, powerSavingMode: !saveRef.current.graphics.powerSavingMode })}
-                  aria-label="Toggle Power Saving Mode"
-                  title={saveSnapshot.graphics.powerSavingMode ? 'Power Saving ON (30 FPS cap)' : 'Power Saving OFF'}
+                  aria-label={saveSnapshot.graphics.powerSavingMode ? t.ecoTitleOn : t.ecoTitleOff}
+                  title={saveSnapshot.graphics.powerSavingMode ? t.ecoTitleOn : t.ecoTitleOff}
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded border text-[11px] font-medium ${
                     saveSnapshot.graphics.powerSavingMode
                       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
@@ -1164,12 +1242,12 @@ export default function App() {
                   }`}
                 >
                   <Zap className="w-3.5 h-3.5" />
-                  <span>{saveSnapshot.graphics.powerSavingMode ? 'Eco 30' : 'Eco'}</span>
+                  <span>{saveSnapshot.graphics.powerSavingMode ? t.eco30 : t.eco}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleUpdateAudio({ ...saveRef.current.audio, muted: !saveRef.current.audio.muted })}
-                  aria-label={saveSnapshot.audio.muted ? 'Unmute audio' : 'Mute audio'}
+                  aria-label={saveSnapshot.audio.muted ? t.unmuteAudio : t.muteAudio}
                   className="p-1.5 rounded border border-white/10 bg-[#0d1016]/90 text-slate-200 hover:border-white/25"
                 >
                   {saveSnapshot.audio.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -1177,7 +1255,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setDockCollapsed((v) => !v)}
-                  aria-label={dockCollapsed ? 'Show controls' : 'Hide controls'}
+                  aria-label={dockCollapsed ? t.showControls : t.hideControls}
                   className="p-1.5 rounded border border-white/10 bg-[#0d1016]/90 text-slate-200 hover:border-white/25"
                 >
                   {dockCollapsed ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -1212,6 +1290,16 @@ export default function App() {
                       >
                         {UPGRADE_SUB_TABS.map((sub) => {
                           const active = upgradeTab === sub.id;
+                          const label =
+                            sub.id === 'bearings'
+                              ? t.subBearings
+                              : sub.id === 'body'
+                                ? t.subBody
+                                : sub.id === 'equipment'
+                                  ? t.subEquipment
+                                  : sub.id === 'evolution'
+                                    ? t.subEvolution
+                                    : t.subEngineering;
                           return (
                             <button
                               key={sub.id}
@@ -1226,7 +1314,7 @@ export default function App() {
                                   : 'text-slate-300 hover:bg-white/6 border border-transparent'
                               }`}
                             >
-                              {sub.label}
+                              {label}
                             </button>
                           );
                         })}
@@ -1250,7 +1338,7 @@ export default function App() {
                         }`}
                       >
                         <Film className="w-3.5 h-3.5" />
-                        <span>Cutscene: {saveSnapshot.graphics.installCutsceneEnabled ? 'On' : 'Off'}</span>
+                        <span>{saveSnapshot.graphics.installCutsceneEnabled ? t.cutsceneOn : t.cutsceneOff}</span>
                       </button>
                     </div>
 
@@ -1267,10 +1355,10 @@ export default function App() {
                           onClick={handleUnlockAll}
                           title={
                             unlockTiersPreview.lockedCount === 0
-                              ? `All eligible ${unlockTiersPreview.label} tiers are unlocked`
+                              ? t.allTiersUnlocked
                               : unlockTiersPreview.affordableCount > 0
-                                ? `Unlock ${unlockTiersPreview.affordableCount} of ${unlockTiersPreview.lockedCount} locked ${unlockTiersPreview.label} tier gates for ${formatNum(unlockTiersPreview.affordableRevCost)} REV`
-                                : `${unlockTiersPreview.lockedCount} locked ${unlockTiersPreview.label} tiers require ${formatNum(unlockTiersPreview.totalRevCost)} REV total`
+                                ? `${t.unlockTiers} (${unlockTiersPreview.affordableCount}/${unlockTiersPreview.lockedCount} · ${formatNum(unlockTiersPreview.affordableRevCost)} REV)`
+                                : `${unlockTiersPreview.lockedCount} ${t.locked} · ${formatNum(unlockTiersPreview.totalRevCost)} REV`
                           }
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border whitespace-nowrap shrink-0 transition-colors ${
                             unlockTiersPreview.affordableCount > 0
@@ -1281,10 +1369,10 @@ export default function App() {
                           <Unlock className="w-3.5 h-3.5" />
                           <span>
                             {unlockTiersPreview.lockedCount === 0
-                              ? 'All Tiers Unlocked'
+                              ? t.allTiersUnlocked
                               : unlockTiersPreview.affordableCount > 0
-                                ? `Unlock Tiers (${unlockTiersPreview.affordableCount} · ${formatNum(unlockTiersPreview.affordableRevCost)} REV)`
-                                : `Unlock Tiers (${unlockTiersPreview.lockedCount} locked)`}
+                                ? `${t.unlockTiers} (${unlockTiersPreview.affordableCount} · ${formatNum(unlockTiersPreview.affordableRevCost)} REV)`
+                                : `${t.unlockTiers} (${unlockTiersPreview.lockedCount} ${t.locked})`}
                           </span>
                         </button>
                       )}
@@ -1293,7 +1381,7 @@ export default function App() {
                         data-testid="equip-best-btn"
                         disabled={equipBestCount <= 0}
                         onClick={handleEquipBest}
-                        title="Equip highest-quality unlocked item in every slot and highest-tier unlocked body material"
+                        title={t.equipBest}
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded border whitespace-nowrap shrink-0 transition-colors ${
                           equipBestCount > 0
                             ? 'bg-emerald-500/18 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/28'
@@ -1301,7 +1389,7 @@ export default function App() {
                         }`}
                       >
                         <CheckCheck className="w-3.5 h-3.5" />
-                        <span>Equip Best{equipBestCount > 0 ? ` (${equipBestCount})` : ''}</span>
+                        <span>{t.equipBest}{equipBestCount > 0 ? ` (${equipBestCount})` : ''}</span>
                       </button>
                       {upgradeTab !== 'engineering' && (
                         <>
@@ -1310,28 +1398,28 @@ export default function App() {
                             data-testid="buy-all-btn"
                             disabled={bulkCounts.buyCount <= 0}
                             onClick={() => handleBulkAction('buy')}
-                            title="Buy all affordable new items in this tab, prioritizing highest tier first"
+                            title={t.buyAll}
                             className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
                               bulkCounts.buyCount > 0
                                 ? 'bg-amber-500 text-[#0b0d11] hover:bg-amber-400'
                                 : 'bg-white/6 text-slate-500 cursor-not-allowed'
                             }`}
                           >
-                            Buy All{bulkCounts.buyCount > 0 ? ` (${bulkCounts.buyCount})` : ''}
+                            {t.buyAll}{bulkCounts.buyCount > 0 ? ` (${bulkCounts.buyCount})` : ''}
                           </button>
                           <button
                             type="button"
                             data-testid="upgrade-all-btn"
                             disabled={bulkCounts.upgradeCount <= 0}
                             onClick={() => handleBulkAction('upgrade')}
-                            title="Upgrade all affordable owned items in this tab, prioritizing highest tier first"
+                            title={t.upgradeAll}
                             className={`px-3 py-1.5 text-xs font-medium rounded border whitespace-nowrap shrink-0 transition-colors ${
                               bulkCounts.upgradeCount > 0
                                 ? 'bg-amber-500/20 border-amber-500/50 text-amber-200 hover:bg-amber-500/30'
                                 : 'bg-white/5 border-white/10 text-slate-500 cursor-not-allowed'
                             }`}
                           >
-                            Upgrade All{bulkCounts.upgradeCount > 0 ? ` (${bulkCounts.upgradeCount})` : ''}
+                            {t.upgradeAll}{bulkCounts.upgradeCount > 0 ? ` (${bulkCounts.upgradeCount})` : ''}
                           </button>
                         </>
                       )}
@@ -1344,6 +1432,7 @@ export default function App() {
                         families={BEARING_FAMILIES}
                         nodes={BEARING_UPGRADES}
                         save={saveSnapshot}
+                        language={saveSnapshot.language}
                         onBuyUpgrade={handleBuyBearingUpgrade}
                         onUnlockTier={(id) => handleUnlockTier('bearings', id)}
                       />
@@ -1354,6 +1443,7 @@ export default function App() {
                         families={BODY_FAMILIES}
                         nodes={BODY_UPGRADES}
                         save={saveSnapshot}
+                        language={saveSnapshot.language}
                         onBuyUpgrade={handleBuyBodyUpgrade}
                         onUnlockTier={(id) => handleUnlockTier('body', id)}
                         onUnlockMaterial={handleUnlockMaterial}
@@ -1363,17 +1453,23 @@ export default function App() {
                     {upgradeTab === 'equipment' && (
                       <EquipmentPanel
                         save={saveSnapshot}
+                        language={saveSnapshot.language}
                         onUnlockEquipment={handleUnlockEquipment}
                         onEquipItem={handleEquipItem}
                         onUpgradeEquipment={handleUpgradeEquipment}
                       />
                     )}
                     {upgradeTab === 'evolution' && (
-                      <EvolutionPanel save={saveSnapshot} onEvolve={handleEvolve} />
+                      <EvolutionPanel
+                        save={saveSnapshot}
+                        language={saveSnapshot.language}
+                        onEvolve={handleEvolve}
+                      />
                     )}
                     {upgradeTab === 'engineering' && (
                       <EngineeringPanel
                         save={saveSnapshot}
+                        language={saveSnapshot.language}
                         onBuyCalibration={handleBuyCalibration}
                         onUnlockTuning={handleUnlockTuning}
                         onSelectTuning={handleSelectTuning}
@@ -1383,11 +1479,16 @@ export default function App() {
                 </div>
               )}
               {activeNav === 'research' && (
-                <ResearchPanel save={saveSnapshot} onUnlockResearch={handleUnlockResearch} />
+                <ResearchPanel
+                  save={saveSnapshot}
+                  language={saveSnapshot.language}
+                  onUnlockResearch={handleUnlockResearch}
+                />
               )}
               {activeNav === 'prestige' && (
                 <PrestigePanel
                   save={saveSnapshot}
+                  language={saveSnapshot.language}
                   onPrestige={handlePrestige}
                   onBuyPrestigeUpgrade={handleBuyPrestigeUpgrade}
                 />
@@ -1402,6 +1503,8 @@ export default function App() {
                   saveStatusNote={saveStatusNote}
                   onUpdateGraphics={handleUpdateGraphics}
                   onUpdateAudio={handleUpdateAudio}
+                  onChangeLanguage={handleChangeLanguage}
+                  onOpenTutorial={handleOpenTutorial}
                   onManualSave={() => performSave(true)}
                   onImportSave={handleImportSave}
                   onResetSave={handleResetSave}
@@ -1424,19 +1527,19 @@ export default function App() {
                   onClick={() => triggerSpin()}
                   className="px-4 py-1.5 text-xs font-semibold rounded bg-amber-500 text-[#0b0d11] hover:bg-amber-400 whitespace-nowrap shrink-0"
                 >
-                  Spin
+                  {t.spin}
                 </button>
                 <button
                   type="button"
                   onClick={triggerStop}
                   className="px-3 py-1.5 text-xs font-medium rounded border border-white/15 bg-white/6 text-slate-200 hover:bg-white/12 whitespace-nowrap shrink-0"
                 >
-                  Stop
+                  {t.stop}
                 </button>
                 <button
                   type="button"
                   data-testid="air-jet-btn"
-                  title="Hold (or B) for compressed air overdrive — ramps RPM past hand-flick limit at the cost of rapid heat & faster wear"
+                  title={t.airJetTitle}
                   onPointerDown={() => setAirJetHeld(true)}
                   onPointerUp={() => setAirJetHeld(false)}
                   onPointerLeave={() => setAirJetHeld(false)}
@@ -1448,7 +1551,7 @@ export default function App() {
                   }`}
                 >
                   <Wind className="w-3.5 h-3.5" />
-                  <span>{airJetActive ? 'Blowing' : 'Air-Jet'}</span>
+                  <span>{airJetActive ? t.blowing : t.airJet}</span>
                 </button>
                 <select
                   value={saveSnapshot.activeTechnique}
@@ -1456,12 +1559,12 @@ export default function App() {
                     saveRef.current.activeTechnique = e.target.value as SpinTechniqueId;
                     syncUi(true);
                   }}
-                  aria-label="Spin technique"
+                  aria-label={t.spinTechniqueLabel}
                   className="px-2 py-1.5 text-xs rounded bg-[#141821] border border-white/12 text-slate-200"
                 >
-                  {SPIN_TECHNIQUES.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      [{t.keyHint}] {t.name}
+                  {SPIN_TECHNIQUES.map((tech) => (
+                    <option key={tech.id} value={tech.id}>
+                      [{tech.keyHint}] {getTechniqueName(saveSnapshot.language, tech.id, tech.name)}
                     </option>
                   ))}
                 </select>
@@ -1469,7 +1572,7 @@ export default function App() {
 
               <div className="flex items-center gap-3 text-xs">
                 <label className="hidden sm:flex items-center gap-2">
-                  <span className="text-slate-400 whitespace-nowrap">Force</span>
+                  <span className="text-slate-400 whitespace-nowrap">{t.force}</span>
                   <input
                     type="range"
                     min={0.4}
@@ -1477,13 +1580,13 @@ export default function App() {
                     step={0.05}
                     value={spinStrength}
                     onChange={(e) => setSpinStrength(Number(e.target.value))}
-                    aria-label="Spin launch force"
+                    aria-label={t.force}
                     className="w-24 lab-slider"
                   />
                   <span className="font-mono-num text-slate-300 w-9">{Math.round(spinStrength * 100)}%</span>
                 </label>
                 <span className="hidden md:inline text-[11px] text-slate-500 truncate max-w-[190px]" title={activeTech.description}>
-                  {telemetry.idleSuspended ? 'Idle' : `${telemetry.fps} FPS`} · {saveSnapshot.graphics.powerSavingMode ? 'Eco 30' : saveSnapshot.graphics.preset}
+                  {telemetry.idleSuspended ? t.idle : `${telemetry.fps} FPS`} · {saveSnapshot.graphics.powerSavingMode ? t.eco30 : saveSnapshot.graphics.preset}
                 </span>
               </div>
             </div>
@@ -1492,10 +1595,23 @@ export default function App() {
             <nav className="flex items-center gap-1 px-2 py-1.5 overflow-x-auto lab-scroll" aria-label="Laboratory sections">
               {NAV_ITEMS.map((item) => {
                 const active = activeNav === item.id;
+                const label =
+                  item.id === 'spinner'
+                    ? t.navSpinner
+                    : item.id === 'upgrades'
+                      ? t.navUpgrades
+                      : item.id === 'research'
+                        ? t.navResearch
+                        : item.id === 'prestige'
+                          ? t.navPrestige
+                          : item.id === 'stats'
+                            ? t.navStats
+                            : t.navSettings;
                 return (
                   <button
                     key={item.id}
                     type="button"
+                    data-testid={`nav-${item.id}`}
                     onClick={() => setActiveNav(item.id)}
                     className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
                       active
@@ -1503,7 +1619,7 @@ export default function App() {
                         : 'text-slate-300 hover:bg-white/6 border border-transparent'
                     }`}
                   >
-                    {item.label}
+                    {label}
                   </button>
                 );
               })}
@@ -1516,12 +1632,23 @@ export default function App() {
               temperatureC={physicsSnapshot.temperatureC}
               maintenanceCost={maintenanceCost}
               spinPoints={saveSnapshot.currencies.spinPoints}
+              language={saveSnapshot.language}
               onComplete={handleCleanMiniGameComplete}
               onQuickService={handleMaintenance}
               onClose={() => setCleanModalOpen(false)}
               onPlaySplash={handlePlayCleanSplash}
               onPlayScrub={handlePlayCleanScrub}
               onSetDryAir={handleDryAirAudio}
+            />
+          )}
+
+          {tutorialOpen && (
+            <TutorialOverlay
+              language={saveSnapshot.language}
+              stepIndex={tutorialStep}
+              onChangeStep={setTutorialStep}
+              onChangeLanguage={handleChangeLanguage}
+              onFinish={handleFinishTutorial}
             />
           )}
         </div>

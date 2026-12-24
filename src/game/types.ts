@@ -14,6 +14,8 @@ export type ModelQuality = 'realistic' | 'standard' | 'lowpoly';
 
 export type CameraPreset = 'studio' | 'top' | 'macro' | 'side';
 
+export type LanguageCode = 'en' | 'zh-CN' | 'zh-TW';
+
 export type NavSection =
   | 'spinner'
   | 'upgrades'
@@ -433,6 +435,8 @@ export interface SaveDataV1 {
   audio: AudioSettings;
   graphics: GraphicsSettings;
   activeTechnique: SpinTechniqueId;
+  language: LanguageCode;
+  tutorialCompleted: boolean;
 }
 
 export interface SavedEnvelope {

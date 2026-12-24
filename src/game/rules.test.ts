@@ -22,6 +22,7 @@ import {
   sampleCutscenePose,
 } from './cutscene';
 import { resolveGraphicsConfig } from './graphicsConfig';
+import { getTutorialSteps, LANGUAGE_OPTIONS, TRANSLATIONS } from './i18n';
 import { BEARING_TEXTURE_RECIPES, MATERIAL_TEXTURE_RECIPES } from './metalTextures';
 import {
   applyBrakeStop,
@@ -924,4 +925,50 @@ test('every body material and bearing core has a dedicated uniquely seeded textu
     validateRecipe(br.id, BEARING_TEXTURE_RECIPES[br.id]);
   }
   assert.equal(seenSeeds.size, MATERIALS.length + bearings.length);
+});
+
+test('i18n dictionaries cover all 3 languages, tutorial has 6 steps each, and save migrates safely', () => {
+  const langs = LANGUAGE_OPTIONS.map((o) => o.code);
+  assert.deepEqual(langs, ['en', 'zh-CN', 'zh-TW']);
+
+  const enKeys = Object.keys(TRANSLATIONS.en) as Array<keyof typeof TRANSLATIONS.en>;
+  assert.ok(enKeys.length >= 150, `Expected comprehensive i18n dictionary, got ${enKeys.length}`);
+
+  for (const lang of langs) {
+    const dict = TRANSLATIONS[lang];
+    for (const key of enKeys) {
+      assert.equal(typeof dict[key], 'string', `Missing key "${key}" for ${lang}`);
+      assert.ok(dict[key].trim().length > 0, `Empty translation for "${key}" in ${lang}`);
+    }
+    const steps = getTutorialSteps(lang);
+    assert.equal(steps.length, 6, `Expected 6 tutorial steps for ${lang}`);
+    for (const step of steps) {
+      assert.ok(step.title.trim().length > 0 && step.body.trim().length > 0 && step.hint.trim().length > 0);
+    }
+  }
+
+  // Round-trip save persistence
+  const save = createDefaultSave();
+  assert.equal(save.language, 'en');
+  assert.equal(save.tutorialCompleted, false);
+  save.language = 'zh-TW';
+  save.tutorialCompleted = true;
+  const loaded = deserializeSave(serializeSave(save));
+  assert.equal(loaded.ok, true);
+  if (loaded.ok) {
+    assert.equal(loaded.data.language, 'zh-TW');
+    assert.equal(loaded.data.tutorialCompleted, true);
+  }
+
+  // Legacy save migration omitting language and tutorialCompleted
+  const legacyEnv = JSON.parse(serializeSave(createDefaultSave()));
+  delete legacyEnv.payload.language;
+  delete legacyEnv.payload.tutorialCompleted;
+  legacyEnv.checksum = computeChecksum(JSON.stringify(legacyEnv.payload));
+  const migrated = deserializeSave(JSON.stringify(legacyEnv));
+  assert.equal(migrated.ok, true);
+  if (migrated.ok) {
+    assert.equal(migrated.data.language, 'en');
+    assert.equal(migrated.data.tutorialCompleted, false);
+  }
 });

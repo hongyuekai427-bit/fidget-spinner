@@ -9,13 +9,15 @@ import {
 import { getMaterialManufacturingReqs } from '../game/data/engineering';
 import { MATERIALS } from '../game/data/materials';
 import { RESEARCH_NODES } from '../game/data/researchAndPrestige';
-import { BearingFamilyDef, SaveDataV1, UpgradeNodeDef } from '../game/types';
+import { getTranslations } from '../game/i18n';
+import { BearingFamilyDef, LanguageCode, SaveDataV1, UpgradeNodeDef } from '../game/types';
 
 interface UpgradeLabPanelProps {
   mode: 'bearings' | 'body';
   families: BearingFamilyDef[];
   nodes: UpgradeNodeDef[];
   save: SaveDataV1;
+  language?: LanguageCode;
   onBuyUpgrade: (nodeId: string) => void;
   onUnlockTier?: (nodeId: string) => void;
   onUnlockMaterial?: (matId: string) => void;
@@ -27,11 +29,13 @@ export function UpgradeLabPanel({
   families,
   nodes,
   save,
+  language,
   onBuyUpgrade,
   onUnlockTier,
   onUnlockMaterial,
   onSelectMaterial,
 }: UpgradeLabPanelProps) {
+  const t = getTranslations(language ?? save.language);
   const [selectedFamily, setSelectedFamily] = useState<string>(mode === 'body' ? 'materials' : families[0].id);
   const [search, setSearch] = useState('');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
@@ -66,10 +70,10 @@ export function UpgradeLabPanel({
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-white/10">
         <div>
           <h2 className="font-display text-lg font-semibold tracking-wide text-[#f0f2f5]">
-            {mode === 'bearings' ? 'Ball Bearing Laboratory' : 'Body & Weight Engineering'}
+            {mode === 'bearings' ? t.bearingLabTitle : t.bodyLabTitle}
           </h2>
           <p className="text-xs text-slate-400">
-            {families.length} technology families · {nodes.length} upgrade nodes · {totalLevels} levels installed
+            {families.length} {t.families} · {nodes.length} {t.upgradeNodes} · {totalLevels} {t.levelsInstalled}
           </p>
         </div>
 
@@ -78,8 +82,8 @@ export function UpgradeLabPanel({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter upgrades..."
-            aria-label="Filter upgrades"
+            placeholder={t.filterUpgrades}
+            aria-label={t.filterUpgrades}
             className="w-40 sm:w-48 px-2.5 py-1.5 text-xs bg-[#141821] border border-white/12 rounded text-slate-100 placeholder:text-slate-500"
           />
           <button
@@ -91,7 +95,7 @@ export function UpgradeLabPanel({
                 : 'bg-[#141821] border-white/12 text-slate-300 hover:border-white/25'
             }`}
           >
-            Available Only
+            {t.availableOnly}
           </button>
         </div>
       </div>
@@ -110,8 +114,8 @@ export function UpgradeLabPanel({
                   : 'text-slate-300 hover:bg-white/5 border border-transparent'
               }`}
             >
-              <div className="font-semibold whitespace-nowrap">Materials ({MATERIALS.length})</div>
-              <div className="text-[11px] text-slate-400 hidden md:block">Alloys &amp; 3D finishes</div>
+              <div className="font-semibold whitespace-nowrap">{t.materialsTab} ({MATERIALS.length})</div>
+              <div className="text-[11px] text-slate-400 hidden md:block">{t.materialsSub}</div>
             </button>
           )}
           <button
@@ -123,7 +127,7 @@ export function UpgradeLabPanel({
                 : 'text-slate-300 hover:bg-white/5 border border-transparent'
             }`}
           >
-            <div className="font-semibold whitespace-nowrap">All Families ({nodes.length})</div>
+            <div className="font-semibold whitespace-nowrap">{t.allFamilies} ({nodes.length})</div>
           </button>
           {families.map((fam) => {
             const famLvl = nodes
@@ -199,14 +203,14 @@ export function UpgradeLabPanel({
                       </div>
 
                       {selected ? (
-                        <span className="text-xs font-medium text-amber-300 whitespace-nowrap shrink-0">Active</span>
+                        <span className="text-xs font-medium text-amber-300 whitespace-nowrap shrink-0">{t.active}</span>
                       ) : unlocked ? (
                         <button
                           type="button"
                           onClick={() => onSelectMaterial?.(mat.id)}
                           className="px-3 py-1.5 text-xs font-medium rounded bg-white/10 hover:bg-white/18 text-slate-100 whitespace-nowrap shrink-0"
                         >
-                          Equip
+                          {t.equip}
                         </button>
                       ) : !researchOk ? (
                         <span className="text-[11px] text-slate-400 text-right max-w-[150px] leading-tight">
@@ -301,32 +305,32 @@ export function UpgradeLabPanel({
                                     ? 'bg-violet-500 text-white hover:bg-violet-400'
                                     : 'bg-white/6 text-slate-500 cursor-not-allowed'
                                 }`}
-                              >
-                                Unlock Tier {node.tier}
-                              </button>
-                            </>
+                                >
+                                  {t.unlock} {t.tier} {node.tier}
+                                </button>
+                              </>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">{lock.reason}</span>
+                            )
+                          ) : maxed ? (
+                            <span className="text-xs font-medium text-emerald-300">{t.maxed}</span>
                           ) : (
-                            <span className="text-[11px] text-slate-400">{lock.reason}</span>
-                          )
-                        ) : maxed ? (
-                          <span className="text-xs font-medium text-emerald-300">Maxed</span>
-                        ) : (
-                          <>
-                            <span className="font-mono-num text-xs text-slate-300">
-                              {formatNum(cost)} {getCurrencyLabel(node.costCurrency)}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={!affordable}
-                              onClick={() => onBuyUpgrade(node.id)}
-                              className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-                                affordable
-                                  ? 'bg-amber-500 text-[#0b0d11] hover:bg-amber-400'
-                                  : 'bg-white/6 text-slate-500 cursor-not-allowed'
-                              }`}
-                            >
-                              {lvl === 0 ? 'Install' : 'Upgrade'}
-                            </button>
+                            <>
+                              <span className="font-mono-num text-xs text-slate-300">
+                                {formatNum(cost)} {getCurrencyLabel(node.costCurrency)}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={!affordable}
+                                onClick={() => onBuyUpgrade(node.id)}
+                                className={`px-3 py-1.5 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
+                                  affordable
+                                    ? 'bg-amber-500 text-[#0b0d11] hover:bg-amber-400'
+                                    : 'bg-white/6 text-slate-500 cursor-not-allowed'
+                                }`}
+                              >
+                                {lvl === 0 ? t.unlock : t.upgrade}
+                              </button>
                           </>
                         )}
                       </div>

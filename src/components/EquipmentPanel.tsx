@@ -8,10 +8,12 @@ import {
   getCurrencyLabel,
   getEquipmentUpgradeCost,
 } from '../game/physics';
-import { EquipmentSlotId, Rarity, SaveDataV1 } from '../game/types';
+import { getTranslations } from '../game/i18n';
+import { EquipmentSlotId, LanguageCode, Rarity, SaveDataV1 } from '../game/types';
 
 interface EquipmentPanelProps {
   save: SaveDataV1;
+  language?: LanguageCode;
   onUnlockEquipment: (id: string) => void;
   onEquipItem: (id: string) => void;
   onUpgradeEquipment: (id: string) => void;
@@ -28,10 +30,12 @@ const RARITY_COLOR: Record<Rarity, string> = {
 
 export function EquipmentPanel({
   save,
+  language,
   onUnlockEquipment,
   onEquipItem,
   onUpgradeEquipment,
 }: EquipmentPanelProps) {
+  const t = getTranslations(language ?? save.language);
   const [slot, setSlot] = useState<EquipmentSlotId>('bearing');
   const [search, setSearch] = useState('');
   const allSlotItems = EQUIPMENT_ITEMS.filter((i) => i.slot === slot);
@@ -51,10 +55,10 @@ export function EquipmentPanel({
     <div className="flex flex-col h-full min-h-0">
       <div className="px-5 py-3.5 border-b border-white/10">
         <h2 className="font-display text-lg font-semibold tracking-wide text-[#f0f2f5]">
-          Equipment Loadout &amp; Inventory
+          {t.equipmentTitle}
         </h2>
         <p className="text-xs text-slate-400">
-          10 active slots · {save.unlockedEquipment.length}/{EQUIPMENT_ITEMS.length} unlocked · Every item modifies live 3D geometry or physics
+          {t.activeSlots} · {save.unlockedEquipment.length}/{EQUIPMENT_ITEMS.length} {t.unlocked} · {t.equipmentSubtitle}
         </p>
       </div>
 
@@ -81,7 +85,7 @@ export function EquipmentPanel({
               >
                 <div className="font-semibold whitespace-nowrap">{s.label}</div>
                 <div className="text-[11px] text-slate-400 truncate hidden md:block">
-                  {eqItem?.name ?? 'Empty'}
+                  {eqItem?.name ?? t.empty}
                 </div>
               </button>
             );
@@ -93,10 +97,10 @@ export function EquipmentPanel({
           {currentItem && (
             <div className="p-3 rounded border border-amber-500/35 bg-[#191d26] text-xs flex flex-wrap items-center justify-between gap-2">
               <div>
-                <span className="text-slate-400">Equipped in slot: </span>
+                <span className="text-slate-400">{t.equippedInSlot} </span>
                 <span className="font-semibold text-amber-200">{currentItem.name}</span>
                 <span className="text-slate-400">
-                  {' '}· Quality {currentItem.quality} · Lv {save.equipmentLevels[currentItem.id] ?? 0}/{currentItem.maxUpgradeLevel}
+                  {' '}· {t.quality} {currentItem.quality} · Lv {save.equipmentLevels[currentItem.id] ?? 0}/{currentItem.maxUpgradeLevel}
                 </span>
               </div>
               <div className="font-mono-num text-[11px] text-sky-300">
@@ -111,12 +115,12 @@ export function EquipmentPanel({
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter bearings or metals..."
-                aria-label="Filter equipment items"
+                placeholder={t.filterBearingsPlaceholder}
+                aria-label={t.filterBearingsPlaceholder}
                 className="w-full max-w-xs px-3 py-1.5 text-xs rounded bg-[#101319] border border-white/12 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/50"
               />
               <span className="text-[11px] font-mono-num text-slate-400 whitespace-nowrap">
-                {items.length}/{allSlotItems.length} shown
+                {items.length}/{allSlotItems.length} {t.shown}
               </span>
             </div>
           )}
@@ -153,7 +157,7 @@ export function EquipmentPanel({
                       </div>
                       <h3 className="text-sm font-semibold text-slate-100 mt-0.5">{item.name}</h3>
                     </div>
-                    {equipped && <span className="text-xs font-medium text-amber-300 shrink-0">Equipped</span>}
+                    {equipped && <span className="text-xs font-medium text-amber-300 shrink-0">{t.equipped}</span>}
                   </div>
 
                   <p className="mt-1.5 text-xs text-slate-300 leading-relaxed">{item.description}</p>
@@ -198,7 +202,7 @@ export function EquipmentPanel({
                               : 'bg-white/6 text-slate-500 cursor-not-allowed'
                           }`}
                         >
-                          Manufacture
+                          {t.manufacture}
                         </button>
                       </>
                     ) : (
@@ -213,7 +217,7 @@ export function EquipmentPanel({
                               : 'bg-white/12 text-slate-100 hover:bg-white/20'
                           }`}
                         >
-                          {equipped ? 'Active' : 'Equip'}
+                          {equipped ? t.active : t.equip}
                         </button>
 
                         {lvl < item.maxUpgradeLevel ? (
@@ -227,10 +231,10 @@ export function EquipmentPanel({
                                 : 'bg-white/5 text-slate-500 cursor-not-allowed'
                             }`}
                           >
-                            Lv {lvl}→{lvl + 1} ({formatNum(upgCost)} SP)
+                            {t.upgrade} {lvl}→{lvl + 1} ({formatNum(upgCost)} SP)
                           </button>
                         ) : (
-                          <span className="text-xs text-emerald-300 font-medium">Max Lv</span>
+                          <span className="text-xs text-emerald-300 font-medium">{t.maxLevel}</span>
                         )}
                       </div>
                     )}

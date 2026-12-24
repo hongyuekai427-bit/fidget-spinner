@@ -165,6 +165,8 @@ export function createDefaultSave(): SaveDataV1 {
       cameraPreset: 'studio',
     },
     activeTechnique: 'precision',
+    language: 'en',
+    tutorialCompleted: false,
   };
 }
 

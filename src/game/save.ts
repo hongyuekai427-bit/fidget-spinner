@@ -126,6 +126,13 @@ export function validateSavePayload(raw: unknown): SaveDataV1 | null {
         }
       : base.graphics,
     activeTechnique: typeof candidate.activeTechnique === 'string' ? candidate.activeTechnique : base.activeTechnique,
+    language:
+      candidate.language === 'en' || candidate.language === 'zh-CN' || candidate.language === 'zh-TW'
+        ? candidate.language
+        : base.language,
+    tutorialCompleted: typeof candidate.tutorialCompleted === 'boolean'
+      ? candidate.tutorialCompleted
+      : base.tutorialCompleted,
   };
 }
 

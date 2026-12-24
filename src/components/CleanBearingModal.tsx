@@ -8,7 +8,9 @@ import {
   GrimeSpot,
   scrubGrimeAtPoint,
 } from '../game/maintenance';
+import { getTranslations } from '../game/i18n';
 import { formatNum } from '../game/physics';
+import { LanguageCode } from '../game/types';
 
 export type CleanStep = 'soak' | 'scrub' | 'dry' | 'done';
 
@@ -17,6 +19,7 @@ interface CleanBearingModalProps {
   temperatureC: number;
   maintenanceCost: number;
   spinPoints: number;
+  language?: LanguageCode;
   onComplete: () => void;
   onQuickService: () => void;
   onClose: () => void;
@@ -32,6 +35,7 @@ export function CleanBearingModal({
   temperatureC,
   maintenanceCost,
   spinPoints,
+  language = 'en',
   onComplete,
   onQuickService,
   onClose,
@@ -39,6 +43,7 @@ export function CleanBearingModal({
   onPlayScrub,
   onSetDryAir,
 }: CleanBearingModalProps) {
+  const t = getTranslations(language);
   const [step, setStep] = useState<CleanStep>('soak');
   const [soakPct, setSoakPct] = useState(0);
   const [scrubPct, setScrubPct] = useState(0);
@@ -182,16 +187,16 @@ export function CleanBearingModal({
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Clean Bearing Maintenance"
+      aria-label={t.cleanModalTitle}
       data-testid="clean-bearing-modal"
     >
       <div className="w-full max-w-md rounded-lg border border-white/15 bg-[#0d1016] text-slate-100 shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
           <div>
-            <h2 className="text-sm font-semibold tracking-wide text-slate-100">Degrease &amp; Clean Bearing</h2>
+            <h2 className="text-sm font-semibold tracking-wide text-slate-100">{t.cleanModalTitle}</h2>
             <p className="text-[11px] font-mono-num text-slate-400">
-              Cond {Math.round(bearingCondition)}% · Temp {temperatureC.toFixed(1)}°C
+              {t.cond} {Math.round(bearingCondition)}% · {temperatureC.toFixed(1)}°C
             </p>
           </div>
           <button
@@ -207,9 +212,9 @@ export function CleanBearingModal({
         {/* Step Indicator */}
         <div className="grid grid-cols-3 gap-1 px-4 pt-3 text-[11px]">
           {[
-            { id: 'soak' as const, label: '1 · Soak', pct: soakPct, icon: Droplets },
-            { id: 'scrub' as const, label: '2 · Scrub', pct: scrubPct, icon: Brush },
-            { id: 'dry' as const, label: '3 · Dry', pct: dryPct, icon: Wind },
+            { id: 'soak' as const, label: t.stepSoak, pct: soakPct, icon: Droplets },
+            { id: 'scrub' as const, label: t.stepScrub, pct: scrubPct, icon: Brush },
+            { id: 'dry' as const, label: t.stepDry, pct: dryPct, icon: Wind },
           ].map((s) => {
             const Icon = s.icon;
             const isActive = step === s.id;
@@ -397,9 +402,7 @@ export function CleanBearingModal({
           <div className="mt-4 text-center">
             {step === 'soak' && (
               <>
-                <p className="text-xs text-slate-300 mb-3">
-                  Hold to immerse the bearing in degreaser solvent and loosen buildup.
-                </p>
+                <p className="text-xs text-slate-300 mb-3">{t.soakDesc}</p>
                 <button
                   type="button"
                   data-testid="clean-soak-btn"
@@ -423,7 +426,7 @@ export function CleanBearingModal({
                       : 'bg-sky-500/25 border border-sky-400/50 text-sky-100 hover:bg-sky-500/35'
                   }`}
                 >
-                  {soakHeld ? `Soaking... ${Math.round(soakPct)}%` : 'Hold to Soak Bearing'}
+                  {soakHeld ? `${t.soakBtnActive} ${Math.round(soakPct)}%` : t.soakBtnIdle}
                 </button>
               </>
             )}
@@ -431,7 +434,7 @@ export function CleanBearingModal({
             {step === 'scrub' && (
               <>
                 <p className="text-xs text-slate-300 mb-2">
-                  Drag across the bearing raceway above to scrub off dissolved grime ({Math.round(scrubPct)}%).
+                  {t.scrubDesc} ({Math.round(scrubPct)}%).
                 </p>
                 <div className="h-2 w-full rounded bg-white/10 overflow-hidden">
                   <div
@@ -444,9 +447,7 @@ export function CleanBearingModal({
 
             {step === 'dry' && (
               <>
-                <p className="text-xs text-slate-300 mb-3">
-                  Hold to blast compressed air across the raceway and dry out droplets.
-                </p>
+                <p className="text-xs text-slate-300 mb-3">{t.dryDesc}</p>
                 <button
                   type="button"
                   data-testid="clean-dry-btn"
@@ -467,7 +468,7 @@ export function CleanBearingModal({
                       : 'bg-cyan-500/25 border border-cyan-400/50 text-cyan-100 hover:bg-cyan-500/35'
                   }`}
                 >
-                  {dryHeld ? `Drying... ${Math.round(dryPct)}%` : 'Hold to Air-Dry Bearing'}
+                  {dryHeld ? `${t.dryBtnActive} ${Math.round(dryPct)}%` : t.dryBtnIdle}
                 </button>
               </>
             )}
@@ -476,14 +477,14 @@ export function CleanBearingModal({
               <div className="space-y-3" data-testid="clean-complete-state">
                 <div className="inline-flex items-center gap-1.5 text-emerald-300 text-sm font-semibold">
                   <CheckCircle2 className="w-4 h-4" />
-                  Bearing restored to 100% &amp; cooled to ambient
+                  {t.cleanDoneTitle}
                 </div>
                 <button
                   type="button"
                   onClick={onClose}
                   className="w-full py-2.5 rounded text-xs font-semibold bg-emerald-500 text-[#07110d] hover:bg-emerald-400"
                 >
-                  Return to Lab
+                  {t.returnToLab}
                 </button>
               </div>
             )}
@@ -493,7 +494,7 @@ export function CleanBearingModal({
         {/* Footer quick instant service fallback */}
         {step !== 'done' && (
           <div className="flex items-center justify-between px-4 py-2.5 border-t border-white/10 bg-[#090c11] text-[11px]">
-            <span className="text-slate-400">Free full clean &amp; cooldown via mini-game</span>
+            <span className="text-slate-400">{t.cleanFooterNote}</span>
             <button
               type="button"
               disabled={spinPoints < maintenanceCost}
@@ -508,7 +509,7 @@ export function CleanBearingModal({
               }`}
             >
               <Wrench className="w-3 h-3" />
-              Instant {formatNum(maintenanceCost)} SP
+              {t.instantService} {formatNum(maintenanceCost)} SP
             </button>
           </div>
         )}

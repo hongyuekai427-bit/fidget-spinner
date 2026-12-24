@@ -5,10 +5,12 @@ import {
 } from '../game/data/engineering';
 import { RESEARCH_NODES } from '../game/data/researchAndPrestige';
 import { formatEffectSummary, formatNum } from '../game/physics';
-import { SaveDataV1 } from '../game/types';
+import { getTranslations } from '../game/i18n';
+import { LanguageCode, SaveDataV1 } from '../game/types';
 
 interface EngineeringPanelProps {
   save: SaveDataV1;
+  language?: LanguageCode;
   onBuyCalibration: (calId: string) => void;
   onUnlockTuning: (tuningId: string) => void;
   onSelectTuning: (tuningId: string) => void;
@@ -16,10 +18,12 @@ interface EngineeringPanelProps {
 
 export function EngineeringPanel({
   save,
+  language,
   onBuyCalibration,
   onUnlockTuning,
   onSelectTuning,
 }: EngineeringPanelProps) {
+  const t = getTranslations(language ?? save.language);
   const revBalance = Math.floor(save.currencies.revolutions);
   const frac = save.stats.fractionalRevolutions ?? 0;
   const fracPct = Math.min(100, Math.round(Math.abs(frac) * 100));
@@ -34,24 +38,24 @@ export function EngineeringPanel({
       <div className="px-5 py-3.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-lg font-semibold tracking-wide text-[#f0f2f5]">
-            Precision Engineering &amp; REV Lab
+            {t.engineeringTitle}
           </h2>
           <p className="text-xs text-slate-400">
-            1 REV per complete rotation (CW or CCW) · Persists across Prestige · Calibration &amp; Experimental Tuning
+            {t.engineeringSubtitle}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <div className="px-3 py-1.5 rounded border border-violet-400/35 bg-violet-500/10">
-            <span className="text-slate-400">Spendable </span>
+            <span className="text-slate-400">{t.spendable} </span>
             <span className="font-mono-num font-semibold text-violet-200">{formatNum(revBalance)} REV</span>
           </div>
           <div className="px-3 py-1.5 rounded border border-white/12 bg-[#141821]">
-            <span className="text-slate-400">Lifetime </span>
+            <span className="text-slate-400">{t.lifetime} </span>
             <span className="font-mono-num font-semibold text-slate-100">{formatNum(save.stats.totalRevolutions)}</span>
           </div>
           <div className="flex items-center gap-2 px-3 py-1.5 rounded border border-white/12 bg-[#141821]">
-            <span className="text-slate-400">Next REV</span>
+            <span className="text-slate-400">{t.nextRev}</span>
             <div className="w-16 h-1.5 rounded-full bg-white/10 overflow-hidden">
               <div
                 className="h-full bg-violet-400 transition-[width] duration-100"
@@ -70,9 +74,9 @@ export function EngineeringPanel({
         {/* Precision Calibration */}
         <section>
           <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
-            <h3 className="text-sm font-semibold text-slate-100">Precision Calibration</h3>
+            <h3 className="text-sm font-semibold text-slate-100">{t.precisionCalibration}</h3>
             <span className="text-[11px] text-slate-400">
-              Improve balance, tolerances &amp; bearing alignment with REV · Permanent across Prestige
+              {t.calibrationSub}
             </span>
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -104,11 +108,11 @@ export function EngineeringPanel({
                   </div>
                   <p className="mt-1.5 text-xs text-slate-300 leading-relaxed">{cal.description}</p>
                   <div className="mt-2 text-[11px] font-mono-num text-sky-300/90">
-                    Per level: {effects.join(' · ')}
+                    {t.perLevel} {effects.join(' · ')}
                   </div>
                   <div className="mt-3 pt-2 border-t border-white/8 flex items-center justify-between gap-2">
                     {maxed ? (
-                      <span className="text-xs font-medium text-emerald-300">Calibrated</span>
+                      <span className="text-xs font-medium text-emerald-300">{t.calibrated}</span>
                     ) : (
                       <>
                         <span className="font-mono-num text-xs text-violet-200">
@@ -125,7 +129,7 @@ export function EngineeringPanel({
                               : 'bg-white/6 text-slate-500 cursor-not-allowed'
                           }`}
                         >
-                          Calibrate
+                          {t.calibrate}
                         </button>
                       </>
                     )}
@@ -139,7 +143,7 @@ export function EngineeringPanel({
         {/* Experimental Tuning */}
         <section>
           <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
-            <h3 className="text-sm font-semibold text-slate-100">Experimental Tuning Configurations</h3>
+            <h3 className="text-sm font-semibold text-slate-100">{t.experimentalTunings}</h3>
             <span className="text-[11px] text-slate-400">
               Specialized setups for maximum duration, acceleration, or stability · Switch anytime
             </span>
@@ -167,7 +171,7 @@ export function EngineeringPanel({
                       <div className="text-[11px] text-slate-400">Focus: {tune.focus}</div>
                       <h4 className="text-sm font-semibold text-slate-100">{tune.name}</h4>
                     </div>
-                    {active && <span className="text-xs font-medium text-violet-300 shrink-0">Active</span>}
+                    {active && <span className="text-xs font-medium text-violet-300 shrink-0">{t.active}</span>}
                   </div>
                   <p className="mt-1.5 text-xs text-slate-300 leading-relaxed">{tune.description}</p>
                   {tune.tradeoff && (
@@ -178,7 +182,7 @@ export function EngineeringPanel({
                   </div>
                   <div className="mt-3 pt-2 border-t border-white/8 flex flex-wrap items-center justify-between gap-2">
                     {active ? (
-                      <span className="text-xs text-violet-200 font-medium">Installed Spec</span>
+                      <span className="text-xs text-violet-200 font-medium">{t.active}</span>
                     ) : unlocked ? (
                       <button
                         type="button"
@@ -186,11 +190,11 @@ export function EngineeringPanel({
                         onClick={() => onSelectTuning(tune.id)}
                         className="px-3 py-1.5 text-xs font-medium rounded bg-white/12 hover:bg-white/20 text-slate-100 whitespace-nowrap"
                       >
-                        Activate Spec
+                        {t.activate}
                       </button>
                     ) : !researchOk ? (
                       <span className="text-[11px] text-slate-400">
-                        Requires Research: {lookupResearch(tune.requiresResearchId)}
+                        {t.requiresPriorResearch}: {lookupResearch(tune.requiresResearchId)}
                       </span>
                     ) : (
                       <>
@@ -208,7 +212,7 @@ export function EngineeringPanel({
                               : 'bg-white/6 text-slate-500 cursor-not-allowed'
                           }`}
                         >
-                          Unlock Spec
+                          {t.unlock}
                         </button>
                       </>
                     )}
