@@ -20,7 +20,7 @@ use crate::material_manufacturing_rules::{
     MaterialManufacturingNode, MaterialManufacturingSave,
 };
 use crate::evolution_manufacturing_rules::{
-    buy_all_evolutions_highest_tier_first, purchase_evolution,
+    buy_all_evolutions_highest_tier_first, get_evolution_cost, purchase_evolution,
     EvolutionManufacturingNode, EvolutionManufacturingSave,
 };
 use crate::upgrade_rules::{
@@ -296,6 +296,12 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let save: MaterialManufacturingSave = decode_field(&request, "save", operation)?;
             let result = buy_all_materials_highest_tier_first(&nodes, &save);
             serde_json::to_value(result).map_err(|error| format!("Could not encode bulk material manufacturing result: {error}"))
+        }
+        "getEvolutionCost" => {
+            let node: EvolutionManufacturingNode = decode_field(&request, "node", operation)?;
+            let stage: u32 = decode_field(&request, "stage", operation)?;
+            let result = get_evolution_cost(&node, stage);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode evolution cost: {error}"))
         }
         "purchaseEvolution" => {
             let nodes: Vec<EvolutionManufacturingNode> = decode_field(&request, "nodes", operation)?;
@@ -670,6 +676,46 @@ mod tests {
         assert_eq!(bulk["purchases"], 1);
         assert_eq!(bulk["topId"], "mat_dispatch_test");
         assert_eq!(bulk["selectedMaterialId"], "mat_dispatch_test");
+    }
+
+    #[test]
+    fn evolution_cost_dispatch_matches_staged_purchase_costs() {
+        let node = json!({
+            "id":"evo_cost_test","category":"bearing","name":"Cost Test",
+            "stages":3,"prerequisites":[],"minPrestige":0,
+            "minBearingNodes":null,"minBodyNodes":null,
+            "costSpinPoints":100.0,"costResearch":2.0,"costMaterials":3.0,
+            "costRevolutions":10.0,"costPrestige":2.0
+        });
+        let first = process_json(&json!({
+            "operation":"getEvolutionCost","node":node,"stage":0
+        }).to_string()).expect("first-stage evolution cost should dispatch");
+        assert_eq!(first["spinPoints"], 100.0);
+        assert_eq!(first["researchData"], 2.0);
+        assert_eq!(first["materials"], 3.0);
+        assert_eq!(first["revolutions"], 10.0);
+        assert_eq!(first["prestigeTokens"], 2.0);
+
+        let second = process_json(&json!({
+            "operation":"getEvolutionCost","node":node,"stage":1
+        }).to_string()).expect("second-stage evolution cost should dispatch");
+        assert_eq!(second["spinPoints"], 190.0);
+        assert_eq!(second["researchData"], 4.0);
+        assert_eq!(second["materials"], 6.0);
+        assert_eq!(second["revolutions"], 19.0);
+        assert_eq!(second["prestigeTokens"], 4.0);
+
+        let fallback_node = json!({
+            "id":"evo_cost_fallback","category":"body","name":"Fallback",
+            "stages":2,"prerequisites":[],"minPrestige":0,
+            "minBearingNodes":null,"minBodyNodes":null,
+            "costSpinPoints":100.0,"costResearch":0.0,"costMaterials":0.0,
+            "costRevolutions":null,"costPrestige":null
+        });
+        let fallback = process_json(&json!({
+            "operation":"getEvolutionCost","node":fallback_node,"stage":1
+        }).to_string()).expect("fallback evolution cost should dispatch");
+        assert_eq!(fallback["revolutions"], 44.0);
     }
 
     #[test]
