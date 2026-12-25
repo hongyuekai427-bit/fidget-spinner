@@ -67,6 +67,18 @@ struct EvolutionCost {
 
 fn js_round(value: f64) -> f64 { (value + 0.5).floor() }
 
+/// Returns the same staged evolution cost used by single and bulk purchases.
+pub fn get_evolution_cost(node: &EvolutionManufacturingNode, stage: u32) -> EvolutionPurchaseCost {
+    let value = cost(node, stage);
+    EvolutionPurchaseCost {
+        spin_points: value.spin_points,
+        research_data: value.research_data,
+        materials: value.materials,
+        revolutions: value.revolutions,
+        prestige_tokens: value.prestige_tokens,
+    }
+}
+
 fn cost(node: &EvolutionManufacturingNode, stage: u32) -> EvolutionCost {
     let multiplier = 1.9_f64.powf(stage as f64);
     let base_rev = node.cost_revolutions.unwrap_or_else(|| {
