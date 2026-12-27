@@ -931,7 +931,7 @@ mod tests {
             "costRevolutions":0.0,"costPrestige":null
         });
         let save = json!({
-            "currencies":{"spinPoints":1000.0,"researchData":0.0,"materials":0.0,"revolutions":0.0,"prestigeTokens":0.0},
+            "currencies":{"spinPoints":200.0,"researchData":0.0,"materials":0.0,"revolutions":0.0,"prestigeTokens":0.0},
             "evolutions":{"evo_bulk_upgrade_test":1},"evolutionHistory":[],
             "prestigeTier":0,"bearingUpgrades":{},"bodyUpgrades":{}
         });
@@ -942,7 +942,7 @@ mod tests {
         }).to_string()).expect("bulk evolution upgrade should dispatch");
         assert_eq!(upgraded["purchases"], 1);
         assert_eq!(upgraded["evolutions"]["evo_bulk_upgrade_test"], 2);
-        assert_eq!(upgraded["currencies"]["spinPoints"], 810.0);
+        assert_eq!(upgraded["currencies"]["spinPoints"], 10.0);
         assert_eq!(upgraded["evolutionHistory"][0]["stage"], 2);
         assert_eq!(upgraded["evolutionHistory"][0]["timestamp"], 789.0);
 
