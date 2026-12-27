@@ -920,4 +920,38 @@ mod tests {
         assert_eq!(maintenance["save"]["stats"]["totalMaintenanceCount"], 1.0);
     }
 
+
+    #[test]
+    fn bulk_evolution_upgrade_action_only_advances_owned_paths() {
+        let node = json!({
+            "id":"evo_bulk_upgrade_test","category":"bearing","name":"Bulk Upgrade Test",
+            "stages":3,"prerequisites":[],"minPrestige":0,
+            "minBearingNodes":null,"minBodyNodes":null,
+            "costSpinPoints":100.0,"costResearch":0.0,"costMaterials":0.0,
+            "costRevolutions":0.0,"costPrestige":null
+        });
+        let save = json!({
+            "currencies":{"spinPoints":1000.0,"researchData":0.0,"materials":0.0,"revolutions":0.0,"prestigeTokens":0.0},
+            "evolutions":{"evo_bulk_upgrade_test":1},"evolutionHistory":[],
+            "prestigeTier":0,"bearingUpgrades":{},"bodyUpgrades":{}
+        });
+
+        let upgraded = process_json(&json!({
+            "operation":"buyAllEvolutionsHighestTierFirst",
+            "nodes":[node],"save":save,"action":"upgrade","nowMs":789.0
+        }).to_string()).expect("bulk evolution upgrade should dispatch");
+        assert_eq!(upgraded["purchases"], 1);
+        assert_eq!(upgraded["evolutions"]["evo_bulk_upgrade_test"], 2);
+        assert_eq!(upgraded["currencies"]["spinPoints"], 810.0);
+        assert_eq!(upgraded["evolutionHistory"][0]["stage"], 2);
+        assert_eq!(upgraded["evolutionHistory"][0]["timestamp"], 789.0);
+
+        let buy_owned = process_json(&json!({
+            "operation":"buyAllEvolutionsHighestTierFirst",
+            "nodes":[node],"save":save,"action":"buy","nowMs":900.0
+        }).to_string()).expect("bulk buy should skip already-owned evolution");
+        assert_eq!(buy_owned["purchases"], 0);
+        assert_eq!(buy_owned["evolutions"]["evo_bulk_upgrade_test"], 1);
+    }
+
 }
