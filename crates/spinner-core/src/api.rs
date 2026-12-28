@@ -20,8 +20,9 @@ use crate::material_manufacturing_rules::{
     MaterialManufacturingNode, MaterialManufacturingSave,
 };
 use crate::evolution_manufacturing_rules::{
-    buy_all_evolutions_highest_tier_first, get_evolution_cost, purchase_evolution,
-    EvolutionManufacturingNode, EvolutionManufacturingSave,
+    buy_all_evolutions_highest_tier_first, can_unlock_evolution, get_evolution_cost,
+    get_evolution_total_stages, purchase_evolution, EvolutionManufacturingNode,
+    EvolutionManufacturingSave,
 };
 use crate::upgrade_rules::{
     get_upgrade_cost, get_tier_unlock_rev_cost, purchase_upgrade_tier_unlock,
@@ -296,6 +297,20 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let save: MaterialManufacturingSave = decode_field(&request, "save", operation)?;
             let result = buy_all_materials_highest_tier_first(&nodes, &save);
             serde_json::to_value(result).map_err(|error| format!("Could not encode bulk material manufacturing result: {error}"))
+        }
+        "getEvolutionTotalStages" => {
+            let save: EvolutionManufacturingSave = decode_field(&request, "save", operation)?;
+            Ok(json!({ "totalStages": get_evolution_total_stages(&save) }))
+        }
+        "canUnlockEvolution" => {
+            let node: EvolutionManufacturingNode = decode_field(&request, "node", operation)?;
+            let save: EvolutionManufacturingSave = decode_field(&request, "save", operation)?;
+            let known_names: std::collections::BTreeMap<String, String> = request.get("knownNames")
+                .cloned().map(serde_json::from_value).transpose()
+                .map_err(|error| format!("Invalid knownNames for {operation} operation: {error}"))?
+                .unwrap_or_default();
+            let result = can_unlock_evolution(&node, &save, &known_names);
+            serde_json::to_value(result).map_err(|error| format!("Could not encode evolution eligibility: {error}"))
         }
         "getEvolutionCost" => {
             let node: EvolutionManufacturingNode = decode_field(&request, "node", operation)?;
@@ -676,6 +691,34 @@ mod tests {
         assert_eq!(bulk["purchases"], 1);
         assert_eq!(bulk["topId"], "mat_dispatch_test");
         assert_eq!(bulk["selectedMaterialId"], "mat_dispatch_test");
+    }
+
+    #[test]
+    fn evolution_total_stages_and_eligibility_dispatch() {
+        let save = json!({
+            "currencies": {}, "evolutions": {"a": 2, "b": 3},
+            "evolutionHistory": [], "prestigeTier": 0,
+            "bearingUpgrades": {}, "bodyUpgrades": {}
+        });
+        let total = process_json(&json!({
+            "operation": "getEvolutionTotalStages", "save": save
+        }).to_string()).expect("total stages should dispatch");
+        assert_eq!(total["totalStages"], 5);
+
+        let node = json!({
+            "id":"target","category":"hybrid","name":"Target","stages":2,
+            "prerequisites":["pre"],"minPrestige":2,"minBearingNodes":3,
+            "minBodyNodes":4,"costSpinPoints":0,"costResearch":0,
+            "costMaterials":0,"costRevolutions":null,"costPrestige":null
+        });
+        let locked = process_json(&json!({
+            "operation":"canUnlockEvolution","node":node,
+            "save":{"currencies":{},"evolutions":{},"evolutionHistory":[],
+                "prestigeTier":0,"bearingUpgrades":{},"bodyUpgrades":{}},
+            "knownNames":{"pre":"Prerequisite"}
+        }).to_string()).expect("eligibility should dispatch");
+        assert_eq!(locked["unlocked"], false);
+        assert_eq!(locked["reason"], "Requires Prestige Tier 2");
     }
 
     #[test]

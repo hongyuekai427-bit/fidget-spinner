@@ -121,6 +121,38 @@ fn apply_purchase(state: &mut EvolutionManufacturingSave, node: &EvolutionManufa
 
 fn total_levels(levels: &BTreeMap<String, f64>) -> f64 { levels.values().sum() }
 
+/// Sums the owned evolution stages, matching Object.values(save.evolutions).
+pub fn get_evolution_total_stages(save: &EvolutionManufacturingSave) -> u32 {
+    save.evolutions.values().copied().sum()
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EvolutionEligibilityResult {
+    pub unlocked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Evaluates evolution prerequisites and preserves the TypeScript explanation order.
+pub fn can_unlock_evolution(
+    node: &EvolutionManufacturingNode,
+    save: &EvolutionManufacturingSave,
+    known_names: &BTreeMap<String, String>,
+) -> EvolutionEligibilityResult {
+    let reason = if node.min_prestige.map(|v| v > 0 && save.prestige_tier < v).unwrap_or(false) {
+        node.min_prestige.map(|v| format!("Requires Prestige Tier {v}"))
+    } else if node.min_bearing_nodes.map(|v| v > 0.0 && total_levels(&save.bearing_upgrades) < v).unwrap_or(false) {
+        node.min_bearing_nodes.map(|v| format!("Requires {v} bearing levels"))
+    } else if node.min_body_nodes.map(|v| v > 0.0 && total_levels(&save.body_upgrades) < v).unwrap_or(false) {
+        node.min_body_nodes.map(|v| format!("Requires {v} body/weight levels"))
+    } else {
+        node.prerequisites.iter().find(|id| save.evolutions.get(*id).copied().unwrap_or(0) == 0)
+            .map(|id| format!("Requires {}", known_names.get(id).cloned().unwrap_or_else(|| id.clone())))
+    };
+    EvolutionEligibilityResult { unlocked: reason.is_none(), reason }
+}
+
 fn eligible(node: &EvolutionManufacturingNode, save: &EvolutionManufacturingSave) -> bool {
     if node.min_prestige.map(|v| v > 0 && save.prestige_tier < v).unwrap_or(false) { return false; }
     if node.min_bearing_nodes.map(|v| total_levels(&save.bearing_upgrades) < v).unwrap_or(false) { return false; }
@@ -221,6 +253,43 @@ pub fn purchase_evolution(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn evolution_total_stages_sums_all_owned_stages() {
+        let save = EvolutionManufacturingSave {
+            evolutions: BTreeMap::from([("a".into(), 2), ("b".into(), 3), ("c".into(), 0)]),
+            ..Default::default()
+        };
+        assert_eq!(get_evolution_total_stages(&save), 5);
+    }
+
+    #[test]
+    fn evolution_eligibility_reports_first_missing_requirement() {
+        let node = EvolutionManufacturingNode {
+            id: "target".into(), category: "hybrid".into(), name: "Target".into(),
+            stages: 2, prerequisites: vec!["pre".into()], min_prestige: Some(2),
+            min_bearing_nodes: Some(3.0), min_body_nodes: Some(4.0),
+            cost_spin_points: 0.0, cost_research: 0.0, cost_materials: 0.0,
+            cost_revolutions: None, cost_prestige: None,
+        };
+        let names = BTreeMap::from([("pre".into(), "Prerequisite".into())]);
+        let mut save = EvolutionManufacturingSave::default();
+        let first = can_unlock_evolution(&node, &save, &names);
+        assert_eq!(first.reason.as_deref(), Some("Requires Prestige Tier 2"));
+        save.prestige_tier = 2;
+        let second = can_unlock_evolution(&node, &save, &names);
+        assert_eq!(second.reason.as_deref(), Some("Requires 3 bearing levels"));
+        save.bearing_upgrades.insert("bearing".into(), 3.0);
+        let third = can_unlock_evolution(&node, &save, &names);
+        assert_eq!(third.reason.as_deref(), Some("Requires 4 body/weight levels"));
+        save.body_upgrades.insert("body".into(), 4.0);
+        let fourth = can_unlock_evolution(&node, &save, &names);
+        assert_eq!(fourth.reason.as_deref(), Some("Requires Prerequisite"));
+        save.evolutions.insert("pre".into(), 1);
+        let unlocked = can_unlock_evolution(&node, &save, &names);
+        assert!(unlocked.unlocked);
+        assert_eq!(unlocked.reason, None);
+    }
+
     #[test]
     fn bulk_buy_observes_prerequisites_and_shared_balances() {
         let nodes = vec![
