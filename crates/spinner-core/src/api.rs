@@ -40,7 +40,7 @@ use crate::engineering_rules::{
 };
 use crate::maintenance_rules::{maintenance_cost, purchase_maintenance};
 use crate::economy::apply_fixed_revolution_reward;
-use crate::physics_sim::{apply_brake_stop, apply_manual_spin, step_physics};
+use crate::physics_sim::{apply_brake_stop, apply_manual_spin, spin_quality_grade, step_physics};
 use crate::progression_helpers::{equip_best_loadout, unlock_all_content, unlock_category_content};
 use crate::save_data::{compute_save_checksum, decode_save_payload, encode_save_envelope};
 use crate::{PhysicsState, SpinTechniqueId};
@@ -138,6 +138,11 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
         .ok_or_else(|| "Missing operation".to_owned())?;
 
     match operation {
+        "getSpinQualityGrade" => {
+            let stability: f64 = decode_field(&request, "stability", operation)?;
+            let rpm: f64 = decode_field(&request, "rpm", operation)?;
+            Ok(json!({ "grade": spin_quality_grade(stability, rpm) }))
+        }
         "step" => {
             let request: StepRequest = decode_request(&request, operation)?;
             let mut state = request.state;
@@ -961,6 +966,25 @@ mod tests {
         assert_eq!(maintenance["save"]["bearingCondition"], 100.0);
         assert_eq!(maintenance["save"]["mechanicalCondition"], 100.0);
         assert_eq!(maintenance["save"]["stats"]["totalMaintenanceCount"], 1.0);
+    }
+
+
+    #[test]
+    fn spin_quality_grade_dispatch_matches_reference_thresholds() {
+        for (stability, rpm, expected) in [
+            (100.0, 29.99, "D"),
+            (52.0, 180.0, "C"),
+            (74.0, 180.0, "B"),
+            (94.0, 180.0, "A"),
+            (72.0, 5040.0, "S"),
+            (84.0, 5040.0, "S+"),
+            (94.0, 5040.0, "S++"),
+        ] {
+            let result = process_json(&json!({
+                "operation":"getSpinQualityGrade","stability":stability,"rpm":rpm
+            }).to_string()).expect("spin quality grade should dispatch");
+            assert_eq!(result["grade"], expected);
+        }
     }
 
 
