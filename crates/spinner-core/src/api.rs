@@ -41,6 +41,7 @@ use crate::engineering_rules::{
 use crate::maintenance_rules::{maintenance_cost, purchase_maintenance};
 use crate::economy::apply_fixed_revolution_reward;
 use crate::physics_sim::{apply_brake_stop, apply_manual_spin, spin_quality_grade, step_physics};
+use crate::physics_math::{compute_bearing_kinematics, BEARING_BALL_R, BEARING_PITCH_R};
 use crate::progression_helpers::{equip_best_loadout, unlock_all_content, unlock_category_content};
 use crate::save_data::{compute_save_checksum, decode_save_payload, encode_save_envelope};
 use crate::{PhysicsState, SpinTechniqueId};
@@ -138,6 +139,17 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
         .ok_or_else(|| "Missing operation".to_owned())?;
 
     match operation {
+        "computeBearingKinematics" => {
+            let pitch_r = request.get("pitchR").and_then(Value::as_f64).unwrap_or(BEARING_PITCH_R);
+            let ball_r = request.get("ballR").and_then(Value::as_f64).unwrap_or(BEARING_BALL_R);
+            let k = compute_bearing_kinematics(pitch_r, ball_r);
+            Ok(json!({
+                "cageRatio": k.cage_ratio,
+                "ballSpinPerOuterRatio": k.ball_spin_per_outer_ratio,
+                "ballSpinPerCageRatio": k.ball_spin_per_cage_ratio,
+                "ballWorldSpinRatio": k.ball_world_spin_ratio
+            }))
+        }
         "getSpinQualityGrade" => {
             let stability: f64 = decode_field(&request, "stability", operation)?;
             let rpm: f64 = decode_field(&request, "rpm", operation)?;
@@ -497,6 +509,22 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn bearing_kinematics_dispatch_matches_reference_and_defaults() {
+        let default = process_json(r#"{ "operation": "computeBearingKinematics" }"#)
+            .expect("default bearing kinematics should dispatch");
+        let explicit = process_json(r#"{ "operation": "computeBearingKinematics", "pitchR": 0.386, "ballR": 0.088 }"#)
+            .expect("explicit bearing kinematics should dispatch");
+        assert_eq!(default, explicit);
+        let cage = default["cageRatio"].as_f64().unwrap();
+        let cage_spin = default["ballSpinPerCageRatio"].as_f64().unwrap();
+        let outer_spin = default["ballSpinPerOuterRatio"].as_f64().unwrap();
+        let world_spin = default["ballWorldSpinRatio"].as_f64().unwrap();
+        assert!((cage - (0.386 + 0.088) / (2.0 * 0.386)).abs() < 1e-12);
+        assert!((cage_spin - (0.386 - 0.088) / 0.088).abs() < 1e-12);
+        assert!((outer_spin - cage * cage_spin).abs() < 1e-12);
+        assert!((world_spin - cage - outer_spin).abs() < 1e-12);
+    }
     #[test]
     fn missing_operation_has_a_stable_error() {
         assert_eq!(process_json("{}").unwrap_err(), "Missing operation");
