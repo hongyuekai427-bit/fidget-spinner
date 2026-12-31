@@ -150,6 +150,20 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
                 "ballWorldSpinRatio": k.ball_world_spin_ratio
             }))
         }
+        "getBearingUpgradeTotalLevels" | "getBodyUpgradeTotalLevels" => {
+            let field = if operation == "getBearingUpgradeTotalLevels" {
+                "bearingUpgrades"
+            } else {
+                "bodyUpgrades"
+            };
+            let total: f64 = request
+                .get("save")
+                .and_then(|save| save.get(field))
+                .and_then(Value::as_object)
+                .map(|levels| levels.values().filter_map(Value::as_f64).sum())
+                .unwrap_or(0.0);
+            Ok(json!({ "totalLevels": total }))
+        }
         "getSpinQualityGrade" => {
             let stability: f64 = decode_field(&request, "stability", operation)?;
             let rpm: f64 = decode_field(&request, "rpm", operation)?;
@@ -996,6 +1010,26 @@ mod tests {
         assert_eq!(maintenance["save"]["stats"]["totalMaintenanceCount"], 1.0);
     }
 
+
+    #[test]
+    fn upgrade_total_level_dispatch_matches_typescript_sums() {
+        let save = json!({
+            "bearingUpgrades":{"br_ball_mat_1":2.0,"br_cage_1":3.0},
+            "bodyUpgrades":{"bd_housing_1":4.0,"bd_center_hub_1":1.0}
+        });
+        let bearing = process_json(&json!({
+            "operation":"getBearingUpgradeTotalLevels","save":save
+        }).to_string()).expect("bearing total should dispatch");
+        let body = process_json(&json!({
+            "operation":"getBodyUpgradeTotalLevels","save":save
+        }).to_string()).expect("body total should dispatch");
+        assert_eq!(bearing["totalLevels"], 5.0);
+        assert_eq!(body["totalLevels"], 5.0);
+
+        let empty = process_json(r#"{ "operation":"getBearingUpgradeTotalLevels", "save":{} }"#)
+            .expect("missing upgrade map should sum to zero");
+        assert_eq!(empty["totalLevels"], 0.0);
+    }
 
     #[test]
     fn spin_quality_grade_dispatch_matches_reference_thresholds() {
