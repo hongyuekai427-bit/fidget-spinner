@@ -213,7 +213,7 @@ pub fn compute_prestige_reward(save: &Value, tiers: &[PrestigeTier]) -> f64 {
 pub fn perform_prestige_reset(
     save: &Value,
     tiers: &[PrestigeTier],
-    now_ms: u64,
+    now_ms: f64,
 ) -> Value {
     let current_tier = save_number(save, &["prestigeTier"]);
     let next_tier = tiers.iter().find(|tier| tier.tier == current_tier + 1.0);

@@ -454,7 +454,7 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
         "performPrestigeReset" => {
             let save: Value = decode_field(&request, "save", operation)?;
             let tiers: Vec<PrestigeTier> = decode_field(&request, "tiers", operation)?;
-            let now_ms: u64 = decode_field(&request, "nowMs", operation)?;
+            let now_ms: f64 = decode_field(&request, "nowMs", operation)?;
             Ok(json!({ "save": perform_prestige_reset(&save, &tiers, now_ms) }))
         }
         "prestigeUpgradeCost" => {
