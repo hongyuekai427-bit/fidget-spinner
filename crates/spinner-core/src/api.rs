@@ -29,8 +29,9 @@ use crate::upgrade_rules::{
     purchase_upgrade_level, purchase_bulk_upgrade_nodes, UpgradeNode, UpgradeRuleSave,
 };
 use crate::prestige_rules::{
-    can_purchase_prestige_upgrade, get_prestige_upgrade_cost, purchase_prestige_upgrade,
-    PrestigeUpgradeNode, PrestigeUpgradeSave,
+    can_purchase_prestige_upgrade, compute_prestige_reward, get_prestige_upgrade_cost,
+    perform_prestige_reset, purchase_prestige_upgrade, PrestigeTier, PrestigeUpgradeNode,
+    PrestigeUpgradeSave,
 };
 use crate::research_rules::{
     can_unlock_research, purchase_research, ResearchNode, ResearchSave,
@@ -445,6 +446,17 @@ pub fn process_json(request_json: &str) -> Result<Value, String> {
             let result = purchase_research(&node, &save);
             serde_json::to_value(result).map_err(|error| format!("Could not encode research purchase: {error}"))
         }
+        "computePrestigeReward" => {
+            let save: Value = decode_field(&request, "save", operation)?;
+            let tiers: Vec<PrestigeTier> = decode_field(&request, "tiers", operation)?;
+            Ok(json!({ "reward": compute_prestige_reward(&save, &tiers) }))
+        }
+        "performPrestigeReset" => {
+            let save: Value = decode_field(&request, "save", operation)?;
+            let tiers: Vec<PrestigeTier> = decode_field(&request, "tiers", operation)?;
+            let now_ms: u64 = decode_field(&request, "nowMs", operation)?;
+            Ok(json!({ "save": perform_prestige_reset(&save, &tiers, now_ms) }))
+        }
         "prestigeUpgradeCost" => {
             let node: PrestigeUpgradeNode = decode_field(&request, "node", operation)?;
             let current_level: f64 = decode_field(&request, "currentLevel", operation)?;
@@ -662,6 +674,46 @@ mod tests {
         assert_eq!(prestige["purchased"], true);
         assert_eq!(prestige["prestigeTokens"], 0.0);
         assert_eq!(prestige["prestigeUpgrades"]["prestige_test"], 1.0);
+    }
+
+    #[test]
+    fn prestige_reward_and_reset_dispatch_preserve_reference_behavior() {
+        let tiers = json!([
+            {"tier":1.0,"tokenRewardBase":12.0},
+            {"tier":2.0,"tokenRewardBase":24.0}
+        ]);
+        let save = json!({
+            "prestigeTier":0,"prestigeCount":4,
+            "stats":{"lifetimeSpinPoints":10000.0},
+            "currencies":{"spinPoints":900.0,"researchData":123.99,"materials":234.99,"revolutions":567.25,"prestigeTokens":11.75},
+            "bearingUpgrades":{"br_test":2},"bodyUpgrades":{"bd_test":3},
+            "unlockedTierIds":["tier_test"],"unlockedMaterials":["plastic_abs","titanium"],
+            "selectedMaterialId":"titanium","unlockedEquipment":["eq_custom"],
+            "equipmentLevels":{"eq_custom":8},"equipped":{"bearing":"eq_custom"},
+            "evolutions":{"evo_keep":3},"research":["res_keep"],
+            "prestigeUpgrades":{"pr_keep":2},"bearingCondition":40,"mechanicalCondition":50
+        });
+        let reward = process_json(&json!({
+            "operation":"computePrestigeReward","save":save,"tiers":tiers
+        }).to_string()).expect("prestige reward should dispatch");
+        assert_eq!(reward["reward"], 13.0);
+        let reset = process_json(&json!({
+            "operation":"performPrestigeReset","save":save,"tiers":tiers,"nowMs":123456.0
+        }).to_string()).expect("prestige reset should dispatch");
+        let next = &reset["save"];
+        assert_eq!(next["currencies"]["spinPoints"], 0.0);
+        assert_eq!(next["currencies"]["researchData"], 30.0);
+        assert_eq!(next["currencies"]["materials"], 70.0);
+        assert_eq!(next["currencies"]["revolutions"], 567.25);
+        assert_eq!(next["currencies"]["prestigeTokens"], 24.75);
+        assert_eq!(next["prestigeTier"], 1.0);
+        assert_eq!(next["prestigeCount"], 5.0);
+        assert_eq!(next["bearingUpgrades"], json!({}));
+        assert_eq!(next["bodyUpgrades"], json!({}));
+        assert_eq!(next["evolutions"]["evo_keep"], 3);
+        assert_eq!(next["research"], json!(["res_keep"]));
+        assert_eq!(next["prestigeUpgrades"]["pr_keep"], 2);
+        assert_eq!(next["savedAt"], 123456.0);
     }
 
     #[test]
