@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - rust-port
+      - full-port
   pull_request:
     branches:
       - rust-port
+      - full-port
 
 permissions:
   contents: read

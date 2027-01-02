@@ -8,7 +8,7 @@ use std::io::{self, BufRead};
 struct Request {
     save: Value,
     tiers: Vec<PrestigeTier>,
-    now_ms: u64,
+    now_ms: f64,
 }
 
 fn main() {

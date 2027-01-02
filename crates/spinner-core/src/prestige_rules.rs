@@ -197,12 +197,8 @@ fn save_number(save: &Value, path: &[&str]) -> f64 {
     current.as_f64().unwrap_or(0.0)
 }
 
-/// Mirrors the TypeScript prestige reset. The timestamp is supplied by the host.
-pub fn perform_prestige_reset(
-    save: &Value,
-    tiers: &[PrestigeTier],
-    now_ms: u64,
-) -> Value {
+/// Mirrors TypeScript computePrestigeReward using the canonical tier table.
+pub fn compute_prestige_reward(save: &Value, tiers: &[PrestigeTier]) -> f64 {
     let current_tier = save_number(save, &["prestigeTier"]);
     let next_tier = tiers.iter().find(|tier| tier.tier == current_tier + 1.0);
     let base_reward = next_tier
@@ -210,7 +206,18 @@ pub fn perform_prestige_reset(
         .unwrap_or_else(|| 5.0_f64.max((current_tier * 12.0).floor()));
     let lifetime_spin_points = save_number(save, &["stats", "lifetimeSpinPoints"]);
     let lifetime_bonus = (1000.0_f64.max(lifetime_spin_points).log10() - 3.0).floor().max(0.0);
-    let reward = (base_reward + lifetime_bonus).max(1.0);
+    (base_reward + lifetime_bonus).max(1.0)
+}
+
+/// Mirrors the TypeScript prestige reset. The timestamp is supplied by the host.
+pub fn perform_prestige_reset(
+    save: &Value,
+    tiers: &[PrestigeTier],
+    now_ms: f64,
+) -> Value {
+    let current_tier = save_number(save, &["prestigeTier"]);
+    let next_tier = tiers.iter().find(|tier| tier.tier == current_tier + 1.0);
+    let reward = compute_prestige_reward(save, tiers);
 
     let research_data = (save_number(save, &["currencies", "researchData"]) * 0.25).floor();
     let materials = (save_number(save, &["currencies", "materials"]) * 0.3).floor();
